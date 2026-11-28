@@ -174,8 +174,11 @@ export default function ConnectedJournalWorkspace() {
   // Every action starts from the view on screen, so arriving and then acting never depends on stale state.
   const act = useCallback(
     (action: JournalViewAction) => {
-      markNavigation();
-      go((current) => nextJournalView(current, action));
+      go((current) => {
+        const next = nextJournalView(current, action);
+        if (next !== current) markNavigation();
+        return next;
+      });
     },
     [go, markNavigation]
   );
@@ -240,6 +243,7 @@ export default function ConnectedJournalWorkspace() {
   const onOpenNote = useCallback(
     (noteId: string, journalDate: string) => {
       markNavigation();
+      setCreateError(null);
       setComposing(false);
       setComposedId(null);
       act({ type: "openNote", noteId, date: journalDate });
@@ -380,7 +384,14 @@ export default function ConnectedJournalWorkspace() {
   const activeEntry = journal?.find((entry) => entry.kind === "note" && entry.id === activeDraftId);
   const authorLabel = activeEntry && activeEntry.kind === "note" ? activeEntry.author_label : viewerLabel;
 
+  const noteError = createError ? (
+    <p role="alert" className="mb-3 text-sm font-semibold text-[color:var(--accent-rubric)]">
+      {createError}
+    </p>
+  ) : null;
   const notePane = openNote ? (
+    <>
+    {noteError}
     <JournalNoteEditor
       key={openNote.id}
       note={openNote}
@@ -391,14 +402,17 @@ export default function ConnectedJournalWorkspace() {
       onDateChange={(date) => onOpenNote(openNote.id, date)}
       readingOptions={logOptions}
     />
+    </>
   ) : openNoteLoading ? (
     <p role="status" className="text-sm text-[color:var(--foreground-muted)]">
       Loading note…
     </p>
   ) : view.noteId !== null ? (
-    <p role="alert" className="text-sm text-[color:var(--foreground-muted)]">
-      This note couldn&apos;t be opened here.
-    </p>
+    noteError ?? (
+      <p role="alert" className="text-sm text-[color:var(--foreground-muted)]">
+        This note couldn&apos;t be opened here.
+      </p>
+    )
   ) : null;
 
   const historyLoaded = journal !== undefined && readingLog !== undefined;
