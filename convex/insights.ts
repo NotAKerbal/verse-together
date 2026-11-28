@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { ConvexError, v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { getViewerClerkId, requireClerkId } from "./utils";
 import {
@@ -27,9 +28,12 @@ import { scriptureLinksForChapter } from "./noteScriptureLinks";
 import { indexSearchText, matchesSearch, searchSnippet, searchTerms, sourceGroup } from "./noteSearch";
 
 const SEARCH_RESULTS_MAX = 50;
-const SEARCH_SCAN = 200;
-const SEARCH_READ_BUDGET = 6_000_000;
-const SEARCH_ROW_COST = 1_000;
+const SEARCH_INDEX_CANDIDATES = 200;
+const SEARCH_LIMIT = {
+  scan: { bytes: 8 * 1024 * 1024, documents: 12_000 },
+  total: { bytes: 12 * 1024 * 1024, documents: 20_000 },
+  ranges: 2_000,
+};
 
 const insightBlockType = v.union(v.literal("scripture"), v.literal("text"), v.literal("quote"), v.literal("dictionary"));
 const insightVisibility = v.union(
@@ -742,6 +746,25 @@ export const listMyJournal = query({
   },
 });
 
+function searchBudget() {
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  let documents = 0;
+  let ranges = 0;
+  return {
+    range() {
+      ranges += 1;
+    },
+    read(value: unknown) {
+      documents += 1;
+      bytes += encoder.encode(JSON.stringify(value)).length;
+    },
+    canRead(limit: { bytes: number; documents: number }) {
+      return bytes < limit.bytes && documents < limit.documents && ranges < SEARCH_LIMIT.ranges;
+    },
+  };
+}
+
 export const searchMyJournal = query({
   args: { query: v.string(), group: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -751,34 +774,62 @@ export const searchMyJournal = query({
     if (!clerkId || terms.length === 0) return { results, complete: true };
     const group = args.group;
     const inGroup = (source: Parameters<typeof sourceGroup>[0]) => !group || sourceGroup(source).key === group;
-    const drafts = group
-      ? ctx.db.query("insightDrafts").withIndex("by_clerk_last_active", (q) => q.eq("clerkId", clerkId)).order("desc")
-      : ctx.db
-          .query("insightDrafts")
-          .withSearchIndex("search_markdown", (q) => q.search("markdownBody", indexSearchText(terms)).eq("clerkId", clerkId));
-    let read = 0;
-    let scanned = 0;
+    const budget = searchBudget();
+    const seen = new Set<string>();
     let complete = true;
-    for await (const draft of drafts) {
-      if (results.length >= SEARCH_RESULTS_MAX || (!group && scanned >= SEARCH_SCAN)) break;
-      if (read > SEARCH_READ_BUDGET) {
+    const full = () => results.length >= SEARCH_RESULTS_MAX;
+    const consider = async (draft: Doc<"insightDrafts">, limit: { bytes: number; documents: number }) => {
+      seen.add(draft._id);
+      let blocks: Awaited<ReturnType<typeof draftBlocks>> = [];
+      if (!hasCanonicalMarkdown(draft) || (group && !draft.source)) {
+        if (!budget.canRead(limit)) return false;
+        budget.range();
+        blocks = await draftBlocks(ctx, draft._id);
+        for (const block of blocks) budget.read(block);
+      }
+      const fields = noteJournalFields(draft, blocks);
+      if (inGroup(fields.source) && matchesSearch([draft.title, fields.markdown_body, fields.source?.label ?? ""].join(" "), terms)) {
+        results.push({ kind: "note", id: draft._id, snippet: searchSnippet(fields.markdown_body, terms) });
+      }
+      return true;
+    };
+
+    budget.range();
+    for await (const draft of ctx.db.query("insightDrafts").withIndex("by_clerk_last_active", (q) => q.eq("clerkId", clerkId)).order("desc")) {
+      if (full()) break;
+      if (!budget.canRead(SEARCH_LIMIT.scan)) {
         complete = false;
         break;
       }
-      scanned += 1;
-      const blocks = hasCanonicalMarkdown(draft) && draft.source ? [] : await draftBlocks(ctx, draft._id);
-      read += SEARCH_ROW_COST + (draft.markdownBody?.length ?? 0);
-      for (const block of blocks) read += SEARCH_ROW_COST + (block.text?.length ?? 0);
-      const fields = noteJournalFields(draft, blocks);
-      if (!inGroup(fields.source)) continue;
-      if (!matchesSearch([draft.title, fields.markdown_body, fields.source?.label ?? ""].join(" "), terms)) continue;
-      results.push({ kind: "note", id: draft._id, snippet: searchSnippet(fields.markdown_body, terms) });
+      budget.read(draft);
+      if (!(await consider(draft, SEARCH_LIMIT.scan))) {
+        complete = false;
+        break;
+      }
     }
-    const annotations = await ctx.db
-      .query("verseAnnotations")
-      .withIndex("by_user_chapter", (q) => q.eq("clerkId", clerkId))
-      .collect();
-    for (const row of annotations) {
+
+    if (!complete && !group && !full()) {
+      budget.range();
+      let candidates = 0;
+      const index = ctx.db
+        .query("insightDrafts")
+        .withSearchIndex("search_markdown", (q) => q.search("markdownBody", indexSearchText(terms)).eq("clerkId", clerkId));
+      for await (const draft of index) {
+        if (full() || candidates >= SEARCH_INDEX_CANDIDATES || !budget.canRead(SEARCH_LIMIT.total)) break;
+        candidates += 1;
+        if (seen.has(draft._id)) continue;
+        budget.read(draft);
+        if (!(await consider(draft, SEARCH_LIMIT.total))) break;
+      }
+    }
+
+    budget.range();
+    for await (const row of ctx.db.query("verseAnnotations").withIndex("by_user_chapter", (q) => q.eq("clerkId", clerkId))) {
+      if (!budget.canRead(SEARCH_LIMIT.total)) {
+        complete = false;
+        break;
+      }
+      budget.read(row);
       if (!row.body?.trim() || !matchesSearch(row.body, terms)) continue;
       const source = scriptureSource({ volume: row.volume, book: row.book, chapter: row.chapter, verseStart: row.verse, verseEnd: row.verse });
       if (!inGroup(source)) continue;

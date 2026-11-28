@@ -181,7 +181,8 @@ type InsightBuilderContextValue = {
   editorKeyFor: (noteId: string) => string;
   editorFocus: EditorFocusRequest;
   requestEditorFocus: (target: string) => void;
-  registerDraftEditor: () => () => void;
+  registerDraftEditor: (token: object) => () => void;
+  isDraftEditorLive: (token: object) => boolean;
   releaseDraftEditors: () => void;
   draftsLoaded: boolean;
 };
@@ -210,6 +211,24 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [panelView, setPanelView] = useState<NotebookPanelView>("notes");
   const [isSheetOpen, setSheetOpen] = useState(false);
+  const draftEditors = useRef(new Set<object>());
+  const releaseDraftEditors = useCallback(() => {
+    draftEditors.current.clear();
+  }, []);
+  const changeSheetOpen = useCallback(
+    (open: boolean) => {
+      if (!open) releaseDraftEditors();
+      setSheetOpen(open);
+    },
+    [releaseDraftEditors]
+  );
+  const changePanelView = useCallback(
+    (view: NotebookPanelView) => {
+      if (view !== "log") releaseDraftEditors();
+      setPanelView(view);
+    },
+    [releaseDraftEditors]
+  );
   const [readerChapter, setReaderChapter] = useState<ReaderChapter | null>(null);
   const readerChaptersRef = useRef(new Map<number, ReaderChapter>());
   const readerChapterTokenRef = useRef(0);
@@ -430,18 +449,20 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
   }, []);
 
   const closeBuilder = useCallback(() => {
+    releaseDraftEditors();
     setIsMobileOpen(false);
     setIsPanelOpen(false);
     setSheetOpen(false);
-  }, []);
+  }, [releaseDraftEditors]);
 
   const toggleMobileBuilder = useCallback(() => {
     setIsMobileOpen((prev) => !prev);
   }, []);
 
   const togglePanel = useCallback(() => {
-    setIsPanelOpen((prev) => !prev);
-  }, []);
+    if (isPanelOpen) releaseDraftEditors();
+    setIsPanelOpen(!isPanelOpen);
+  }, [isPanelOpen, releaseDraftEditors]);
 
   const dismissMobile = useCallback(() => {
     setIsMobileOpen(false);
@@ -526,17 +547,13 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
     (target: string) => setEditorFocus((current) => ({ token: current.token + 1, at: Date.now(), target })),
     []
   );
-  const draftEditors = useRef(new Set<symbol>());
-  const registerDraftEditor = useCallback(() => {
-    const token = Symbol("draft editor");
+  const registerDraftEditor = useCallback((token: object) => {
     draftEditors.current.add(token);
     return () => {
       draftEditors.current.delete(token);
     };
   }, []);
-  const releaseDraftEditors = useCallback(() => {
-    draftEditors.current.clear();
-  }, []);
+  const isDraftEditorLive = useCallback((token: object) => draftEditors.current.has(token), []);
   const activateShownEntry = useCallback(
     (id: string) => {
       if (draftEditors.current.size > 0) activateEntry(id);
@@ -545,6 +562,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
   );
   const promoteEntry = useCallback(
     (entry: PromotedEntry) => {
+      if (draftEditors.current.size === 0) return false;
       journalOutbox.adopt(entry.id, entry.savedText, entry.revision, entry.text);
       const now = new Date().toISOString();
       setProvisionalNote({
@@ -561,9 +579,9 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
         updated_at: now,
       });
       setEntryKeys((keys) => new Map(keys).set(entry.id, entry.requestId));
-      if (draftEditors.current.size === 0) return;
       setPanelView("notes");
       activateEntry(entry.id);
+      return true;
     },
     [journalOutbox, activateEntry]
   );
@@ -919,10 +937,10 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       toggleMobileBuilder,
       togglePanel,
       panelView,
-      setPanelView,
+      setPanelView: changePanelView,
       openPanel,
       isSheetOpen,
-      setSheetOpen,
+      setSheetOpen: changeSheetOpen,
       readerChapter,
       registerReaderChapter,
       entryDraft,
@@ -964,6 +982,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       editorFocus,
       requestEditorFocus,
       registerDraftEditor,
+      isDraftEditorLive,
       releaseDraftEditors,
       draftsLoaded: draftRows !== undefined,
     }),
@@ -972,6 +991,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       editorFocus,
       requestEditorFocus,
       registerDraftEditor,
+      isDraftEditorLive,
       releaseDraftEditors,
       draftRows,
       dismissMobile,
@@ -989,10 +1009,10 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       toggleMobileBuilder,
       togglePanel,
       panelView,
-      setPanelView,
+      changePanelView,
       openPanel,
       isSheetOpen,
-      setSheetOpen,
+      changeSheetOpen,
       readerChapter,
       registerReaderChapter,
       entryDraft,

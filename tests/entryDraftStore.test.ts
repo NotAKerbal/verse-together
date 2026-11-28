@@ -239,7 +239,7 @@ describe("journal draft autosave", () => {
 describe("an autosaved entry becomes a saved note", () => {
   function promotingStore(create: CreateJournalEntry) {
     const activate = vi.fn<(id: string) => void>();
-    const promote = vi.fn<PromoteEntry>();
+    const promote = vi.fn<PromoteEntry>(() => true);
     const store = new EntryDraftStore(create, activate, promote);
     store.change((draft) => ({ ...draft, source: chapter2, logReading: true, journalDate: "2026-10-25" }));
     return { store, promote, activate };
@@ -288,5 +288,25 @@ describe("an autosaved entry becomes a saved note", () => {
     await store.autosave();
     expect(promote).not.toHaveBeenCalled();
     expect(store.getSnapshot().save.status).toBe("autosaved");
+  });
+
+  test("with no editor showing the entry, the save is kept as a draft and handed over later", async () => {
+    let release!: (value: { id: string; markdownRevision: number }) => void;
+    const create = vi.fn<CreateJournalEntry>(() => new Promise((resolve) => (release = resolve)));
+    const { store, promote } = promotingStore(create);
+    promote.mockReturnValueOnce(false);
+    store.change((draft) => ({ ...draft, text: "Written while the panel closed" }));
+    const requestId = store.getSnapshot().draft.requestId;
+    const saving = store.autosave();
+    release({ id: "entry", markdownRevision: 0 });
+    await saving;
+    expect(store.getSnapshot().save.status).toBe("autosaved");
+    expect(store.getSnapshot().draft).toMatchObject({ requestId, text: "Written while the panel closed" });
+    store.change((draft) => ({ ...draft, text: `${draft.text} and more` }));
+    const next = store.autosave();
+    release({ id: "entry", markdownRevision: 1 });
+    expect(await next).toEqual({ id: "entry", journalDate: "2026-10-25", promoted: true });
+    expect(create.mock.calls[1][0].requestId).toBe(requestId);
+    expect(store.getSnapshot().draft.text).toBe("");
   });
 });

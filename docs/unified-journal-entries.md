@@ -65,10 +65,10 @@ so the editor stays mounted, with its caret, when the entry is first saved:
   with any text typed during the save queued as an ordinary edit (`JournalOutbox.adopt`); the provider keeps the
   editor's React key (the draft's request id) for it; and the draft starts again, empty. The save state reads
   `promoted`.
-- Only while the unsaved entry is on screen (an editor with `note={null}` is mounted) does the handoff make the entry
-  the active note and switch the panel to it. If the person has moved on meanwhile (opened another note, closed the
-  panel or the Journal page's entry), the entry is saved and adopted but nothing on screen changes; Log on that page
-  reopens it later.
+- The handoff happens only while an editor showing the unsaved entry holds its token (below). If the person has moved
+  on meanwhile (opened another note, closed the panel, sheet or Journal page's entry), the entry is saved but stays the
+  unsaved entry, still holding its text, as before the handoff existed; it is handed over at its next save from a
+  visible editor.
 - Until `getDraft` loads the new note, the provider shows it from what was sent, so the panel never flashes
   "Loading note…".
 - If the reading, source or day changed during the save, nothing is handed over: the next autosave sends the whole
@@ -79,10 +79,12 @@ so the editor stays mounted, with its caret, when the entry is first saved:
   has gone changes nothing on screen. Closing it while it still has unsaved text keeps that text in the unsaved entry,
   still saving. **New note** from the rail beside an open note closes that note first, so the new entry is written in
   the day view and stays in place when it is first saved.
-- Which unsaved-entry editors may take over the view is tracked in the provider (`registerDraftEditor`). Navigation
-  (opening a note, Back or Forward onto one, choosing a note from the panel's chapter list) revokes that at once
-  (`releaseDraftEditors`), before the editor unmounts, so a save landing in between can't change the active note, by
-  autosave or manual save.
+- Each unsaved-entry editor holds a token in the provider (`registerDraftEditor`); typing or saving in it renews the
+  token. Opening a note (by click, Back or Forward, or the panel's chapter list), closing the panel, sheet or Journal
+  composer, and leaving the Log view all revoke every token at once (`releaseDraftEditors`), before the editor
+  unmounts. Without a token a save never changes the view: an autosave is kept as an autosaved draft, with its text,
+  and is handed over the next time it saves from a visible editor; a manual save doesn't activate its entry, and its
+  editor's `onSaved` doesn't run.
 - If a note is deleted (in another window or tab) before typed changes to it were saved, the panel and the Journal
   page say so and offer **Keep as a new entry**, which moves that text into the unsaved entry, or **Discard**
   (`UnsavedNoteRecovery`).
@@ -133,14 +135,16 @@ calendar.
 - Signed out, the device's notes are searched in full on the device.
 - Every word typed must appear, in the title, the text or the source's name, on the server as on the device.
   Matching ignores case.
-- Without a filter the server asks the search index for its best 200 candidates and keeps the first 50 that match
-  every word. The index gets at most 12 words, split at apostrophes and other punctuation as Convex splits them, which
-  stays under Convex's 16-term limit (`indexSearchText`); matching itself uses up to 32 of the words typed. With a book
-  or source chosen it reads the owner's notes, newest first, instead, grouping each by the source the Journal shows
-  (inferred from an older note's blocks whenever none is stored), so a low-ranked note isn't missed. The `group`
-  argument is the `sourceGroup` key from `convex/noteSearch.ts`, shared with the client.
-- Either way the server stops reading at about 6 MB of note text. It then returns `complete: false`, and the list says
-  that only the most recent notes were searched.
+- The server reads the owner's notes newest first, grouping each by the source the Journal shows and using the text
+  it shows (both inferred from an older note's blocks when needed), and keeps the first 50 that match every word and
+  the chosen book or source. It stops when the reading reaches about 8 MiB, 12,000 documents or 2,000 index lookups,
+  well inside Convex's per-query limits. Without a filter it then asks the `search_markdown` index for up to 200 more
+  candidates among the older notes, within 12 MiB and 20,000 documents in all. The index gets at most 12 words,
+  split at apostrophes and other punctuation as Convex splits them, under Convex's 16-term limit (`indexSearchText`);
+  matching itself uses up to 32 of the words typed. Verse notes are read within the same limits.
+- When a limit stops the reading, the query returns `complete: false` and the list says so: "Only your most recent
+  notes were searched." with a filter, or "These results may be incomplete." without one. The `group` argument is the
+  `sourceGroup` key from `convex/noteSearch.ts`, shared with the client.
 - If the server search fails, the list still shows matches from titles and previews and says that searching inside
   notes isn't available.
 

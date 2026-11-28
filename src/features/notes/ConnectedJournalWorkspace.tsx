@@ -362,6 +362,7 @@ export default function ConnectedJournalWorkspace() {
 
   const historyLoaded = journal !== undefined && readingLog !== undefined;
   const closeComposer = () => {
+    releaseDraftEditors();
     setComposing(false);
     setComposedId(null);
   };
@@ -437,7 +438,7 @@ export default function ConnectedJournalWorkspace() {
       createError={createError}
       notePane={notePane}
       headerAccessory={<AccountControl variant="page" />}
-      dayActions={dayActions}
+      dayActions={view.stage === "note" ? undefined : dayActions}
       search={
         <JournalSearchBar
           query={searchQuery}
@@ -453,7 +454,13 @@ export default function ConnectedJournalWorkspace() {
             hits={searchHits}
             loading={searchLoading}
             failed={searchFailed}
-            partial={searchPartial}
+            partial={
+              searchPartial
+                ? searchGroup
+                  ? "Only your most recent notes were searched."
+                  : "These results may be incomplete."
+                : null
+            }
             selectedId={view.noteId}
             onOpenNote={onOpenNote}
           />

@@ -169,7 +169,7 @@ describe("searchMyJournal", () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;
     const filler = `${"word ".repeat(39_000)}seed`;
-    for (let index = 0; index < 32; index += 1) {
+    for (let index = 0; index < 48; index += 1) {
       await alice.mutation(api.insights.createJournalEntry, {
         journalDate: "2026-11-20", logReading: false, requestId: `big-${index}`, source: nephi, markdownBody: filler,
       });
@@ -177,4 +177,34 @@ describe("searchMyJournal", () => {
     const result = await alice.query(api.insights.searchMyJournal, { query: "seed", group: "scripture:bookofmormon|alma" });
     expect(result).toEqual({ results: [], complete: false });
   }, 60_000);
+
+  test("a filtered search stops before too many block lookups, and an older block-only note is searched in full", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const first = await alice.mutation(api.insights.createJournalEntry, {
+      journalDate: "2026-11-20", logReading: false, requestId: "first", markdownBody: "Opening note",
+    });
+    const legacy = await t.run(async (ctx) => {
+      const owner = (await ctx.db.get(first.id!))!.clerkId;
+      const now = Date.now();
+      const id = await ctx.db.insert("insightDrafts", {
+        clerkId: owner, title: "Old insight", status: "draft", createdAt: now, updatedAt: now, lastActiveAt: now,
+      });
+      await ctx.db.insert("insightDraftBlocks", {
+        draftId: id, order: 0, type: "text", text: `${"filler words ".repeat(40)}the word melchizedek appears late`,
+        createdAt: now, updatedAt: now,
+      });
+      for (let index = 0; index < 2_050; index += 1) {
+        await ctx.db.insert("insightDrafts", {
+          clerkId: owner, title: `Plain ${index}`, status: "draft", markdownBody: `Plain ${index}`,
+          markdownRevision: 0, createdAt: now - index - 10, updatedAt: now - index - 10, lastActiveAt: now - index - 10,
+        });
+      }
+      return id;
+    });
+    const unfiltered = await alice.query(api.insights.searchMyJournal, { query: "melchizedek" });
+    expect(unfiltered.results).toEqual([expect.objectContaining({ kind: "note", id: legacy })]);
+    const filtered = await alice.query(api.insights.searchMyJournal, { query: "absentword", group: "personal" });
+    expect(filtered.complete).toBe(false);
+  }, 120_000);
 });

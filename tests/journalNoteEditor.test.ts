@@ -10,6 +10,7 @@ vi.mock("@/features/insights/InsightBuilderProvider", () => ({
     deleteDraft: async () => {},
     editorFocus: { token: 0, at: 0, target: null },
     registerDraftEditor: () => () => {},
+    isDraftEditorLive: () => true,
     entryDraft: { requestId: "r", text: "", source: null, logReading: false, journalDate: "2026-10-20", edited: false },
     entrySave: { status: "idle" },
   }),

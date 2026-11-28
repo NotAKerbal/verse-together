@@ -270,6 +270,7 @@ export default function JournalNoteEditor({
     entrySave,
     openSavedEntry,
     registerDraftEditor,
+    isDraftEditorLive,
   } = useInsightBuilder();
   const { setEntryReading } = useJournalEntryActions();
   const { user, ready: cloudReady, loading } = useConvexSignedIn();
@@ -277,14 +278,8 @@ export default function JournalNoteEditor({
   const noteId = note?.id ?? null;
   const focusToken = useFocusRequest(noteId ?? DRAFT_FOCUS_TARGET);
   const isDraft = note === null;
-  useEffect(() => (isDraft ? registerDraftEditor() : undefined), [isDraft, registerDraftEditor]);
-  const draftShown = useRef(false);
-  useEffect(() => {
-    draftShown.current = isDraft;
-    return () => {
-      draftShown.current = false;
-    };
-  }, [isDraft]);
+  const [authority] = useState(() => ({}));
+  useEffect(() => (isDraft ? registerDraftEditor(authority) : undefined), [isDraft, authority, registerDraftEditor]);
   const entry = useNoteOutboxEntry(journalOutbox, noteId);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -318,10 +313,14 @@ export default function JournalNoteEditor({
 
   const onChange = useCallback(
     (value: string) => {
-      if (noteId) journalOutbox.edit(noteId, value, revisionRef.current);
-      else updateEntryDraft((current) => ({ ...current, text: value }));
+      if (noteId) {
+        journalOutbox.edit(noteId, value, revisionRef.current);
+        return;
+      }
+      registerDraftEditor(authority);
+      updateEntryDraft((current) => ({ ...current, text: value }));
     },
-    [journalOutbox, noteId, updateEntryDraft]
+    [journalOutbox, noteId, updateEntryDraft, registerDraftEditor, authority]
   );
 
   const copyText = useCallback(async () => {
@@ -345,6 +344,7 @@ export default function JournalNoteEditor({
 
   async function saveDraft() {
     if (draftSaving) return;
+    registerDraftEditor(authority);
     if (!accountReady) {
       setProblem("Still connecting to your account. Try again in a moment.");
       return;
@@ -352,7 +352,7 @@ export default function JournalNoteEditor({
     setProblem(null);
     try {
       const result = await saveEntryDraft();
-      if (result.id && !result.promoted && draftShown.current) onSaved?.(result.id, result.journalDate);
+      if (result.id && !result.promoted && isDraftEditorLive(authority)) onSaved?.(result.id, result.journalDate);
     } catch (cause) {
       setProblem(cause instanceof EntryDraftProblem ? cause.message : SAVE_FAILED);
     }

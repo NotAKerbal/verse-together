@@ -31,7 +31,7 @@ export type PromotedEntry = {
   text: string;
 };
 
-export type PromoteEntry = (entry: PromotedEntry) => void;
+export type PromoteEntry = (entry: PromotedEntry) => boolean;
 
 export function entryConflictOf(error: unknown): { id: string; journalDate: string } | null {
   if (!(error instanceof ConvexError)) return null;
@@ -184,8 +184,7 @@ export class EntryDraftStore {
     const draft = this.snapshot.draft;
     if (!promote || typeof revision !== "number") return false;
     if (!sameEntryDraft({ ...draft, text: sent.text }, sent)) return false;
-    this.savedDraft = null;
-    promote({
+    const accepted = promote({
       id,
       requestId: sent.requestId,
       journalDate: sent.journalDate,
@@ -195,6 +194,8 @@ export class EntryDraftStore {
       revision,
       text: draft.text,
     });
+    if (!accepted) return false;
+    this.savedDraft = null;
     this.set({
       draft: freshEntryDraft({ source: sent.source, journalDate: sent.journalDate }),
       save: { status: "promoted", id, journalDate: sent.journalDate, requestId: sent.requestId },
