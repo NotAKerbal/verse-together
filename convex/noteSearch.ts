@@ -17,7 +17,8 @@ export function sourceGroup(source: NoteSource | null | undefined): SourceGroup 
 
 export const SEARCH_QUERY_MAX = 200;
 const SNIPPET_RADIUS = 70;
-const MAX_TERMS = 12;
+const MAX_TERMS = 32;
+const MAX_INDEX_TOKENS = 12;
 
 export function searchTerms(query: string): string[] {
   const terms = query
@@ -27,6 +28,14 @@ export function searchTerms(query: string): string[] {
     .map((term) => term.replace(/^['’]+|['’]+$/g, ""))
     .filter(Boolean);
   return [...new Set(terms)].slice(0, MAX_TERMS);
+}
+
+export function indexSearchText(terms: readonly string[]): string {
+  const tokens = new Set<string>();
+  for (const term of terms) {
+    for (const token of term.split(/[^\p{L}\p{N}]+/u)) if (token) tokens.add(token);
+  }
+  return [...tokens].slice(0, MAX_INDEX_TOKENS).join(" ");
 }
 
 export function matchesSearch(text: string, terms: readonly string[]): boolean {

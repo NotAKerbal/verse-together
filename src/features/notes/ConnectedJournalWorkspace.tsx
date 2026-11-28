@@ -54,8 +54,18 @@ function sourceKey(source: NoteSource) {
 export default function ConnectedJournalWorkspace() {
   const { user, ready, loading } = useConvexSignedIn();
   const belowLg = useBelowLg();
-  const { drafts, activeDraftId, activeNote, isLoading, switchDraft, updateEntryDraft, entryDraft, entrySave, editorKeyFor } =
-    useInsightBuilder();
+  const {
+    drafts,
+    activeDraftId,
+    activeNote,
+    isLoading,
+    switchDraft,
+    updateEntryDraft,
+    entryDraft,
+    entrySave,
+    editorKeyFor,
+    releaseDraftEditors,
+  } = useInsightBuilder();
   const { openReadingEntry } = useJournalEntryActions();
   const device = useDeviceStudy();
   const cloudJournal = useQuery(api.insights.listMyJournal, ready ? {} : "skip") as JournalEntry[] | undefined;
@@ -120,11 +130,12 @@ export default function ConnectedJournalWorkspace() {
     return queries;
   }, [user, ready, serverQuery, searchGroup]);
   const searchResult = useQueries(searchQueries).search as
-    | { kind: "note" | "verse_annotation"; id: string; snippet: string | null }[]
+    | { results: { kind: "note" | "verse_annotation"; id: string; snippet: string | null }[]; complete: boolean }
     | Error
     | undefined;
   const searchFailed = searchResult instanceof Error;
-  const serverSearch = searchFailed ? undefined : searchResult;
+  const serverSearch = searchFailed ? undefined : searchResult?.results;
+  const searchPartial = !searchFailed && searchResult?.complete === false;
   const [openingReading, setOpeningReading] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -144,7 +155,14 @@ export default function ConnectedJournalWorkspace() {
     },
     [activeDraftId, drafts, switchDraft]
   );
-  const go = useJournalHistory(view, { enabled: (ready || !user && device.loaded) && !isLoading, show: setViewState, select: selectFromHistory });
+  const showView = useCallback(
+    (next: JournalViewState) => {
+      if (next?.stage === "note") releaseDraftEditors();
+      setViewState(next);
+    },
+    [releaseDraftEditors]
+  );
+  const go = useJournalHistory(view, { enabled: (ready || !user && device.loaded) && !isLoading, show: showView, select: selectFromHistory });
   // Every action starts from the view on screen, so arriving and then acting never depends on stale state.
   const act = useCallback((action: JournalViewAction) => go((current) => nextJournalView(current, action)), [go]);
 
@@ -207,24 +225,26 @@ export default function ConnectedJournalWorkspace() {
 
   const onOpenNote = useCallback(
     (noteId: string, journalDate: string) => {
+      releaseDraftEditors();
       setComposing(false);
       setComposedId(null);
       act({ type: "openNote", noteId, date: journalDate });
       if (noteId !== activeDraftId) void switchDraft(noteId);
     },
-    [act, activeDraftId, switchDraft]
+    [act, activeDraftId, switchDraft, releaseDraftEditors]
   );
   const onSelectDate = useCallback(
     (date: string) => {
       setSearchQuery("");
       setSearchGroup("");
       if (composedId) {
+        releaseDraftEditors();
         setComposing(false);
         setComposedId(null);
       }
       act({ type: "selectDate", date });
     },
-    [act, composedId]
+    [act, composedId, releaseDraftEditors]
   );
   const onCloseNote = useCallback(() => act({ type: "closeNote" }), [act]);
   const onShowCalendar = useCallback(() => act({ type: "showCalendar" }), [act]);
@@ -241,9 +261,9 @@ export default function ConnectedJournalWorkspace() {
       updateEntryDraft((draft) => restartEntryDraft(draft, { journalDate, source: null }));
       setComposedId(null);
       setComposing(true);
-      act({ type: "selectDate", date: journalDate });
+      go({ stage: "day", date: journalDate, noteId: null });
     },
-    [updateEntryDraft, act]
+    [updateEntryDraft, go]
   );
   // An untouched entry moves with the selected day.
   useEffect(() => {
@@ -433,6 +453,7 @@ export default function ConnectedJournalWorkspace() {
             hits={searchHits}
             loading={searchLoading}
             failed={searchFailed}
+            partial={searchPartial}
             selectedId={view.noteId}
             onOpenNote={onOpenNote}
           />

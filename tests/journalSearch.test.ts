@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { api } from "../convex/_generated/api";
-import { matchesSearch, searchSnippet, searchTerms } from "../convex/noteSearch";
+import { indexSearchText, matchesSearch, searchSnippet, searchTerms } from "../convex/noteSearch";
 import type { JournalAnnotationEntry, JournalNoteEntry } from "../src/features/notes/journal";
 import { searchJournal, sourceGroup, sourceGroups } from "../src/features/notes/journalSearch";
 import { newBackend, signInAs } from "./convexAuthHarness";
@@ -91,6 +91,10 @@ describe("journal search", () => {
 });
 
 describe("searchMyJournal", () => {
+  type Caller = Awaited<ReturnType<typeof signInAs>>["as"];
+  const search = async (as: Caller, args: { query: string; group?: string }) =>
+    (await as.query(api.insights.searchMyJournal, args)).results;
+
   test("searches the owner's note text and verse notes only", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;
@@ -101,27 +105,29 @@ describe("searchMyJournal", () => {
     });
     await alice.mutation(api.insights.createJournalEntry, { ...base, requestId: "a-2", markdownBody: "Nothing related" });
     await bob.mutation(api.insights.createJournalEntry, { ...base, requestId: "b-1", markdownBody: "Bob also prepares" });
-    const hits = await alice.query(api.insights.searchMyJournal, { query: "prepares" });
+    const hits = await search(alice, { query: "prepares" });
     expect(hits).toEqual([expect.objectContaining({ kind: "note", id: mine.id })]);
     expect(hits[0].snippet).toContain("prepares a way");
-    expect(await alice.query(api.insights.searchMyJournal, { query: "  " })).toEqual([]);
+    expect(await alice.query(api.insights.searchMyJournal, { query: "  " })).toEqual({ results: [], complete: true });
   });
 
-  test("every word must match, as in a guest's search", async () => {
+  test("every word must match, and long or apostrophe-heavy queries stay within the index's limits", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;
     const base = { journalDate: "2026-11-20", logReading: false };
     await alice.mutation(api.insights.createJournalEntry, { ...base, requestId: "f", markdownBody: "Thoughts on faith alone" });
     const both = await alice.mutation(api.insights.createJournalEntry, { ...base, requestId: "fh", markdownBody: "Faith, hope and charity" });
-    expect(await alice.query(api.insights.searchMyJournal, { query: "faith hope" })).toEqual([
-      expect.objectContaining({ id: both.id }),
-    ]);
+    expect(await search(alice, { query: "faith hope" })).toEqual([expect.objectContaining({ id: both.id })]);
     const pasted = "faith hope and charity are the pure love of christ that endureth forever and whoso is found possessed";
-    expect(searchTerms(pasted).length).toBeLessThanOrEqual(12);
-    await expect(alice.query(api.insights.searchMyJournal, { query: pasted })).resolves.toEqual(expect.any(Array));
+    expect(searchTerms(pasted)).toHaveLength(17);
+    expect(indexSearchText(searchTerms(pasted)).split(" ")).toHaveLength(12);
+    const apostrophes = "a's b's c's d's e's f's g's h's i's faith";
+    expect(indexSearchText(searchTerms(apostrophes)).split(" ").length).toBeLessThanOrEqual(12);
+    await expect(search(alice, { query: pasted })).resolves.toEqual([]);
+    await expect(search(alice, { query: apostrophes })).resolves.toEqual([]);
   });
 
-  test("a book filter applies before the result limit, and verse notes stay with their owner", async () => {
+  test("a book filter reads past the index's candidates, using the source the Journal shows", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;
     const bob = (await signInAs(t, "bob")).as;
@@ -134,15 +140,41 @@ describe("searchMyJournal", () => {
         ...base, requestId: `nephi-${index}`, source: nephi, markdownBody: `A seed thought ${index}`,
       });
     }
-    const all = await alice.query(api.insights.searchMyJournal, { query: "seed" });
-    expect(all).toHaveLength(50);
-    expect(await alice.query(api.insights.searchMyJournal, { query: "seed", group: "scripture:bookofmormon|alma" })).toEqual([
-      expect.objectContaining({ kind: "note", id: target.id }),
-    ]);
+    const converted = await t.run(async (ctx) => {
+      const owner = (await ctx.db.get(target.id!))!.clerkId;
+      const now = Date.now();
+      const id = await ctx.db.insert("insightDrafts", {
+        clerkId: owner, title: "Converted", status: "draft", markdownBody: "Converted\n\nAn older seed note",
+        markdownRevision: 1, createdAt: now, updatedAt: now, lastActiveAt: now - 1_000_000,
+      });
+      await ctx.db.insert("insightDraftBlocks", {
+        draftId: id, order: 0, type: "scripture", text: "And now as I said concerning faith",
+        scriptureRef: { volume: "bookofmormon", book: "alma", chapter: 32, verseStart: 21, verseEnd: 21, reference: "Alma 32:21" },
+        createdAt: now, updatedAt: now,
+      });
+      return id;
+    });
+    expect(await search(alice, { query: "seed" })).toHaveLength(50);
+    const inAlma = await alice.query(api.insights.searchMyJournal, { query: "seed", group: "scripture:bookofmormon|alma" });
+    expect(inAlma.complete).toBe(true);
+    expect(inAlma.results.map((hit) => hit.id).sort()).toEqual([target.id, converted].sort());
     await bob.mutation(api.annotations.upsertVerseAnnotation, { volume: "bookofmormon", book: "alma", chapter: 32, verse: 21, body: "Bob's seed note" });
     await alice.mutation(api.annotations.upsertVerseAnnotation, { volume: "bookofmormon", book: "alma", chapter: 32, verse: 28, body: "My seed note" });
-    const verseNotes = (await alice.query(api.insights.searchMyJournal, { query: "seed note" })).filter((hit) => hit.kind === "verse_annotation");
+    const verseNotes = (await search(alice, { query: "seed note" })).filter((hit) => hit.kind === "verse_annotation");
     expect(verseNotes).toHaveLength(1);
     expect(verseNotes[0].snippet ?? "").not.toContain("Bob");
   });
+
+  test("a filtered search over very large notes stops within its read budget and says so", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const filler = `${"word ".repeat(39_000)}seed`;
+    for (let index = 0; index < 32; index += 1) {
+      await alice.mutation(api.insights.createJournalEntry, {
+        journalDate: "2026-11-20", logReading: false, requestId: `big-${index}`, source: nephi, markdownBody: filler,
+      });
+    }
+    const result = await alice.query(api.insights.searchMyJournal, { query: "seed", group: "scripture:bookofmormon|alma" });
+    expect(result).toEqual({ results: [], complete: false });
+  }, 60_000);
 });

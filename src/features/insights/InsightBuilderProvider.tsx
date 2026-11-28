@@ -182,6 +182,7 @@ type InsightBuilderContextValue = {
   editorFocus: EditorFocusRequest;
   requestEditorFocus: (target: string) => void;
   registerDraftEditor: () => () => void;
+  releaseDraftEditors: () => void;
   draftsLoaded: boolean;
 };
 
@@ -525,13 +526,23 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
     (target: string) => setEditorFocus((current) => ({ token: current.token + 1, at: Date.now(), target })),
     []
   );
-  const draftEditors = useRef(0);
+  const draftEditors = useRef(new Set<symbol>());
   const registerDraftEditor = useCallback(() => {
-    draftEditors.current += 1;
+    const token = Symbol("draft editor");
+    draftEditors.current.add(token);
     return () => {
-      draftEditors.current -= 1;
+      draftEditors.current.delete(token);
     };
   }, []);
+  const releaseDraftEditors = useCallback(() => {
+    draftEditors.current.clear();
+  }, []);
+  const activateShownEntry = useCallback(
+    (id: string) => {
+      if (draftEditors.current.size > 0) activateEntry(id);
+    },
+    [activateEntry]
+  );
   const promoteEntry = useCallback(
     (entry: PromotedEntry) => {
       journalOutbox.adopt(entry.id, entry.savedText, entry.revision, entry.text);
@@ -550,7 +561,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
         updated_at: now,
       });
       setEntryKeys((keys) => new Map(keys).set(entry.id, entry.requestId));
-      if (draftEditors.current === 0) return;
+      if (draftEditors.current.size === 0) return;
       setPanelView("notes");
       activateEntry(entry.id);
     },
@@ -568,7 +579,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
   } = useEntryDraftStore({
     ownerId: userId,
     create: createEntry,
-    activate: activateEntry,
+    activate: activateShownEntry,
     promote: promoteEntry,
     autosaveReady: !authLoading && (!user ? device.loaded : convexReady),
   });
@@ -953,6 +964,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       editorFocus,
       requestEditorFocus,
       registerDraftEditor,
+      releaseDraftEditors,
       draftsLoaded: draftRows !== undefined,
     }),
     [
@@ -960,6 +972,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       editorFocus,
       requestEditorFocus,
       registerDraftEditor,
+      releaseDraftEditors,
       draftRows,
       dismissMobile,
       activeNote,

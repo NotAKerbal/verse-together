@@ -24,10 +24,12 @@ import {
 } from "./noteJournal";
 
 import { scriptureLinksForChapter } from "./noteScriptureLinks";
-import { matchesSearch, searchSnippet, searchTerms, sourceGroup } from "./noteSearch";
+import { indexSearchText, matchesSearch, searchSnippet, searchTerms, sourceGroup } from "./noteSearch";
 
 const SEARCH_RESULTS_MAX = 50;
 const SEARCH_SCAN = 200;
+const SEARCH_READ_BUDGET = 6_000_000;
+const SEARCH_ROW_COST = 1_000;
 
 const insightBlockType = v.union(v.literal("scripture"), v.literal("text"), v.literal("quote"), v.literal("dictionary"));
 const insightVisibility = v.union(
@@ -745,33 +747,32 @@ export const searchMyJournal = query({
   handler: async (ctx, args) => {
     const clerkId = await maybeClerkId(ctx);
     const terms = searchTerms(args.query);
-    if (!clerkId || terms.length === 0) return [];
+    const results: Array<{ kind: "note" | "verse_annotation"; id: string; snippet: string | null }> = [];
+    if (!clerkId || terms.length === 0) return { results, complete: true };
     const group = args.group;
     const inGroup = (source: Parameters<typeof sourceGroup>[0]) => !group || sourceGroup(source).key === group;
-    const results: Array<{ kind: "note" | "verse_annotation"; id: string; snippet: string | null }> = [];
-    const consider = (id: string, title: string, body: string, source: Parameters<typeof sourceGroup>[0]) => {
-      if (results.length >= SEARCH_RESULTS_MAX || !inGroup(source)) return;
-      if (!matchesSearch([title, body, source?.label ?? ""].join(" "), terms)) return;
-      results.push({ kind: "note", id, snippet: searchSnippet(body, terms) });
-    };
-    if (group) {
-      const drafts = await ctx.db
-        .query("insightDrafts")
-        .withIndex("by_clerk_last_active", (q) => q.eq("clerkId", clerkId))
-        .order("desc")
-        .collect();
-      for (const draft of drafts) {
-        if (results.length >= SEARCH_RESULTS_MAX) break;
-        const blocks = hasCanonicalMarkdown(draft) ? [] : await draftBlocks(ctx, draft._id);
-        const fields = noteJournalFields(draft, blocks);
-        consider(draft._id, draft.title, fields.markdown_body, fields.source);
+    const drafts = group
+      ? ctx.db.query("insightDrafts").withIndex("by_clerk_last_active", (q) => q.eq("clerkId", clerkId)).order("desc")
+      : ctx.db
+          .query("insightDrafts")
+          .withSearchIndex("search_markdown", (q) => q.search("markdownBody", indexSearchText(terms)).eq("clerkId", clerkId));
+    let read = 0;
+    let scanned = 0;
+    let complete = true;
+    for await (const draft of drafts) {
+      if (results.length >= SEARCH_RESULTS_MAX || (!group && scanned >= SEARCH_SCAN)) break;
+      if (read > SEARCH_READ_BUDGET) {
+        complete = false;
+        break;
       }
-    } else {
-      const candidates = await ctx.db
-        .query("insightDrafts")
-        .withSearchIndex("search_markdown", (q) => q.search("markdownBody", terms.join(" ")).eq("clerkId", clerkId))
-        .take(SEARCH_SCAN);
-      for (const draft of candidates) consider(draft._id, draft.title, draft.markdownBody ?? "", draft.source ?? null);
+      scanned += 1;
+      const blocks = hasCanonicalMarkdown(draft) && draft.source ? [] : await draftBlocks(ctx, draft._id);
+      read += SEARCH_ROW_COST + (draft.markdownBody?.length ?? 0);
+      for (const block of blocks) read += SEARCH_ROW_COST + (block.text?.length ?? 0);
+      const fields = noteJournalFields(draft, blocks);
+      if (!inGroup(fields.source)) continue;
+      if (!matchesSearch([draft.title, fields.markdown_body, fields.source?.label ?? ""].join(" "), terms)) continue;
+      results.push({ kind: "note", id: draft._id, snippet: searchSnippet(fields.markdown_body, terms) });
     }
     const annotations = await ctx.db
       .query("verseAnnotations")
@@ -783,7 +784,7 @@ export const searchMyJournal = query({
       if (!inGroup(source)) continue;
       results.push({ kind: "verse_annotation", id: row._id, snippet: searchSnippet(row.body, terms) });
     }
-    return results;
+    return { results, complete };
   },
 });
 

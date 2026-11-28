@@ -84,12 +84,14 @@ export function JournalSearchResults({
   hits,
   loading,
   failed = false,
+  partial = false,
   selectedId,
   onOpenNote,
 }: {
   hits: JournalSearchHit[];
   loading: boolean;
   failed?: boolean;
+  partial?: boolean;
   selectedId: string | null;
   onOpenNote: (noteId: string, journalDate: string) => void;
 }) {
@@ -102,6 +104,7 @@ export function JournalSearchResults({
             ? "No notes match."
             : `${hits.length} ${hits.length === 1 ? "note" : "notes"}`}
         {failed ? " Searching inside notes isn't available right now; these match titles and previews." : null}
+        {partial ? " Only your most recent notes were searched." : null}
       </p>
       <ul className="space-y-1">
         {hits.map(({ entry, snippet }) => {

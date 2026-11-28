@@ -76,7 +76,13 @@ so the editor stays mounted, with its caret, when the entry is first saved:
 - On the Journal page, a day's **New note** shows the unsaved entry under the day. Once it is saved it stays there as
   the saved note until **Close**, until another note or day is chosen (Back and Forward included), or until it stops
   being the active note (deleted, say). A manual save (**Log reading**, **Try again**) that lands after its editor
-  has gone changes nothing on screen. Closing it while it still has unsaved text keeps that text in the unsaved entry, still saving.
+  has gone changes nothing on screen. Closing it while it still has unsaved text keeps that text in the unsaved entry,
+  still saving. **New note** from the rail beside an open note closes that note first, so the new entry is written in
+  the day view and stays in place when it is first saved.
+- Which unsaved-entry editors may take over the view is tracked in the provider (`registerDraftEditor`). Navigation
+  (opening a note, Back or Forward onto one, choosing a note from the panel's chapter list) revokes that at once
+  (`releaseDraftEditors`), before the editor unmounts, so a save landing in between can't change the active note, by
+  autosave or manual save.
 - If a note is deleted (in another window or tab) before typed changes to it were saved, the panel and the Journal
   page say so and offer **Keep as a new entry**, which moves that text into the unsaved entry, or **Discard**
   (`UnsavedNoteRecovery`).
@@ -127,11 +133,14 @@ calendar.
 - Signed out, the device's notes are searched in full on the device.
 - Every word typed must appear, in the title, the text or the source's name, on the server as on the device.
   Matching ignores case.
-- Without a filter the server asks the search index (at most the first 12 words, under Convex's 16-term limit) for its
-  best 200 candidates and keeps the first 50 that match every word. With a book or source chosen it reads all the
-  owner's notes instead, grouping each by the source the Journal shows (inferred from an older note's blocks when it
-  has none stored), so nothing is missed. The `group` argument is the `sourceGroup` key from `convex/noteSearch.ts`,
-  shared with the client.
+- Without a filter the server asks the search index for its best 200 candidates and keeps the first 50 that match
+  every word. The index gets at most 12 words, split at apostrophes and other punctuation as Convex splits them, which
+  stays under Convex's 16-term limit (`indexSearchText`); matching itself uses up to 32 of the words typed. With a book
+  or source chosen it reads the owner's notes, newest first, instead, grouping each by the source the Journal shows
+  (inferred from an older note's blocks whenever none is stored), so a low-ranked note isn't missed. The `group`
+  argument is the `sourceGroup` key from `convex/noteSearch.ts`, shared with the client.
+- Either way the server stops reading at about 6 MB of note text. It then returns `complete: false`, and the list says
+  that only the most recent notes were searched.
 - If the server search fails, the list still shows matches from titles and previews and says that searching inside
   notes isn't available.
 
@@ -167,8 +176,9 @@ No existing field changes, and no migration runs.
 - **`createJournalEntry`'s result** also carries `markdownRevision`, the revision the content it reports is at.
   Older clients ignore it.
 - **`searchMyJournal`**: owner-only (empty when signed out or for a blank query). Its optional `group` limits results
-  to one book or source. It returns up to 50 matching notes and every matching verse note, each as
-  `{ kind, id, snippet }`; the client takes the rest from `listMyJournal`.
+  to one book or source. It returns `{ results, complete }`: up to 50 matching notes and every matching verse note,
+  each as `{ kind, id, snippet }` (the client takes the rest from `listMyJournal`), and whether the read budget let it
+  look at every note it meant to.
 - **`openReadingEntry`**: opens an older `readingLogs` row, or a legacy `chapterReads` completion, as an editable
   entry once. The new entry keeps the reading's day, source and time (`readingAt` and `createdAt` are the original
   read time). The original row is left as it is.
