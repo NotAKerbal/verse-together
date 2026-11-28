@@ -95,7 +95,7 @@ describe("searchMyJournal", () => {
   const search = async (as: Caller, args: { query: string; group?: string }) =>
     (await as.query(api.insights.searchMyJournal, args)).results;
 
-  test("searches the owner's note text and verse notes only", async () => {
+  test("searches only the owner's notes", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;
     const bob = (await signInAs(t, "bob")).as;
@@ -108,7 +108,7 @@ describe("searchMyJournal", () => {
     const hits = await search(alice, { query: "prepares" });
     expect(hits).toEqual([expect.objectContaining({ kind: "note", id: mine.id })]);
     expect(hits[0].snippet).toContain("prepares a way");
-    expect(await alice.query(api.insights.searchMyJournal, { query: "  " })).toEqual({ results: [], complete: true });
+    expect(await alice.query(api.insights.searchMyJournal, { query: "  " })).toEqual({ results: [], complete: true, limited: false });
   });
 
   test("every word must match, and long or apostrophe-heavy queries stay within the index's limits", async () => {
@@ -154,15 +154,16 @@ describe("searchMyJournal", () => {
       });
       return id;
     });
-    expect(await search(alice, { query: "seed" })).toHaveLength(50);
+    const unfiltered = await alice.query(api.insights.searchMyJournal, { query: "seed" });
+    expect(unfiltered.results).toHaveLength(50);
+    expect(unfiltered.limited).toBe(true);
     const inAlma = await alice.query(api.insights.searchMyJournal, { query: "seed", group: "scripture:bookofmormon|alma" });
     expect(inAlma.complete).toBe(true);
     expect(inAlma.results.map((hit) => hit.id).sort()).toEqual([target.id, converted].sort());
     await bob.mutation(api.annotations.upsertVerseAnnotation, { volume: "bookofmormon", book: "alma", chapter: 32, verse: 21, body: "Bob's seed note" });
     await alice.mutation(api.annotations.upsertVerseAnnotation, { volume: "bookofmormon", book: "alma", chapter: 32, verse: 28, body: "My seed note" });
-    const verseNotes = (await search(alice, { query: "seed note" })).filter((hit) => hit.kind === "verse_annotation");
-    expect(verseNotes).toHaveLength(1);
-    expect(verseNotes[0].snippet ?? "").not.toContain("Bob");
+    expect((await search(alice, { query: "seed note" })).map((hit) => hit.kind)).not.toContain("verse_annotation");
+    expect(await search(bob, { query: "seed" })).toEqual([]);
   });
 
   test("a filtered search over very large notes stops within its read budget and says so", async () => {
@@ -175,7 +176,7 @@ describe("searchMyJournal", () => {
       });
     }
     const result = await alice.query(api.insights.searchMyJournal, { query: "seed", group: "scripture:bookofmormon|alma" });
-    expect(result).toEqual({ results: [], complete: false });
+    expect(result).toEqual({ results: [], complete: false, limited: false });
   }, 60_000);
 
   test("a filtered search stops before too many block lookups, and an older block-only note is searched in full", async () => {

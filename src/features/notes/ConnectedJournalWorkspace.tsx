@@ -130,12 +130,13 @@ export default function ConnectedJournalWorkspace() {
     return queries;
   }, [user, ready, serverQuery, searchGroup]);
   const searchResult = useQueries(searchQueries).search as
-    | { results: { kind: "note" | "verse_annotation"; id: string; snippet: string | null }[]; complete: boolean }
+    | { results: { kind: "note"; id: string; snippet: string | null }[]; complete: boolean; limited: boolean }
     | Error
     | undefined;
   const searchFailed = searchResult instanceof Error;
   const serverSearch = searchFailed ? undefined : searchResult?.results;
   const searchPartial = !searchFailed && searchResult?.complete === false;
+  const searchLimited = !searchFailed && searchResult?.limited === true;
   const [openingReading, setOpeningReading] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -247,7 +248,24 @@ export default function ConnectedJournalWorkspace() {
     [act, composedId, releaseDraftEditors]
   );
   const onCloseNote = useCallback(() => act({ type: "closeNote" }), [act]);
-  const onShowCalendar = useCallback(() => act({ type: "showCalendar" }), [act]);
+  const onShowCalendar = useCallback(() => {
+    releaseDraftEditors();
+    act({ type: "showCalendar" });
+  }, [act, releaseDraftEditors]);
+  const changeSearchQuery = useCallback(
+    (query: string) => {
+      if (query.trim()) releaseDraftEditors();
+      setSearchQuery(query);
+    },
+    [releaseDraftEditors]
+  );
+  const changeSearchGroup = useCallback(
+    (group: string) => {
+      if (group) releaseDraftEditors();
+      setSearchGroup(group);
+    },
+    [releaseDraftEditors]
+  );
   // A deleted note closes like the X would, stepping back off its history entry, but only if it is still in
   // view: the calendar, a day or another note chosen while it was being deleted stays as it is.
   const onNoteDeleted = useCallback((noteId: string) => act({ type: "noteDeleted", noteId }), [act]);
@@ -442,9 +460,9 @@ export default function ConnectedJournalWorkspace() {
       search={
         <JournalSearchBar
           query={searchQuery}
-          onQuery={setSearchQuery}
+          onQuery={changeSearchQuery}
           group={searchGroup}
-          onGroup={setSearchGroup}
+          onGroup={changeSearchGroup}
           groups={groups}
         />
       }
@@ -455,11 +473,13 @@ export default function ConnectedJournalWorkspace() {
             loading={searchLoading}
             failed={searchFailed}
             partial={
-              searchPartial
-                ? searchGroup
-                  ? "Only your most recent notes were searched."
-                  : "These results may be incomplete."
-                : null
+              searchLimited
+                ? "Showing the 50 newest matching notes."
+                : searchPartial
+                  ? searchGroup
+                    ? "Only your most recent notes were searched."
+                    : "These results may be incomplete."
+                  : null
             }
             selectedId={view.noteId}
             onOpenNote={onOpenNote}

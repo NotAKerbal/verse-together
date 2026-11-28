@@ -16,7 +16,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuth } from "@/lib/auth";
 import type { InsightDraft, InsightDraftSummary, InsightVisibility } from "@/lib/appData";
-import { isSafeSourceHref, localDateKey, newRequestId, type JournalNoteDocument, type NoteSource } from "@/features/notes/journal";
+import { isSafeSourceHref, localDateKey, type JournalNoteDocument, type NoteSource } from "@/features/notes/journal";
 import { JournalOutbox, RevisionConflictError, type OutboxEntry } from "@/features/notes/journalOutbox";
 import { useConvexSignedIn } from "@/features/notes/useConvexSignedIn";
 import type { ReadingLogOption } from "@/features/notes/ReadingChip";
@@ -146,7 +146,7 @@ type InsightBuilderContextValue = {
   ) => Promise<void>;
   addDictionaryBlock: (payload: DictionaryPayload) => Promise<void>;
   appendScriptureBlock: (payload: ScripturePayload) => Promise<void>;
-  addExcerptToNote: (markdown: string, requestId: string) => Promise<void>;
+  addExcerptToNote: (markdown: string) => Promise<void>;
   updateBlock: (
     blockId: string,
     patch: {
@@ -417,10 +417,11 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
 
   // Everything that writes to or asks for a note shows the Notes view (below lg, the /notes page).
   const openBuilder = useCallback(() => {
+    releaseDraftEditors();
     setPanelView("notes");
     setIsMobileOpen(true);
     setIsPanelOpen(true);
-  }, []);
+  }, [releaseDraftEditors]);
 
   const registerReaderChapter = useCallback((): ReaderChapterRegistration => {
     const token = ++readerChapterTokenRef.current;
@@ -652,10 +653,11 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
 
   const switchDraft = useCallback(
     async (draftId: string) => {
+      releaseDraftEditors();
       setActiveDraftId(draftId);
       if (user) await setActiveDraftMutation({ draftId: draftId as DraftId });
     },
-    [user, setActiveDraftMutation]
+    [user, setActiveDraftMutation, releaseDraftEditors]
   );
 
   const clearActiveDraft = useCallback(() => {
@@ -775,11 +777,11 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
   );
 
   const addExcerptToNote = useCallback(
-    async (markdown: string, requestId: string) => {
+    async (markdown: string) => {
       const excerpt = markdown.trim();
       if (!excerpt) throw new Error("Select some text to add.");
       let noteId = activeDraftId;
-      if (panelView === "log") {
+      if (panelView === "log" || activeDraftId === null) {
         noteId = await addExcerptToEntry(excerpt);
         if (!noteId) {
           setPanelView("log");
@@ -789,22 +791,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
           return;
         }
       }
-      if (!noteId) {
-        const input = { journalDate: localDateKey(), source: captureCurrentSource() ?? undefined, markdownBody: excerpt, logReading: false };
-        let created: { id: string | null };
-        try {
-          created = await createEntry({ ...input, requestId });
-          // The note an earlier try of this request made has since been deleted: this one is a new note.
-          if (!created.id) created = await createEntry({ ...input, requestId: newRequestId() });
-        } catch {
-          throw new Error("Couldn't start a note with that. Try again.");
-        }
-        if (!created.id) throw new Error("Couldn't start a note with that. Try again.");
-        activateEntry(created.id);
-        openBuilder();
-        requestEditorFocus(created.id);
-        return;
-      }
+      if (!noteId) return;
       let stored: { body: string; revision: number } | null = null;
       if (!user) {
         const note = deviceStudy.getSnapshot().notes.find((row) => row.id === noteId && row.owner === null);
@@ -823,7 +810,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       openBuilder();
       requestEditorFocus(noteId);
     },
-    [user, activeDraftId, panelView, addExcerptToEntry, captureCurrentSource, createEntry, activateEntry, openBuilder, journalOutbox, addBlockMutation, tracked, requestEditorFocus]
+    [user, activeDraftId, panelView, addExcerptToEntry, openBuilder, journalOutbox, addBlockMutation, tracked, requestEditorFocus]
   );
 
   const addDictionaryBlock = useCallback(

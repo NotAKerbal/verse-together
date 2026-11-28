@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { ConvexError, v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { getViewerClerkId, requireClerkId } from "./utils";
 import {
@@ -770,27 +770,39 @@ export const searchMyJournal = query({
   handler: async (ctx, args) => {
     const clerkId = await maybeClerkId(ctx);
     const terms = searchTerms(args.query);
-    const results: Array<{ kind: "note" | "verse_annotation"; id: string; snippet: string | null }> = [];
-    if (!clerkId || terms.length === 0) return { results, complete: true };
+    const results: Array<{ kind: "note"; id: string; snippet: string | null }> = [];
+    if (!clerkId || terms.length === 0) return { results, complete: true, limited: false };
     const group = args.group;
-    const inGroup = (source: Parameters<typeof sourceGroup>[0]) => !group || sourceGroup(source).key === group;
     const budget = searchBudget();
     const seen = new Set<string>();
     let complete = true;
-    const full = () => results.length >= SEARCH_RESULTS_MAX;
+    let limited = false;
+    const full = () => results.length > SEARCH_RESULTS_MAX;
+
+    const readBlocks = async (draftId: Id<"insightDrafts">, limit: { bytes: number; documents: number }) => {
+      const blocks: Doc<"insightDraftBlocks">[] = [];
+      budget.range();
+      for await (const block of ctx.db.query("insightDraftBlocks").withIndex("by_draft_order", (q) => q.eq("draftId", draftId))) {
+        if (!budget.canRead(limit)) return null;
+        budget.read(block);
+        blocks.push(block);
+      }
+      return blocks;
+    };
+
     const consider = async (draft: Doc<"insightDrafts">, limit: { bytes: number; documents: number }) => {
       seen.add(draft._id);
-      let blocks: Awaited<ReturnType<typeof draftBlocks>> = [];
+      let blocks: Doc<"insightDraftBlocks">[] = [];
       if (!hasCanonicalMarkdown(draft) || (group && !draft.source)) {
         if (!budget.canRead(limit)) return false;
-        budget.range();
-        blocks = await draftBlocks(ctx, draft._id);
-        for (const block of blocks) budget.read(block);
+        const read = await readBlocks(draft._id, limit);
+        if (!read) return false;
+        blocks = read;
       }
       const fields = noteJournalFields(draft, blocks);
-      if (inGroup(fields.source) && matchesSearch([draft.title, fields.markdown_body, fields.source?.label ?? ""].join(" "), terms)) {
-        results.push({ kind: "note", id: draft._id, snippet: searchSnippet(fields.markdown_body, terms) });
-      }
+      if (group && sourceGroup(fields.source).key !== group) return true;
+      if (!matchesSearch([draft.title, fields.markdown_body, fields.source?.label ?? ""].join(" "), terms)) return true;
+      results.push({ kind: "note", id: draft._id, snippet: searchSnippet(fields.markdown_body, terms) });
       return true;
     };
 
@@ -817,25 +829,17 @@ export const searchMyJournal = query({
       for await (const draft of index) {
         if (full() || candidates >= SEARCH_INDEX_CANDIDATES || !budget.canRead(SEARCH_LIMIT.total)) break;
         candidates += 1;
-        if (seen.has(draft._id)) continue;
         budget.read(draft);
+        if (seen.has(draft._id)) continue;
         if (!(await consider(draft, SEARCH_LIMIT.total))) break;
       }
     }
 
-    budget.range();
-    for await (const row of ctx.db.query("verseAnnotations").withIndex("by_user_chapter", (q) => q.eq("clerkId", clerkId))) {
-      if (!budget.canRead(SEARCH_LIMIT.total)) {
-        complete = false;
-        break;
-      }
-      budget.read(row);
-      if (!row.body?.trim() || !matchesSearch(row.body, terms)) continue;
-      const source = scriptureSource({ volume: row.volume, book: row.book, chapter: row.chapter, verseStart: row.verse, verseEnd: row.verse });
-      if (!inGroup(source)) continue;
-      results.push({ kind: "verse_annotation", id: row._id, snippet: searchSnippet(row.body, terms) });
+    if (full()) {
+      limited = true;
+      results.length = SEARCH_RESULTS_MAX;
     }
-    return { results, complete };
+    return { results, complete, limited };
   },
 });
 

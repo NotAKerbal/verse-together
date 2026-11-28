@@ -80,9 +80,10 @@ so the editor stays mounted, with its caret, when the entry is first saved:
   still saving. **New note** from the rail beside an open note closes that note first, so the new entry is written in
   the day view and stays in place when it is first saved.
 - Each unsaved-entry editor holds a token in the provider (`registerDraftEditor`); typing or saving in it renews the
-  token. Opening a note (by click, Back or Forward, or the panel's chapter list), closing the panel, sheet or Journal
-  composer, and leaving the Log view all revoke every token at once (`releaseDraftEditors`), before the editor
-  unmounts. Without a token a save never changes the view: an autosave is kept as an autosaved draft, with its text,
+  token. Choosing another note anywhere (`switchDraft`, `openBuilder`, a click, Back or Forward, the panel's chapter
+  list, a reader's verse marker or reading), closing the panel, sheet or Journal composer, leaving the Log view, and
+  hiding the Journal composer (back to the phone calendar, or starting a search) all revoke every token at once
+  (`releaseDraftEditors`), before the editor unmounts. Without a token a save never changes the view: an autosave is kept as an autosaved draft, with its text,
   and is handed over the next time it saves from a visible editor; a manual save doesn't activate its entry, and its
   editor's `onSaved` doesn't run.
 - If a note is deleted (in another window or tab) before typed changes to it were saved, the panel and the Journal
@@ -111,8 +112,9 @@ so the editor stays mounted, with its caret, when the entry is first saved:
 
 ### Adding passages
 
-- **Add to note** in the selection menu adds the selection to the note it names: the unsaved entry while the panel is
-  on it and it has text, otherwise the active note. Its description names that note. With neither, the action reads
+- **Add to note** in the selection menu adds the selection to the note it names: the unsaved entry whenever the panel
+  shows it (the Log view, or any view with no active note) and it has text, otherwise the active note. The panel,
+  the action's label and the write all use that one rule. Its description names that note. With neither, the action reads
   **New note** and starts one holding the passage. The panel opens and that note's editor takes focus on a new line
   below the passage, ready for a thought about it. The focus request names its note (or the unsaved entry), so no
   other editor takes it.
@@ -141,9 +143,12 @@ calendar.
   well inside Convex's per-query limits. Without a filter it then asks the `search_markdown` index for up to 200 more
   candidates among the older notes, within 12 MiB and 20,000 documents in all. The index gets at most 12 words,
   split at apostrophes and other punctuation as Convex splits them, under Convex's 16-term limit (`indexSearchText`);
-  matching itself uses up to 32 of the words typed. Verse notes are read within the same limits.
+  matching itself uses up to 32 of the words typed. Blocks are read one at a time against the same limits, and every
+  document fetched counts, including index candidates already scanned. Verse notes are matched on the client, which
+  already has their full text from `listMyJournal`.
 - When a limit stops the reading, the query returns `complete: false` and the list says so: "Only your most recent
-  notes were searched." with a filter, or "These results may be incomplete." without one. The `group` argument is the
+  notes were searched." with a filter, or "These results may be incomplete." without one. When more than 50 notes
+  match it returns the 50 newest with `limited: true`, and the list says "Showing the 50 newest matching notes." The `group` argument is the
   `sourceGroup` key from `convex/noteSearch.ts`, shared with the client.
 - If the server search fails, the list still shows matches from titles and previews and says that searching inside
   notes isn't available.
@@ -180,9 +185,9 @@ No existing field changes, and no migration runs.
 - **`createJournalEntry`'s result** also carries `markdownRevision`, the revision the content it reports is at.
   Older clients ignore it.
 - **`searchMyJournal`**: owner-only (empty when signed out or for a blank query). Its optional `group` limits results
-  to one book or source. It returns `{ results, complete }`: up to 50 matching notes and every matching verse note,
-  each as `{ kind, id, snippet }` (the client takes the rest from `listMyJournal`), and whether the read budget let it
-  look at every note it meant to.
+  to one book or source. It returns `{ results, complete, limited }`: up to 50 matching notes, each as
+  `{ kind: "note", id, snippet }` (the client takes the rest from `listMyJournal`), whether the read limits let it look
+  at every note it meant to, and whether more than 50 matched.
 - **`openReadingEntry`**: opens an older `readingLogs` row, or a legacy `chapterReads` completion, as an editable
   entry once. The new entry keeps the reading's day, source and time (`readingAt` and `createdAt` are the original
   read time). The original row is left as it is.
