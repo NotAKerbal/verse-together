@@ -21,7 +21,7 @@ export default function NotebookPanel() {
     canUseInsights, isMobileOpen, dismissMobile,
     isPanelOpen, togglePanel, closeBuilder, activeDraftId, activeNote, drafts, isLoading,
     panelView, setPanelView, isSheetOpen, setSheetOpen, readerChapter, startEntry,
-    captureCurrentSource, currentSource, entryDraft, editorKeyFor, switchDraft, releaseDraftEditors,
+    captureCurrentSource, currentSource, entryDraft, editorKeyFor, switchDraft, markNavigation,
   } = useInsightBuilder();
   const { ready: convexReady } = useConvexSignedIn();
   const belowLg = useBelowLg();
@@ -80,7 +80,7 @@ export default function NotebookPanel() {
           activeId={composing ? null : activeDraftId}
           reference={readerChapter.reference}
           onOpen={(id) => {
-            releaseDraftEditors();
+            markNavigation();
             void switchDraft(id);
             setPanelView("notes");
           }}

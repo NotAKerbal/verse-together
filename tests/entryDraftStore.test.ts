@@ -53,7 +53,7 @@ describe("the entry draft's save, shared by every composer", () => {
     expect(draft.text).toBe("Morning thoughts, and more");
     expect(draft.requestId).not.toBe(requestId);
     expect(save).toEqual({ status: "kept", id: "entry-1", journalDate: "2026-10-25" });
-    expect(activate).toHaveBeenCalledWith("entry-1");
+    expect(activate).toHaveBeenCalledWith("entry-1", 0);
     expect(store.openSavedEntry()).toEqual({ id: "entry-1", journalDate: "2026-10-25" });
     // Saving the kept changes makes a separate entry.
     void store.save();
@@ -97,7 +97,7 @@ describe("the entry draft's save, shared by every composer", () => {
     expect(draft.requestId).not.toBe(calls[0].input.requestId);
     expect(activate).not.toHaveBeenCalled();
     expect(store.openSavedEntry()).toEqual({ id: "entry-1", journalDate: "2026-10-24" });
-    expect(activate).toHaveBeenCalledWith("entry-1");
+    expect(activate).toHaveBeenCalledWith("entry-1", 0);
     expect(store.getSnapshot().draft.text).toBe("Written here, after an edit elsewhere");
     void store.save();
     expect(calls[1].input.requestId).toBe(draft.requestId);
@@ -168,7 +168,7 @@ describe("journal draft autosave", () => {
     expect(create.mock.calls[1][0]).toMatchObject({ requestId, markdownBody: "My thoughts\n\n> Jeremiah 36:5", source: chapter2, logReading: true });
     await store.save();
     expect(create.mock.calls[2][0].requestId).toBe(requestId);
-    expect(activate).toHaveBeenCalledWith("current");
+    expect(activate).toHaveBeenCalledWith("current", 0);
     expect(store.getSnapshot().draft.text).toBe("");
     expect(store.hasUnsaved()).toBe(false);
   });
@@ -257,7 +257,7 @@ describe("an autosaved entry becomes a saved note", () => {
     expect(await saving).toEqual({ id: "entry", journalDate: "2026-10-25", promoted: true });
     expect(promote).toHaveBeenCalledWith({
       id: "entry", requestId, journalDate: "2026-10-25", source: chapter2, logReading: true,
-      savedText: "First line", revision: 0, text: "First line and more",
+      savedText: "First line", revision: 0, text: "First line and more", navigation: 0,
     });
     expect(store.getSnapshot().save).toEqual({ status: "promoted", id: "entry", journalDate: "2026-10-25", requestId });
     expect(store.getSnapshot().draft).toMatchObject({ text: "", source: chapter2, logReading: false });
@@ -326,5 +326,20 @@ describe("an autosaved entry becomes a saved note", () => {
     store.change((draft) => ({ ...draft, source: chapter2, logReading: true, journalDate: "2026-10-25" }));
     await store.appendExcerpt("> Verse\n\n");
     expect(store.getSnapshot().draft).toMatchObject({ source: chapter2, logReading: true, journalDate: "2026-10-25", text: "> Verse\n\n" });
+  });
+
+  test("a save carries the navigation count from when it started", async () => {
+    let navigation = 3;
+    let release!: (value: { id: string; markdownRevision: number }) => void;
+    const create = vi.fn<CreateJournalEntry>(() => new Promise((resolve) => (release = resolve)));
+    const promote = vi.fn<PromoteEntry>(() => false);
+    const store = new EntryDraftStore(create, vi.fn(), promote, () => navigation);
+    store.change((draft) => ({ ...draft, text: "Thought" }));
+    const saving = store.autosave();
+    navigation = 4;
+    release({ id: "entry", markdownRevision: 0 });
+    await saving;
+    expect(promote.mock.calls[0][0].navigation).toBe(3);
+    expect(store.getSnapshot().draft.text).toBe("Thought");
   });
 });

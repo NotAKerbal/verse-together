@@ -22,6 +22,7 @@ vi.mock("@/features/insights/InsightBuilderProvider", () => ({
     editorFocus: provider.editorFocus,
     registerDraftEditor: () => () => {},
     isDraftEditorLive: () => true,
+    navigationEpoch: () => 0,
   }),
   useNoteOutboxEntry: () => undefined,
   DRAFT_FOCUS_TARGET: "draft",

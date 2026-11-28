@@ -14,6 +14,7 @@ vi.mock("@/features/insights/InsightBuilderProvider", () => ({
     editorFocus: { token: 0, at: 0, target: null },
     registerDraftEditor: () => () => {},
     isDraftEditorLive: () => true,
+    navigationEpoch: () => 0,
     entryDraft: { requestId: "r", text: "", source: null, logReading: false, journalDate: "2026-10-20", edited: false },
     entrySave: { status: "idle" },
   }),
@@ -135,5 +136,18 @@ describe("a note that became read-only", () => {
     expect(html).not.toContain("Unsaved words");
     outboxEntry.current = undefined;
     expect(render({ note: { ...note, status: "published", markdown_body: "Published words" } })).not.toContain("became read-only");
+  });
+});
+
+describe("a note that became read-only after a conflict", () => {
+  test("offers one recovery notice, without saving over it", () => {
+    outboxEntry.current = {
+      noteId: "a", text: "Unsaved words", baseRevision: 0, savedText: null, status: "conflict",
+      error: "changed", conflictRevision: 2, savedAt: null,
+    };
+    const html = render({ note: { ...note, status: "archived", markdown_body: "Stored words" } });
+    expect(html).toContain("became read-only before your latest changes were saved");
+    expect(html).not.toContain("Save mine over it");
+    outboxEntry.current = undefined;
   });
 });

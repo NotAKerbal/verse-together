@@ -563,7 +563,7 @@ export default function ChapterReader({
   const [showJstOmitted, setShowJstOmitted] = useState(false);
   const { user } = useAuth();
   const { ready: convexReady } = useConvexSignedIn();
-  const { openBuilder, activeDraftId, switchDraft, drafts, setSheetOpen, releaseDraftEditors, navigationEpoch } =
+  const { openBuilder, activeDraftId, switchDraft, drafts, setSheetOpen, markNavigation, navigationEpoch } =
     useInsightBuilder();
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -583,7 +583,7 @@ export default function ChapterReader({
     const reading = readingLog?.find(row => row.id === readingId);
     if (!reading) return;
     setReadingOpenError(null);
-    releaseDraftEditors();
+    markNavigation();
     const epoch = navigationEpoch();
     const failed = () => {
       if (mountedRef.current) setReadingOpenError("Couldn't open this reading log. Please try again.");

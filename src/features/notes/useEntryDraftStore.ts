@@ -31,7 +31,10 @@ export type PromotedEntry = {
   savedText: string;
   revision: number;
   text: string;
+  navigation: number;
 };
+
+export type ActivateEntry = (id: string, navigation: number) => void;
 
 export type PromoteEntry = (entry: PromotedEntry) => boolean;
 
@@ -56,14 +59,21 @@ export class EntryDraftStore {
 
   constructor(
     private create: CreateJournalEntry,
-    private activate: (id: string) => void,
-    private promote: PromoteEntry | null = null
+    private activate: ActivateEntry,
+    private promote: PromoteEntry | null = null,
+    private navigation: () => number = () => 0
   ) {}
 
-  connect(create: CreateJournalEntry, activate: (id: string) => void, promote: PromoteEntry | null = null) {
+  connect(
+    create: CreateJournalEntry,
+    activate: ActivateEntry,
+    promote: PromoteEntry | null = null,
+    navigation: () => number = () => 0
+  ) {
     this.create = create;
     this.activate = activate;
     this.promote = promote;
+    this.navigation = navigation;
   }
 
   subscribe = (listener: () => void) => {
@@ -132,15 +142,16 @@ export class EntryDraftStore {
     const problem = entryDraftProblem(sent);
     if (problem) return Promise.reject(new EntryDraftProblem(problem));
     const generation = this.generation;
+    const started = this.navigation();
     this.set({ save: { status: automatic ? "autosaving" : "saving" } });
-    const run = this.run(sent, generation, automatic).finally(() => {
+    const run = this.run(sent, generation, automatic, started).finally(() => {
       if (this.inFlight === run) this.inFlight = null;
     });
     this.inFlight = run;
     return run;
   }
 
-  private async run(sent: EntryDraft, generation: number, automatic: boolean): Promise<EntryDraftSaveResult> {
+  private async run(sent: EntryDraft, generation: number, automatic: boolean, started: number): Promise<EntryDraftSaveResult> {
     const current = () => this.generation === generation;
 
     const detach = () =>
@@ -168,13 +179,13 @@ export class EntryDraftStore {
     }
     const id = String(result.id);
     this.savedDraft = sent;
-    if (this.tryPromote(id, sent, result.markdownRevision)) return { id, journalDate: sent.journalDate, promoted: true };
+    if (this.tryPromote(id, sent, result.markdownRevision, started)) return { id, journalDate: sent.journalDate, promoted: true };
     if (automatic) {
       this.set({ save: sameEntryDraft(this.snapshot.draft, sent) ? { status: "autosaved", id, journalDate: sent.journalDate } : { status: "idle" } });
       return { id, journalDate: sent.journalDate };
     }
     const settled = settleSavedEntryDraft(this.snapshot.draft, sent);
-    this.activate(id);
+    this.activate(id, started);
     if (settled.kept) {
       this.set({ draft: settled.draft, save: { status: "kept", id, journalDate: sent.journalDate } });
       return { id: null };
@@ -184,7 +195,7 @@ export class EntryDraftStore {
     return { id, journalDate: sent.journalDate };
   }
 
-  private tryPromote(id: string, sent: EntryDraft, revision: number | null | undefined): boolean {
+  private tryPromote(id: string, sent: EntryDraft, revision: number | null | undefined, started: number): boolean {
     const promote = this.promote;
     const draft = this.snapshot.draft;
     if (!promote || typeof revision !== "number") return false;
@@ -198,6 +209,7 @@ export class EntryDraftStore {
       savedText: sent.text,
       revision,
       text: draft.text,
+      navigation: started,
     });
     if (!accepted) return false;
     this.savedDraft = null;
@@ -211,7 +223,7 @@ export class EntryDraftStore {
   openSavedEntry = (): { id: string; journalDate: string } | null => {
     const save = this.snapshot.save;
     if (save.status !== "conflict" && save.status !== "kept") return null;
-    this.activate(save.id);
+    this.activate(save.id, this.navigation());
     return { id: save.id, journalDate: save.journalDate };
   };
 }
@@ -221,18 +233,20 @@ export function useEntryDraftStore({
   create,
   activate,
   promote = null,
+  navigation,
   autosaveReady = false,
 }: {
   ownerId: string | null;
   autosaveReady?: boolean;
   create: CreateJournalEntry;
-  activate: (id: string) => void;
+  activate: ActivateEntry;
   promote?: PromoteEntry | null;
+  navigation?: () => number;
 }) {
-  const [store] = useState(() => new EntryDraftStore(create, activate, promote));
+  const [store] = useState(() => new EntryDraftStore(create, activate, promote, navigation));
   useEffect(() => {
-    store.connect(create, activate, promote);
-  }, [store, create, activate, promote]);
+    store.connect(create, activate, promote, navigation);
+  }, [store, create, activate, promote, navigation]);
   useEffect(() => {
     store.reset();
   }, [store, ownerId]);

@@ -65,10 +65,9 @@ so the editor stays mounted, with its caret, when the entry is first saved:
   with any text typed during the save queued as an ordinary edit (`JournalOutbox.adopt`); the provider keeps the
   editor's React key (the draft's request id) for it; and the draft starts again, empty. The save state reads
   `promoted`.
-- The handoff happens only while an editor showing the unsaved entry holds its token (below). If the person has moved
-  on meanwhile (opened another note, closed the panel, sheet or Journal page's entry), the entry is saved but stays the
-  unsaved entry, still holding its text, as before the handoff existed; it is handed over at its next save from a
-  visible editor.
+- The handoff happens only while the unsaved entry is visible and nothing has been chosen or closed since the save
+  started (below). Otherwise the entry is saved but stays the unsaved entry, still holding its text, as before the
+  handoff existed; it is handed over at its next save from a visible editor.
 - Until `getDraft` loads the new note, the provider shows it from what was sent, so the panel never flashes
   "Loading note…".
 - If the reading, source or day changed during the save, nothing is handed over: the next autosave sends the whole
@@ -79,16 +78,21 @@ so the editor stays mounted, with its caret, when the entry is first saved:
   has gone changes nothing on screen. Closing it while it still has unsaved text keeps that text in the unsaved entry,
   still saving. **New note** from the rail beside an open note closes that note first, so the new entry is written in
   the day view and stays in place when it is first saved.
-- Each unsaved-entry editor holds a token in the provider (`registerDraftEditor`); typing or saving in it renews the
-  token. Choosing another note anywhere (`switchDraft`, `openBuilder`, a click, Back or Forward, the panel's chapter
-  list, a reader's verse marker or reading, revoked as soon as it is chosen, before an older reading is opened on the
-  server; a later choice, close or navigation cancels that opening, through `navigationEpoch`), closing the panel, sheet or Journal composer, leaving the Log view, and
-  hiding the Journal composer (back to the phone calendar, or starting a search) all revoke every token at once
-  (`releaseDraftEditors`), before the editor unmounts. Without a token a save never changes the view: an autosave is kept as an autosaved draft, with its text,
-  and is handed over the next time it saves from a visible editor; a manual save doesn't activate its entry, and its
-  editor's `onSaved` doesn't run.
+- Two things decide whether a save may change what is on screen, both kept in the provider:
+  - **Visible**: an editor showing the unsaved entry is mounted (`registerDraftEditor`, on mount, until unmount).
+  - **Navigation**: a count that every choice, close and navigation bumps (`markNavigation`): choosing another note
+    anywhere (`switchDraft`, `openBuilder`, a reader's verse marker or reading, the panel's chapter list, a Journal
+    card or search result), Log, closing the panel or sheet, leaving the Log view, and on the Journal page any view
+    change (a day, the calendar, New note, Back or Forward), a search, or closing the composer.
+  - Each save records the count when it starts. It hands the entry over, activates it or runs its editor's `onSaved`
+    only if the entry is still visible and the count hasn't changed since. Otherwise an autosave stays an autosaved
+    draft with its text, handed over at its next save, and a manual save changes nothing on screen.
+  - Opening an older reading bumps the count itself, then goes ahead after the server answers only if the count is
+    unchanged and the page is still there, so the latest choice wins. A failed `switchDraft` shows an error only while
+    its choice is still current.
 - If a note becomes published or archived (in another window) while it has unsaved changes here, it shows its stored
-  text with a notice offering **Copy my text** or **Discard my changes**.
+  text with one notice offering **Copy my text** or **Discard my changes** (not a conflict's **Save mine over it**). If
+  the clipboard refuses, the unsaved text appears in a box to select and copy.
 - If a note is deleted (in another window or tab) before typed changes to it were saved, the panel and the Journal
   page say so and offer **Keep as a new entry**, which moves that text into the unsaved entry, or **Discard**
   (`UnsavedNoteRecovery`).
@@ -118,7 +122,7 @@ so the editor stays mounted, with its caret, when the entry is first saved:
 - **Add to note** in the selection menu adds the selection to the note it names: the unsaved entry whenever the panel
   shows it (the Log view, or any view with no active note) and it has text, otherwise the active note. The panel,
   the action's label and the write all use that one rule. A passage that starts the entry while no editor shows
-  it also links it to the page in view and today, in the same update. An entry already in progress, or one open in
+  it (none is mounted) also links it to the page in view and today, in the same update. An entry already in progress, or one open in
   Log (whose chip shows the reading Log set), keeps its own source, reading and day.
 - A published or archived note takes no passages; the action says to open another note. Its description names that note. With neither, the action reads
   **New note** and starts one holding the passage. The passage is added followed by a blank line, and the panel
@@ -194,8 +198,10 @@ No existing field changes, and no migration runs.
   - Once the entry has been edited (a note revision or a reading change), a retry repeating the fingerprinted
     content, or matching what the entry now holds, returns the entry as a duplicate. Any other retry throws
     `ConvexError({ code: "ENTRY_CONFLICT", id, journalDate })` and changes nothing.
-- **`addBlock`** takes an optional `blankLineAfter`; with it, the Markdown body gets a blank line after the block.
-  Older clients don't send it and get the same append as before.
+- **`addBlock`** takes an optional `blankLineAfter`; with it, the Markdown body gets a blank line after the block. An
+  older block-based note is converted to Markdown at that point (its projection plus the blank line, with its day and
+  inferred source stored, as its first Markdown save would). Older clients don't send it and get the same append as
+  before.
 - **`createJournalEntry`'s result** also carries `markdownRevision`, the revision the content it reports is at.
   Older clients ignore it.
 - **`searchMyJournal`**: owner-only (empty when signed out or for a blank query). Its optional `group` limits results

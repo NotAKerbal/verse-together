@@ -271,6 +271,7 @@ export default function JournalNoteEditor({
     openSavedEntry,
     registerDraftEditor,
     isDraftEditorLive,
+    navigationEpoch,
   } = useInsightBuilder();
   const { setEntryReading } = useJournalEntryActions();
   const { user, ready: cloudReady, loading } = useConvexSignedIn();
@@ -282,6 +283,7 @@ export default function JournalNoteEditor({
   useEffect(() => (isDraft ? registerDraftEditor(authority) : undefined), [isDraft, authority, registerDraftEditor]);
   const entry = useNoteOutboxEntry(journalOutbox, noteId);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   const readOnly = !!note && note.status !== "draft";
@@ -318,10 +320,9 @@ export default function JournalNoteEditor({
         journalOutbox.edit(noteId, value, revisionRef.current);
         return;
       }
-      registerDraftEditor(authority);
       updateEntryDraft((current) => ({ ...current, text: value }));
     },
-    [journalOutbox, noteId, updateEntryDraft, registerDraftEditor, authority]
+    [journalOutbox, noteId, updateEntryDraft]
   );
 
   const copyText = useCallback(async () => {
@@ -329,8 +330,10 @@ export default function JournalNoteEditor({
     try {
       await navigator.clipboard.writeText(value);
       setCopyNotice("Copied.");
+      setCopyFailed(false);
     } catch {
       setCopyNotice("Copy failed; select the text in the editor and copy it.");
+      setCopyFailed(true);
     }
   }, [journalOutbox, noteId, draft.text]);
 
@@ -345,7 +348,7 @@ export default function JournalNoteEditor({
 
   async function saveDraft() {
     if (draftSaving) return;
-    registerDraftEditor(authority);
+    const started = navigationEpoch();
     if (!accountReady) {
       setProblem("Still connecting to your account. Try again in a moment.");
       return;
@@ -353,7 +356,8 @@ export default function JournalNoteEditor({
     setProblem(null);
     try {
       const result = await saveEntryDraft();
-      if (result.id && !result.promoted && isDraftEditorLive(authority)) onSaved?.(result.id, result.journalDate);
+      const stillHere = isDraftEditorLive(authority) && navigationEpoch() === started;
+      if (result.id && !result.promoted && stillHere) onSaved?.(result.id, result.journalDate);
     } catch (cause) {
       setProblem(cause instanceof EntryDraftProblem ? cause.message : SAVE_FAILED);
     }
@@ -481,12 +485,21 @@ export default function JournalNoteEditor({
             <button type="button" onClick={() => journalOutbox.discard(noteId)} className={SMALL_BUTTON_CLASS}>
               Discard my changes
             </button>
-            {copyNotice ? <span className="self-center text-xs">{copyNotice}</span> : null}
+            {copyNotice && !copyFailed ? <span className="self-center text-xs">{copyNotice}</span> : null}
           </div>
+          {copyFailed && entry ? (
+            <textarea
+              readOnly
+              value={entry.text}
+              aria-label="Your unsaved text"
+              onFocus={(event) => event.currentTarget.select()}
+              className="soft-input min-h-32 w-full p-2 font-serif text-sm"
+            />
+          ) : null}
         </div>
       ) : null}
 
-      {entry?.status === "conflict" && noteId ? (
+      {entry?.status === "conflict" && noteId && !readOnly ? (
         <div
           role="alert"
           className="space-y-2 rounded-[1rem] border-2 border-[color:var(--surface-border)] bg-[color:var(--accent-note)] p-3 text-sm"

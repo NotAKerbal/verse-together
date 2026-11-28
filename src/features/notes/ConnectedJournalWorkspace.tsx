@@ -7,7 +7,7 @@
 // this page's own state (journalView.ts): closing a note only clears the view, and nothing reactive reopens one.
 // An opened note also takes one browser history entry (useJournalHistory), so Back closes it and Forward reopens it.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import AccountControl from "@/components/AccountControl";
@@ -64,7 +64,7 @@ export default function ConnectedJournalWorkspace() {
     entryDraft,
     entrySave,
     editorKeyFor,
-    releaseDraftEditors,
+    markNavigation,
     navigationEpoch,
   } = useInsightBuilder();
   const { openReadingEntry } = useJournalEntryActions();
@@ -138,7 +138,13 @@ export default function ConnectedJournalWorkspace() {
   const serverSearch = searchFailed ? undefined : searchResult?.results;
   const searchPartial = !searchFailed && searchResult?.complete === false;
   const searchLimited = !searchFailed && searchResult?.limited === true;
-  const [openingReading, setOpeningReading] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [createError, setCreateError] = useState<string | null>(null);
 
   // Arriving fresh shows the calendar on today; the provider's active note opens only when chosen.
@@ -153,16 +159,16 @@ export default function ConnectedJournalWorkspace() {
   const selectFromHistory = useCallback(
     (noteId: string) => {
       if (noteId === activeDraftId || !drafts.some((draft) => draft.id === noteId)) return;
-      void switchDraft(noteId);
+      switchDraft(noteId).catch(() => {});
     },
     [activeDraftId, drafts, switchDraft]
   );
   const showView = useCallback(
     (next: JournalViewState) => {
-      if (next?.stage === "note") releaseDraftEditors();
+      markNavigation();
       setViewState(next);
     },
-    [releaseDraftEditors]
+    [markNavigation]
   );
   const go = useJournalHistory(view, { enabled: (ready || !user && device.loaded) && !isLoading, show: showView, select: selectFromHistory });
   // Every action starts from the view on screen, so arriving and then acting never depends on stale state.
@@ -227,45 +233,52 @@ export default function ConnectedJournalWorkspace() {
 
   const onOpenNote = useCallback(
     (noteId: string, journalDate: string) => {
-      releaseDraftEditors();
+      markNavigation();
       setComposing(false);
       setComposedId(null);
       act({ type: "openNote", noteId, date: journalDate });
-      if (noteId !== activeDraftId) void switchDraft(noteId);
+      const epoch = navigationEpoch();
+      if (noteId !== activeDraftId) {
+        switchDraft(noteId).catch(() => {
+          if (mounted.current && navigationEpoch() === epoch) {
+            setCreateError("This note couldn't be opened. Check your connection and try again.");
+          }
+        });
+      }
     },
-    [act, activeDraftId, switchDraft, releaseDraftEditors]
+    [act, activeDraftId, switchDraft, markNavigation, navigationEpoch]
   );
   const onSelectDate = useCallback(
     (date: string) => {
       setSearchQuery("");
       setSearchGroup("");
+      markNavigation();
       if (composedId) {
-        releaseDraftEditors();
         setComposing(false);
         setComposedId(null);
       }
       act({ type: "selectDate", date });
     },
-    [act, composedId, releaseDraftEditors]
+    [act, composedId, markNavigation]
   );
   const onCloseNote = useCallback(() => act({ type: "closeNote" }), [act]);
   const onShowCalendar = useCallback(() => {
-    releaseDraftEditors();
+    markNavigation();
     act({ type: "showCalendar" });
-  }, [act, releaseDraftEditors]);
+  }, [act, markNavigation]);
   const changeSearchQuery = useCallback(
     (query: string) => {
-      if (searchTerms(query).length > 0) releaseDraftEditors();
+      if (searchTerms(query).length > 0) markNavigation();
       setSearchQuery(query);
     },
-    [releaseDraftEditors]
+    [markNavigation]
   );
   const changeSearchGroup = useCallback(
     (group: string) => {
-      if (group) releaseDraftEditors();
+      if (group) markNavigation();
       setSearchGroup(group);
     },
-    [releaseDraftEditors]
+    [markNavigation]
   );
   // A deleted note closes like the X would, stepping back off its history entry, but only if it is still in
   // view: the calendar, a day or another note chosen while it was being deleted stays as it is.
@@ -275,6 +288,7 @@ export default function ConnectedJournalWorkspace() {
   // entry that already holds something is kept as it is.
   const onNewNote = useCallback(
     (journalDate: string, prompt?: string) => {
+      markNavigation();
       setCreateError(null);
       setReflectionPrompt(prompt ?? null);
       updateEntryDraft((draft) => restartEntryDraft(draft, { journalDate, source: null }));
@@ -282,7 +296,7 @@ export default function ConnectedJournalWorkspace() {
       setComposing(true);
       go({ stage: "day", date: journalDate, noteId: null });
     },
-    [updateEntryDraft, go]
+    [updateEntryDraft, go, markNavigation]
   );
   // An untouched entry moves with the selected day.
   useEffect(() => {
@@ -301,22 +315,20 @@ export default function ConnectedJournalWorkspace() {
   // The first opening makes the reading an editable entry (once, on the server), then it opens like any note.
   const onOpenReading = useCallback(
     async (entry: JournalReadingEntry) => {
-      if (openingReading) return;
-      releaseDraftEditors();
+      markNavigation();
       const epoch = navigationEpoch();
-      setOpeningReading(true);
       setCreateError(null);
       try {
         const { id } = await openReadingEntry(entry.id);
-        if (navigationEpoch() !== epoch) return;
+        if (!mounted.current || navigationEpoch() !== epoch) return;
         onOpenNote(String(id), entry.journal_date);
       } catch {
-        setCreateError("This reading couldn't be opened. Check your connection and try again.");
-      } finally {
-        setOpeningReading(false);
+        if (mounted.current && navigationEpoch() === epoch) {
+          setCreateError("This reading couldn't be opened. Check your connection and try again.");
+        }
       }
     },
-    [openingReading, openReadingEntry, onOpenNote, releaseDraftEditors, navigationEpoch]
+    [openReadingEntry, onOpenNote, markNavigation, navigationEpoch]
   );
 
   if (loading) {
@@ -384,7 +396,7 @@ export default function ConnectedJournalWorkspace() {
 
   const historyLoaded = journal !== undefined && readingLog !== undefined;
   const closeComposer = () => {
-    releaseDraftEditors();
+    markNavigation();
     setComposing(false);
     setComposedId(null);
   };
