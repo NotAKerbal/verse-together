@@ -287,7 +287,8 @@ export default function JournalNoteEditor({
   const readOnly = !!note && note.status !== "draft";
   const canDelete = !!note && note.status !== "published";
   const serverIsNewer = !!note && entry?.status === "saved" && note.markdown_revision > entry.baseRevision;
-  const text = note ? (entry && !serverIsNewer ? entry.text : note.markdown_body) : draft.text;
+  const text = note ? (entry && !serverIsNewer && !readOnly ? entry.text : note.markdown_body) : draft.text;
+  const strandedText = readOnly && entry !== undefined && entry.status !== "saved" && entry.text !== note?.markdown_body;
 
   useEffect(() => {
     if (noteId && serverIsNewer) journalOutbox.discard(noteId);
@@ -466,6 +467,24 @@ export default function JournalNoteEditor({
           </p>
         ) : null}
       </header>
+
+      {strandedText && noteId ? (
+        <div
+          role="alert"
+          className="space-y-2 rounded-[1rem] border-2 border-[color:var(--surface-border)] bg-[color:var(--accent-note)] p-3 text-sm"
+        >
+          <p className="font-semibold">This note became read-only before your latest changes were saved.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void copyText()} className={SMALL_BUTTON_CLASS}>
+              Copy my text
+            </button>
+            <button type="button" onClick={() => journalOutbox.discard(noteId)} className={SMALL_BUTTON_CLASS}>
+              Discard my changes
+            </button>
+            {copyNotice ? <span className="self-center text-xs">{copyNotice}</span> : null}
+          </div>
+        </div>
+      ) : null}
 
       {entry?.status === "conflict" && noteId ? (
         <div

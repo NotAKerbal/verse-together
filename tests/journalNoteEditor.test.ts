@@ -2,6 +2,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 import type { JournalNoteDocument } from "../src/features/notes/journal";
+import type { OutboxEntry } from "../src/features/notes/journalOutbox";
+
+const outboxEntry = vi.hoisted(() => ({ current: undefined as OutboxEntry | undefined }));
 
 // The editor's outbox and CodeMirror are out of scope here: only its header is checked.
 vi.mock("@/features/insights/InsightBuilderProvider", () => ({
@@ -14,7 +17,7 @@ vi.mock("@/features/insights/InsightBuilderProvider", () => ({
     entryDraft: { requestId: "r", text: "", source: null, logReading: false, journalDate: "2026-10-20", edited: false },
     entrySave: { status: "idle" },
   }),
-  useNoteOutboxEntry: () => undefined,
+  useNoteOutboxEntry: () => outboxEntry.current,
   DRAFT_FOCUS_TARGET: "draft",
 }));
 vi.mock("../src/features/notes/useConvexSignedIn", () => ({ useConvexSignedIn: () => ({ user: null, ready: true, loading: false }) }));
@@ -117,5 +120,20 @@ describe("Journal entry reading chip", () => {
       readingOptions: [{ source: { kind: "scripture", label: "Alma 32", href: "/browse/bookofmormon/alma/32" } }],
     });
     expect(onPage).toContain('aria-label="Log reading"');
+  });
+});
+
+describe("a note that became read-only", () => {
+  test("shows its stored text and offers unsaved changes back", () => {
+    outboxEntry.current = {
+      noteId: "a", text: "Unsaved words", baseRevision: 0, savedText: null, status: "error",
+      error: "Only draft notes can be edited", conflictRevision: null, savedAt: null,
+    };
+    const html = render({ note: { ...note, status: "published", markdown_body: "Published words" } });
+    expect(html).toContain("became read-only before your latest changes were saved");
+    expect(html).toContain("Copy my text");
+    expect(html).not.toContain("Unsaved words");
+    outboxEntry.current = undefined;
+    expect(render({ note: { ...note, status: "published", markdown_body: "Published words" } })).not.toContain("became read-only");
   });
 });

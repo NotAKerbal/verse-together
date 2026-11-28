@@ -184,6 +184,7 @@ type InsightBuilderContextValue = {
   registerDraftEditor: (token: object) => () => void;
   isDraftEditorLive: (token: object) => boolean;
   releaseDraftEditors: () => void;
+  navigationEpoch: () => number;
   draftsLoaded: boolean;
 };
 
@@ -212,9 +213,12 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
   const [panelView, setPanelView] = useState<NotebookPanelView>("notes");
   const [isSheetOpen, setSheetOpen] = useState(false);
   const draftEditors = useRef(new Set<object>());
+  const navigation = useRef(0);
   const releaseDraftEditors = useCallback(() => {
+    navigation.current += 1;
     draftEditors.current.clear();
   }, []);
+  const navigationEpoch = useCallback(() => navigation.current, []);
   const changeSheetOpen = useCallback(
     (open: boolean) => {
       if (!open) releaseDraftEditors();
@@ -782,7 +786,11 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       if (!excerpt) throw new Error("Select some text to add.");
       let noteId = activeDraftId;
       if (panelView === "log" || activeDraftId === null) {
-        noteId = await addExcerptToEntry(`${excerpt}\n\n`, { source: captureCurrentSource(), journalDate: localDateKey() });
+        const startsEntry = draftEditors.current.size === 0;
+        noteId = await addExcerptToEntry(
+          `${excerpt}\n\n`,
+          startsEntry ? { source: captureCurrentSource(), journalDate: localDateKey() } : undefined
+        );
         if (!noteId) {
           setPanelView("log");
           setIsPanelOpen(true);
@@ -792,17 +800,22 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
         }
       }
       if (!noteId) return;
+      const target = activeNote?.id === noteId ? activeNote : null;
+      const summary = drafts.find((draft) => draft.id === noteId);
+      if ((target && target.status !== "draft") || (summary && summary.status !== "draft")) {
+        throw new Error("That note is published or archived, so it can't be changed. Open another note to add this.");
+      }
       let stored: { body: string; revision: number } | null = null;
       if (!user) {
         const note = deviceStudy.getSnapshot().notes.find((row) => row.id === noteId && row.owner === null);
         if (!note) throw new Error("That note isn't on this device any more.");
         stored = { body: note.markdown_body ?? "", revision: note.markdown_revision ?? 0 };
-      } else if (activeNote && activeNote.id === noteId && activeNote.status === "draft") {
-        stored = { body: activeNote.markdown_body, revision: activeNote.markdown_revision };
+      } else if (target) {
+        stored = { body: target.markdown_body, revision: target.markdown_revision };
       }
       if (!queueExcerpt(journalOutbox, noteId, `${excerpt}\n\n`, stored)) {
         try {
-          await tracked(addBlockMutation({ draftId: noteId as DraftId, type: "text", text: excerpt }));
+          await tracked(addBlockMutation({ draftId: noteId as DraftId, type: "text", text: excerpt, blankLineAfter: true }));
         } catch {
           throw new Error("Couldn't add that to your note. Try again.");
         }
@@ -810,7 +823,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       openBuilder();
       requestEditorFocus(noteId);
     },
-    [user, activeDraftId, activeNote, panelView, addExcerptToEntry, captureCurrentSource, openBuilder, journalOutbox, addBlockMutation, tracked, requestEditorFocus]
+    [user, activeDraftId, activeNote, drafts, panelView, addExcerptToEntry, captureCurrentSource, openBuilder, journalOutbox, addBlockMutation, tracked, requestEditorFocus]
   );
 
   const addDictionaryBlock = useCallback(
@@ -971,6 +984,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       registerDraftEditor,
       isDraftEditorLive,
       releaseDraftEditors,
+      navigationEpoch,
       draftsLoaded: draftRows !== undefined,
     }),
     [
@@ -980,6 +994,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       registerDraftEditor,
       isDraftEditorLive,
       releaseDraftEditors,
+      navigationEpoch,
       draftRows,
       dismissMobile,
       activeNote,

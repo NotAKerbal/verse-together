@@ -82,11 +82,13 @@ so the editor stays mounted, with its caret, when the entry is first saved:
 - Each unsaved-entry editor holds a token in the provider (`registerDraftEditor`); typing or saving in it renews the
   token. Choosing another note anywhere (`switchDraft`, `openBuilder`, a click, Back or Forward, the panel's chapter
   list, a reader's verse marker or reading, revoked as soon as it is chosen, before an older reading is opened on the
-  server), closing the panel, sheet or Journal composer, leaving the Log view, and
+  server; a later choice, close or navigation cancels that opening, through `navigationEpoch`), closing the panel, sheet or Journal composer, leaving the Log view, and
   hiding the Journal composer (back to the phone calendar, or starting a search) all revoke every token at once
   (`releaseDraftEditors`), before the editor unmounts. Without a token a save never changes the view: an autosave is kept as an autosaved draft, with its text,
   and is handed over the next time it saves from a visible editor; a manual save doesn't activate its entry, and its
   editor's `onSaved` doesn't run.
+- If a note becomes published or archived (in another window) while it has unsaved changes here, it shows its stored
+  text with a notice offering **Copy my text** or **Discard my changes**.
 - If a note is deleted (in another window or tab) before typed changes to it were saved, the panel and the Journal
   page say so and offer **Keep as a new entry**, which moves that text into the unsaved entry, or **Discard**
   (`UnsavedNoteRecovery`).
@@ -115,13 +117,16 @@ so the editor stays mounted, with its caret, when the entry is first saved:
 
 - **Add to note** in the selection menu adds the selection to the note it names: the unsaved entry whenever the panel
   shows it (the Log view, or any view with no active note) and it has text, otherwise the active note. The panel,
-  the action's label and the write all use that one rule. A passage that starts the entry (it was untouched) also
-  links it to the page in view and today, in the same update; an entry already in progress keeps its own source and
-  day. Its description names that note. With neither, the action reads
+  the action's label and the write all use that one rule. A passage that starts the entry while no editor shows
+  it also links it to the page in view and today, in the same update. An entry already in progress, or one open in
+  Log (whose chip shows the reading Log set), keeps its own source, reading and day.
+- A published or archived note takes no passages; the action says to open another note. Its description names that note. With neither, the action reads
   **New note** and starts one holding the passage. The passage is added followed by a blank line, and the panel
   opens with that note's editor focused at its end, ready for a thought about the passage (a plain text box standing
-  in while the editor loads takes the same focus). A signed-in note that is open is extended through the outbox from
-  its loaded text; one that isn't loaded is extended on the server. The focus request names its note (or the unsaved entry), so no
+  in while the editor loads takes the same focus). A signed-in note that is open is extended through the outbox:
+  from the outbox's confirmed copy while that is at least as new as the loaded note (a passage just added may not
+  have reached `getDraft` yet), otherwise from the loaded note. One that isn't loaded is extended on the server, with
+  `addBlock`'s `blankLineAfter` so the blank line is kept there too. The focus request names its note (or the unsaved entry), so no
   other editor takes it.
 - In the scripture reader and the Come, Follow Me scripture pane, **Annotate → Write a note** does the same: it adds
   the selected verses to the journal note. A verse that already has an older verse note offers **Edit your note**
@@ -189,6 +194,8 @@ No existing field changes, and no migration runs.
   - Once the entry has been edited (a note revision or a reading change), a retry repeating the fingerprinted
     content, or matching what the entry now holds, returns the entry as a duplicate. Any other retry throws
     `ConvexError({ code: "ENTRY_CONFLICT", id, journalDate })` and changes nothing.
+- **`addBlock`** takes an optional `blankLineAfter`; with it, the Markdown body gets a blank line after the block.
+  Older clients don't send it and get the same append as before.
 - **`createJournalEntry`'s result** also carries `markdownRevision`, the revision the content it reports is at.
   Older clients ignore it.
 - **`searchMyJournal`**: owner-only (empty when signed out or for a blank query). Its optional `group` limits results

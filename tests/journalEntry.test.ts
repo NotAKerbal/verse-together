@@ -454,4 +454,13 @@ describe("deleting and retrying unified entries", () => {
       expect.objectContaining({ origin: "chapter_mark", request_id: "mark" }),
     ]);
   });
+
+  test("a passage appended on the server can leave a blank line after it, for writing below", async () => {
+    const { alice } = await setup();
+    const id = created(await alice.mutation(api.insights.createJournalEntry, { ...input, markdownBody: "Thought", logReading: false }));
+    await alice.mutation(api.insights.addBlock, { draftId: id, type: "text", text: "> Passage", blankLineAfter: true });
+    expect((await alice.query(api.insights.getDraft, { draftId: id }))!.markdown_body).toBe("Thought\n\n> Passage\n\n");
+    await alice.mutation(api.insights.addBlock, { draftId: id, type: "text", text: "> Older client" });
+    expect((await alice.query(api.insights.getDraft, { draftId: id }))!.markdown_body).toBe("Thought\n\n> Passage\n\n> Older client");
+  });
 });

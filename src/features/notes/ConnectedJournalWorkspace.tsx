@@ -65,6 +65,7 @@ export default function ConnectedJournalWorkspace() {
     entrySave,
     editorKeyFor,
     releaseDraftEditors,
+    navigationEpoch,
   } = useInsightBuilder();
   const { openReadingEntry } = useJournalEntryActions();
   const device = useDeviceStudy();
@@ -302,10 +303,12 @@ export default function ConnectedJournalWorkspace() {
     async (entry: JournalReadingEntry) => {
       if (openingReading) return;
       releaseDraftEditors();
+      const epoch = navigationEpoch();
       setOpeningReading(true);
       setCreateError(null);
       try {
         const { id } = await openReadingEntry(entry.id);
+        if (navigationEpoch() !== epoch) return;
         onOpenNote(String(id), entry.journal_date);
       } catch {
         setCreateError("This reading couldn't be opened. Check your connection and try again.");
@@ -313,7 +316,7 @@ export default function ConnectedJournalWorkspace() {
         setOpeningReading(false);
       }
     },
-    [openingReading, openReadingEntry, onOpenNote, releaseDraftEditors]
+    [openingReading, openReadingEntry, onOpenNote, releaseDraftEditors, navigationEpoch]
   );
 
   if (loading) {

@@ -563,7 +563,15 @@ export default function ChapterReader({
   const [showJstOmitted, setShowJstOmitted] = useState(false);
   const { user } = useAuth();
   const { ready: convexReady } = useConvexSignedIn();
-  const { openBuilder, activeDraftId, switchDraft, drafts, setSheetOpen, releaseDraftEditors } = useInsightBuilder();
+  const { openBuilder, activeDraftId, switchDraft, drafts, setSheetOpen, releaseDraftEditors, navigationEpoch } =
+    useInsightBuilder();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const readingLog = useMyReadingLog();
   const { openReadingEntry } = useJournalEntryActions();
   const [readingOpenError, setReadingOpenError] = useState<string | null>(null);
@@ -576,13 +584,18 @@ export default function ChapterReader({
     if (!reading) return;
     setReadingOpenError(null);
     releaseDraftEditors();
+    const epoch = navigationEpoch();
+    const failed = () => {
+      if (mountedRef.current) setReadingOpenError("Couldn't open this reading log. Please try again.");
+    };
     try {
       const draftId = reading.note_id ?? (await openReadingEntry(reading.id)).id;
-      if (draftId !== activeDraftId) void switchDraft(draftId);
+      if (!mountedRef.current || navigationEpoch() !== epoch) return;
+      if (draftId !== activeDraftId) switchDraft(draftId).catch(failed);
       openBuilder();
       if (window.matchMedia("(max-width: 1023px)").matches) setSheetOpen(true);
     } catch {
-      setReadingOpenError("Couldn't open this reading log. Please try again.");
+      failed();
     }
   }
   useTrackLastPosition(volume, book, chapter);
@@ -1744,7 +1757,7 @@ export default function ChapterReader({
                             verse={v.verse}
                             insights={verseInsightRefs}
                             onOpen={(draftId) => {
-                              if (draftId !== activeDraftId) void switchDraft(draftId);
+                              if (draftId !== activeDraftId) switchDraft(draftId).catch(() => {});
                               openBuilder();
                             }}
                           />

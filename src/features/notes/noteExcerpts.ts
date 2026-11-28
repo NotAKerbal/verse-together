@@ -64,10 +64,9 @@ export function queueExcerpt(
 ): boolean {
   const entry = outbox.get(noteId);
   if (entry?.status === "conflict") throw new Error("This note changed somewhere else. Settle that in the note, then add again.");
-  if (entry && entry.status !== "saved") {
+  if (entry && (entry.status !== "saved" || (stored !== null && entry.baseRevision >= stored.revision))) {
     outbox.edit(noteId, appendMarkdownChunk(entry.text, excerpt), entry.baseRevision);
   } else if (stored) {
-    // The stored copy is current; a saved outbox copy may be older (saved from another tab since).
     if (entry) outbox.discard(noteId);
     outbox.edit(noteId, appendMarkdownChunk(stored.body, excerpt), stored.revision);
   } else {

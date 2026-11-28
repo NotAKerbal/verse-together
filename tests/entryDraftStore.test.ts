@@ -320,4 +320,11 @@ describe("an autosaved entry becomes a saved note", () => {
     expect(store.getSnapshot().draft).toMatchObject({ source: chapter3, journalDate: "2026-10-25", requestId });
     expect(store.getSnapshot().draft.text).toBe("> Verse\n\n> Another");
   });
+
+  test("a passage added to an open Log keeps the reading it shows", async () => {
+    const store = new EntryDraftStore(vi.fn<CreateJournalEntry>(), vi.fn());
+    store.change((draft) => ({ ...draft, source: chapter2, logReading: true, journalDate: "2026-10-25" }));
+    await store.appendExcerpt("> Verse\n\n");
+    expect(store.getSnapshot().draft).toMatchObject({ source: chapter2, logReading: true, journalDate: "2026-10-25", text: "> Verse\n\n" });
+  });
 });

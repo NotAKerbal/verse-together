@@ -243,14 +243,15 @@ function publicBlock(b: any) {
 
 // After a new block row is stored on a Markdown-backed note, its Markdown is appended to the body so the
 // body and the block snapshot never disagree about what was added.
-async function appendBlockToMarkdown(ctx: any, draft: any, block: any, now: number) {
+async function appendBlockToMarkdown(ctx: any, draft: any, block: any, now: number, blankLineAfter = false) {
   const patch: Record<string, unknown> = {
     updatedAt: now,
     lastActiveAt: now,
     markdownRevision: nextRevision(draft),
   };
   if (hasCanonicalMarkdown(draft)) {
-    patch.markdownBody = appendMarkdownChunk(draft.markdownBody, blockToMarkdown(block));
+    const chunk = blockToMarkdown(block);
+    patch.markdownBody = appendMarkdownChunk(draft.markdownBody, blankLineAfter && chunk ? `${chunk}\n\n` : chunk);
     if (patch.markdownBody.length > NOTE_MARKDOWN_MAX) throw new Error("This note is too long");
   }
   await ctx.db.patch(draft._id, patch);
@@ -942,6 +943,7 @@ export const addBlock = mutation({
     linkUrl: v.optional(v.string()),
     scriptureRef: v.optional(scriptureRefValidator),
     dictionaryMeta: v.optional(dictionaryMetaValidator),
+    blankLineAfter: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const clerkId = await requireClerkId(ctx);
@@ -974,7 +976,7 @@ export const addBlock = mutation({
       updatedAt: now,
     };
     const id = await ctx.db.insert("insightDraftBlocks", block);
-    await appendBlockToMarkdown(ctx, draft, block, now);
+    await appendBlockToMarkdown(ctx, draft, block, now, args.blankLineAfter ?? false);
     return { id };
   },
 });
