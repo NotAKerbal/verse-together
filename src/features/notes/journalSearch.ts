@@ -1,22 +1,10 @@
-import { matchesSearch, searchSnippet } from "../../../convex/noteSearch";
-import type { JournalAnnotationEntry, JournalNoteEntry, NoteSource } from "./journal";
+import { matchesSearch, PERSONAL_GROUP, searchSnippet, sourceGroup, type SourceGroup } from "../../../convex/noteSearch";
+import type { JournalAnnotationEntry, JournalNoteEntry } from "./journal";
+
+export { PERSONAL_GROUP, sourceGroup, type SourceGroup };
 
 export type SearchableEntry = JournalNoteEntry | JournalAnnotationEntry;
 export type JournalSearchHit = { entry: SearchableEntry; snippet: string | null };
-export type SourceGroup = { key: string; label: string };
-
-export const PERSONAL_GROUP: SourceGroup = { key: "personal", label: "Personal notes" };
-
-export function sourceGroup(source: NoteSource | null): SourceGroup {
-  if (!source) return PERSONAL_GROUP;
-  if (source.kind === "guide") return { key: "guide", label: "Come, Follow Me" };
-  if (source.kind === "scripture") {
-    const label = source.label.replace(/\s+\d+(?::[\d\s,–—-]+)?$/, "").trim() || source.label;
-    const key = source.volume && source.book ? `${source.volume}|${source.book}` : label.toLowerCase();
-    return { key: `scripture:${key}`, label };
-  }
-  return { key: `page:${source.label.toLowerCase()}`, label: source.label };
-}
 
 export function sourceGroups(entries: readonly SearchableEntry[]): SourceGroup[] {
   const groups = new Map<string, SourceGroup>();

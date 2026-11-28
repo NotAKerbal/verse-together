@@ -441,8 +441,8 @@ function SelectionCardBody({
         <AnnotatePanel
           quickMarks={quickMarks}
           noteLabel={noteLabel}
-          noteDescription={noteDescription}
-          noteDisabled={!actionsEnabled || annotationDisabled}
+          noteDescription={insightPending ? "Adding…" : noteDescription}
+          noteDisabled={!actionsEnabled || annotationDisabled || insightPending}
           extra={annotateExtra}
           onNote={onAnnotation}
           onBack={() => {
@@ -452,6 +452,7 @@ function SelectionCardBody({
           onClear={onClear}
         />
         {quickMarks.error ? <p className="selection-quick-error" role="alert">{quickMarks.error}</p> : null}
+        {insightError ? <p className="selection-quick-error" role="alert">{insightError}</p> : null}
       </>
     );
   }

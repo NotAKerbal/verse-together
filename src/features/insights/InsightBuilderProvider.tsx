@@ -180,10 +180,14 @@ type InsightBuilderContextValue = {
   journalOutbox: JournalOutbox;
   editorKeyFor: (noteId: string) => string;
   editorFocus: EditorFocusRequest;
-  requestEditorFocus: () => void;
+  requestEditorFocus: (target: string) => void;
+  registerDraftEditor: () => () => void;
+  draftsLoaded: boolean;
 };
 
-export type EditorFocusRequest = { token: number; at: number };
+export const DRAFT_FOCUS_TARGET = "draft";
+
+export type EditorFocusRequest = { token: number; at: number; target: string | null };
 
 const InsightBuilderContext = createContext<InsightBuilderContextValue | null>(null);
 const ACTIVE_DRAFT_STORAGE_PREFIX = "vt_reader_active_draft_v1";
@@ -516,8 +520,18 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
   );
   const [entryKeys, setEntryKeys] = useState<ReadonlyMap<string, string>>(() => new Map());
   const editorKeyFor = useCallback((noteId: string) => entryKeys.get(noteId) ?? noteId, [entryKeys]);
-  const [editorFocus, setEditorFocus] = useState<EditorFocusRequest>({ token: 0, at: 0 });
-  const requestEditorFocus = useCallback(() => setEditorFocus((current) => ({ token: current.token + 1, at: Date.now() })), []);
+  const [editorFocus, setEditorFocus] = useState<EditorFocusRequest>({ token: 0, at: 0, target: null });
+  const requestEditorFocus = useCallback(
+    (target: string) => setEditorFocus((current) => ({ token: current.token + 1, at: Date.now(), target })),
+    []
+  );
+  const draftEditors = useRef(0);
+  const registerDraftEditor = useCallback(() => {
+    draftEditors.current += 1;
+    return () => {
+      draftEditors.current -= 1;
+    };
+  }, []);
   const promoteEntry = useCallback(
     (entry: PromotedEntry) => {
       journalOutbox.adopt(entry.id, entry.savedText, entry.revision, entry.text);
@@ -536,6 +550,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
         updated_at: now,
       });
       setEntryKeys((keys) => new Map(keys).set(entry.id, entry.requestId));
+      if (draftEditors.current === 0) return;
       setPanelView("notes");
       activateEntry(entry.id);
     },
@@ -584,7 +599,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       if (today) {
         activateEntry(today.id);
         setPanelView("notes");
-        if (surface === "panel") requestEditorFocus();
+        if (surface === "panel") requestEditorFocus(today.id);
       } else {
         updateEntryDraft((draft) => restartEntryDraft(draft, { source, logReading: !!source }));
         setPanelView("log");
@@ -741,7 +756,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
           setPanelView("log");
           setIsPanelOpen(true);
           setIsMobileOpen(true);
-          requestEditorFocus();
+          requestEditorFocus(DRAFT_FOCUS_TARGET);
           return;
         }
       }
@@ -758,7 +773,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
         if (!created.id) throw new Error("Couldn't start a note with that. Try again.");
         activateEntry(created.id);
         openBuilder();
-        requestEditorFocus();
+        requestEditorFocus(created.id);
         return;
       }
       let stored: { body: string; revision: number } | null = null;
@@ -777,7 +792,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
         }
       }
       openBuilder();
-      requestEditorFocus();
+      requestEditorFocus(noteId);
     },
     [user, activeDraftId, panelView, addExcerptToEntry, captureCurrentSource, createEntry, activateEntry, openBuilder, journalOutbox, addBlockMutation, tracked, requestEditorFocus]
   );
@@ -937,11 +952,15 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       editorKeyFor,
       editorFocus,
       requestEditorFocus,
+      registerDraftEditor,
+      draftsLoaded: draftRows !== undefined,
     }),
     [
       editorKeyFor,
       editorFocus,
       requestEditorFocus,
+      registerDraftEditor,
+      draftRows,
       dismissMobile,
       activeNote,
       currentSource,

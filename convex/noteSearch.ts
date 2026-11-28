@@ -1,4 +1,19 @@
-import { markdownPlainText } from "./noteJournal";
+import { markdownPlainText, type NoteSource } from "./noteJournal";
+
+export type SourceGroup = { key: string; label: string };
+
+export const PERSONAL_GROUP: SourceGroup = { key: "personal", label: "Personal notes" };
+
+export function sourceGroup(source: NoteSource | null | undefined): SourceGroup {
+  if (!source) return PERSONAL_GROUP;
+  if (source.kind === "guide") return { key: "guide", label: "Come, Follow Me" };
+  if (source.kind === "scripture") {
+    const label = source.label.replace(/\s+\d+(?::[\d\s,–—-]+)?$/, "").trim() || source.label;
+    const key = source.volume && source.book ? `${source.volume}|${source.book}` : label.toLowerCase();
+    return { key: `scripture:${key}`, label };
+  }
+  return { key: `page:${source.label.toLowerCase()}`, label: source.label };
+}
 
 export const SEARCH_QUERY_MAX = 200;
 const SNIPPET_RADIUS = 70;

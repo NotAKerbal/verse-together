@@ -39,6 +39,7 @@ import { DEFAULT_JOURNAL_GOALS } from "@/lib/journalGoals";
 import { deviceJournal, deviceStudy } from "./deviceStudy";
 import { useDeviceStudy } from "./useDeviceStudy";
 import DeviceSyncStatus from "./DeviceSyncStatus";
+import UnsavedNoteRecovery from "./UnsavedNoteRecovery";
 import { searchTerms } from "../../../convex/noteSearch";
 import { JournalSearchBar, JournalSearchResults } from "./JournalSearch";
 import { isSearchable, searchJournal, sourceGroups } from "./journalSearch";
@@ -82,7 +83,11 @@ export default function ConnectedJournalWorkspace() {
   const [seenPromotion, setSeenPromotion] = useState<string | null>(promotion?.requestId ?? null);
   if ((promotion?.requestId ?? null) !== seenPromotion) {
     setSeenPromotion(promotion?.requestId ?? null);
-    if (promotion && composing) setComposedId(promotion.id);
+    if (promotion && composing && activeDraftId === promotion.id) setComposedId(promotion.id);
+  }
+  if (composedId && activeDraftId !== composedId) {
+    setComposedId(null);
+    setComposing(false);
   }
   const [reflectionPrompt, setReflectionPrompt] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -97,7 +102,9 @@ export default function ConnectedJournalWorkspace() {
   }, []);
   const serverSearch = useQuery(
     api.insights.searchMyJournal,
-    user && ready && searchTerms(serverQuery).length > 0 ? { query: serverQuery } : "skip"
+    user && ready && searchTerms(serverQuery).length > 0
+      ? { query: serverQuery, ...(searchGroup ? { group: searchGroup } : {}) }
+      : "skip"
   );
   const [openingReading, setOpeningReading] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -180,6 +187,8 @@ export default function ConnectedJournalWorkspace() {
 
   const onOpenNote = useCallback(
     (noteId: string, journalDate: string) => {
+      setComposing(false);
+      setComposedId(null);
       act({ type: "openNote", noteId, date: journalDate });
       if (noteId !== activeDraftId) void switchDraft(noteId);
     },
@@ -189,9 +198,13 @@ export default function ConnectedJournalWorkspace() {
     (date: string) => {
       setSearchQuery("");
       setSearchGroup("");
+      if (composedId) {
+        setComposing(false);
+        setComposedId(null);
+      }
       act({ type: "selectDate", date });
     },
-    [act]
+    [act, composedId]
   );
   const onCloseNote = useCallback(() => act({ type: "closeNote" }), [act]);
   const onShowCalendar = useCallback(() => act({ type: "showCalendar" }), [act]);
@@ -361,6 +374,7 @@ export default function ConnectedJournalWorkspace() {
   return (
     <>
     <DeviceSyncStatus />
+    <UnsavedNoteRecovery onRecovered={() => onNewNote(selectedDate)} />
     <JournalWorkspace
       layout={belowLg ? "phone" : "desktop"}
       status={historyLoaded ? "ready" : "loading"}

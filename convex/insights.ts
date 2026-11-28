@@ -24,9 +24,11 @@ import {
 } from "./noteJournal";
 
 import { scriptureLinksForChapter } from "./noteScriptureLinks";
-import { matchesSearch, searchSnippet, searchTerms, SEARCH_QUERY_MAX } from "./noteSearch";
+import { matchesSearch, searchSnippet, searchTerms, sourceGroup, SEARCH_QUERY_MAX } from "./noteSearch";
 
 const SEARCH_RESULTS_MAX = 50;
+const SEARCH_SCAN = 200;
+const SEARCH_SCAN_IN_GROUP = 1024;
 
 const insightBlockType = v.union(v.literal("scripture"), v.literal("text"), v.literal("quote"), v.literal("dictionary"));
 const insightVisibility = v.union(
@@ -740,25 +742,33 @@ export const listMyJournal = query({
 });
 
 export const searchMyJournal = query({
-  args: { query: v.string() },
+  args: { query: v.string(), group: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const clerkId = await maybeClerkId(ctx);
     const text = args.query.trim().slice(0, SEARCH_QUERY_MAX);
     const terms = searchTerms(text);
     if (!clerkId || terms.length === 0) return [];
-    const hits = await ctx.db
+    const inGroup = (source: Parameters<typeof sourceGroup>[0]) => !args.group || sourceGroup(source).key === args.group;
+    const candidates = await ctx.db
       .query("insightDrafts")
       .withSearchIndex("search_markdown", (q) => q.search("markdownBody", text).eq("clerkId", clerkId))
-      .take(SEARCH_RESULTS_MAX);
-    const results: Array<{ kind: "note" | "verse_annotation"; id: string; snippet: string | null }> = hits.map(
-      (draft) => ({ kind: "note" as const, id: draft._id, snippet: searchSnippet(draft.markdownBody ?? "", terms) })
-    );
+      .take(args.group ? SEARCH_SCAN_IN_GROUP : SEARCH_SCAN);
+    const results: Array<{ kind: "note" | "verse_annotation"; id: string; snippet: string | null }> = [];
+    for (const draft of candidates) {
+      if (results.length >= SEARCH_RESULTS_MAX) break;
+      if (!inGroup(draft.source)) continue;
+      const body = draft.markdownBody ?? "";
+      if (!matchesSearch([draft.title, body, draft.source?.label ?? ""].join(" "), terms)) continue;
+      results.push({ kind: "note", id: draft._id, snippet: searchSnippet(body, terms) });
+    }
     const annotations = await ctx.db
       .query("verseAnnotations")
       .withIndex("by_user_chapter", (q) => q.eq("clerkId", clerkId))
       .collect();
     for (const row of annotations) {
       if (!row.body?.trim() || !matchesSearch(row.body, terms)) continue;
+      const source = scriptureSource({ volume: row.volume, book: row.book, chapter: row.chapter, verseStart: row.verse, verseEnd: row.verse });
+      if (!inGroup(source)) continue;
       results.push({ kind: "verse_annotation", id: row._id, snippet: searchSnippet(row.body, terms) });
     }
     return results;

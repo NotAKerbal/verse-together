@@ -8,11 +8,13 @@ vi.mock("@/features/insights/InsightBuilderProvider", () => ({
   useInsightBuilder: () => ({
     journalOutbox: { flush: () => {}, discard: () => {} },
     deleteDraft: async () => {},
-    editorFocus: { token: 0, at: 0 },
+    editorFocus: { token: 0, at: 0, target: null },
+    registerDraftEditor: () => () => {},
     entryDraft: { requestId: "r", text: "", source: null, logReading: false, journalDate: "2026-10-20", edited: false },
     entrySave: { status: "idle" },
   }),
   useNoteOutboxEntry: () => undefined,
+  DRAFT_FOCUS_TARGET: "draft",
 }));
 vi.mock("../src/features/notes/useConvexSignedIn", () => ({ useConvexSignedIn: () => ({ user: null, ready: true, loading: false }) }));
 vi.mock("../src/features/notes/useJournalEntryActions", () => ({

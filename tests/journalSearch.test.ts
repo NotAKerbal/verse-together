@@ -106,4 +106,40 @@ describe("searchMyJournal", () => {
     expect(hits[0].snippet).toContain("prepares a way");
     expect(await alice.query(api.insights.searchMyJournal, { query: "  " })).toEqual([]);
   });
+
+  test("every word must match, as in a guest's search", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const base = { journalDate: "2026-11-20", logReading: false };
+    await alice.mutation(api.insights.createJournalEntry, { ...base, requestId: "f", markdownBody: "Thoughts on faith alone" });
+    const both = await alice.mutation(api.insights.createJournalEntry, { ...base, requestId: "fh", markdownBody: "Faith, hope and charity" });
+    expect(await alice.query(api.insights.searchMyJournal, { query: "faith hope" })).toEqual([
+      expect.objectContaining({ id: both.id }),
+    ]);
+  });
+
+  test("a book filter applies before the result limit, and verse notes stay with their owner", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const bob = (await signInAs(t, "bob")).as;
+    const base = { journalDate: "2026-11-20", logReading: false };
+    const target = await alice.mutation(api.insights.createJournalEntry, {
+      ...base, requestId: "alma", source: alma, markdownBody: "Plant the seed",
+    });
+    for (let index = 0; index < 60; index += 1) {
+      await alice.mutation(api.insights.createJournalEntry, {
+        ...base, requestId: `nephi-${index}`, source: nephi, markdownBody: `A seed thought ${index}`,
+      });
+    }
+    const all = await alice.query(api.insights.searchMyJournal, { query: "seed" });
+    expect(all).toHaveLength(50);
+    expect(await alice.query(api.insights.searchMyJournal, { query: "seed", group: "scripture:bookofmormon|alma" })).toEqual([
+      expect.objectContaining({ kind: "note", id: target.id }),
+    ]);
+    await bob.mutation(api.annotations.upsertVerseAnnotation, { volume: "bookofmormon", book: "alma", chapter: 32, verse: 21, body: "Bob's seed note" });
+    await alice.mutation(api.annotations.upsertVerseAnnotation, { volume: "bookofmormon", book: "alma", chapter: 32, verse: 28, body: "My seed note" });
+    const verseNotes = (await alice.query(api.insights.searchMyJournal, { query: "seed note" })).filter((hit) => hit.kind === "verse_annotation");
+    expect(verseNotes).toHaveLength(1);
+    expect(verseNotes[0].snippet ?? "").not.toContain("Bob");
+  });
 });

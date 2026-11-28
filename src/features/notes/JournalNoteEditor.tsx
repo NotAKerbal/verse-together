@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, ty
 import Link from "next/link";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowRight, faBookOpen, faFeather, faTrashCan, faXmark } from "@fortawesome/free-solid-svg-icons";
-import { useInsightBuilder, useNoteOutboxEntry } from "@/features/insights/InsightBuilderProvider";
+import { DRAFT_FOCUS_TARGET, useInsightBuilder, useNoteOutboxEntry } from "@/features/insights/InsightBuilderProvider";
 import type { OutboxEntry } from "./journalOutbox";
 import {
   formatDayHeading,
@@ -229,10 +229,12 @@ function draftNotice(save: EntrySaveState): string | null {
   }
 }
 
-function useFocusRequest(): number | undefined {
+function useFocusRequest(target: string): number | undefined {
   const { editorFocus } = useInsightBuilder();
   const [mountedAt] = useState(() => Date.now());
-  return editorFocus.token > 0 && editorFocus.at >= mountedAt - 3000 ? editorFocus.token : undefined;
+  return editorFocus.token > 0 && editorFocus.target === target && editorFocus.at >= mountedAt - 3000
+    ? editorFocus.token
+    : undefined;
 }
 
 export default function JournalNoteEditor({
@@ -267,12 +269,15 @@ export default function JournalNoteEditor({
     saveEntryDraft,
     entrySave,
     openSavedEntry,
+    registerDraftEditor,
   } = useInsightBuilder();
   const { setEntryReading } = useJournalEntryActions();
   const { user, ready: cloudReady, loading } = useConvexSignedIn();
   const accountReady = !loading && (!user || cloudReady);
-  const focusToken = useFocusRequest();
   const noteId = note?.id ?? null;
+  const focusToken = useFocusRequest(noteId ?? DRAFT_FOCUS_TARGET);
+  const isDraft = note === null;
+  useEffect(() => (isDraft ? registerDraftEditor() : undefined), [isDraft, registerDraftEditor]);
   const entry = useNoteOutboxEntry(journalOutbox, noteId);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);

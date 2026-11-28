@@ -11,6 +11,7 @@ import { useBelowLg } from "@/features/notes/useBelowLg";
 import { useConvexSignedIn } from "@/features/notes/useConvexSignedIn";
 import { preloadMarkdownEditor } from "@/features/notes/LazyMarkdownEditor";
 import ChapterNotesList from "@/features/notes/ChapterNotesList";
+import UnsavedNoteRecovery from "@/features/notes/UnsavedNoteRecovery";
 import { chapterNotes } from "@/features/notes/chapterNotes";
 
 export default function NotebookPanel() {
@@ -70,17 +71,22 @@ export default function NotebookPanel() {
   const readingOptions = readerChapter?.logOptions ?? [];
   const composing = panelView === "log" || !activeDraftId;
   const editorKey = composing || !activeDraftId ? entryDraft.requestId : editorKeyFor(activeDraftId);
-  const related = readerChapter ? (
-    <ChapterNotesList
-      notes={relatedNotes}
-      activeId={composing ? null : activeDraftId}
-      reference={readerChapter.reference}
-      onOpen={(id) => {
-        void switchDraft(id);
-        setPanelView("notes");
-      }}
-    />
-  ) : null;
+  const related = (
+    <>
+      <UnsavedNoteRecovery onRecovered={() => setPanelView("log")} />
+      {readerChapter ? (
+        <ChapterNotesList
+          notes={relatedNotes}
+          activeId={composing ? null : activeDraftId}
+          reference={readerChapter.reference}
+          onOpen={(id) => {
+            void switchDraft(id);
+            setPanelView("notes");
+          }}
+        />
+      ) : null}
+    </>
+  );
   const content = (frame: NotesPanelFrame, autoFocus: boolean): ReactNode => (
     <NotesPanelContent
       activeNoteId={activeDraftId}

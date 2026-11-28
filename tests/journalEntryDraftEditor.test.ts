@@ -8,6 +8,7 @@ const chapter: NoteSource = { kind: "scripture", label: "1 Nephi 3", href: "/bro
 const provider = {
   entrySave: { status: "idle" } as EntrySaveState,
   entryDraft: { ...freshEntryDraft({ journalDate: "2026-10-25" }), text: "Kept text" } as EntryDraft,
+  editorFocus: { token: 0, at: 0, target: null as string | null },
 };
 vi.mock("@/features/insights/InsightBuilderProvider", () => ({
   useInsightBuilder: () => ({
@@ -18,17 +19,23 @@ vi.mock("@/features/insights/InsightBuilderProvider", () => ({
     saveEntryDraft: async () => ({ id: null }),
     openSavedEntry: () => null,
     entrySave: provider.entrySave,
-    editorFocus: { token: 0, at: 0 },
+    editorFocus: provider.editorFocus,
+    registerDraftEditor: () => () => {},
   }),
   useNoteOutboxEntry: () => undefined,
+  DRAFT_FOCUS_TARGET: "draft",
 }));
 vi.mock("../src/features/notes/useConvexSignedIn", () => ({ useConvexSignedIn: () => ({ user: null, ready: true, loading: false }) }));
 vi.mock("../src/features/notes/useJournalEntryActions", () => ({
   useJournalEntryActions: () => ({ setEntryReading: () => Promise.resolve(), openReadingEntry: () => Promise.resolve() }),
 }));
 vi.mock("../src/features/notes/LazyMarkdownEditor", () => ({
-  default: ({ value, readOnly }: { value: string; readOnly?: boolean }) =>
-    createElement("div", { "data-markdown-editor": true, "data-readonly": readOnly ? "true" : undefined }, value),
+  default: ({ value, readOnly, focusToken }: { value: string; readOnly?: boolean; focusToken?: number }) =>
+    createElement(
+      "div",
+      { "data-markdown-editor": true, "data-readonly": readOnly ? "true" : undefined, "data-focus": focusToken },
+      value
+    ),
 }));
 
 const { default: JournalNoteEditor } = await import("../src/features/notes/JournalNoteEditor");
@@ -75,5 +82,17 @@ describe("the unsaved entry", () => {
     const kept = render({ status: "kept", id: "entry-1", journalDate: "2026-10-25" });
     expect(kept).toContain("Your entry was saved.");
     expect(kept).toContain("Open saved entry");
+  });
+});
+
+describe("focus requests", () => {
+  test("reach only the editor they name", () => {
+    provider.editorFocus = { token: 3, at: Date.now(), target: "draft" };
+    expect(render({ status: "idle" })).toContain('data-focus="3"');
+    provider.editorFocus = { token: 4, at: Date.now(), target: "some-note" };
+    expect(render({ status: "idle" })).not.toContain("data-focus");
+    provider.editorFocus = { token: 5, at: Date.now() - 60_000, target: "draft" };
+    expect(render({ status: "idle" })).not.toContain("data-focus");
+    provider.editorFocus = { token: 0, at: 0, target: null };
   });
 });

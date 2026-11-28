@@ -62,15 +62,23 @@ so the editor stays mounted, with its caret, when the entry is first saved:
 
 - `createJournalEntry` returns the entry's `markdownRevision`. When a save lands and the draft differs from what was
   sent only in its text, the draft store hands the entry over (`promote`): the outbox adopts it at that revision,
-  with any text typed during the save queued as an ordinary edit (`JournalOutbox.adopt`); the provider makes it the
-  active note, shows it in the panel's notes view, and keeps the editor's React key (the draft's request id) for it;
-  and the draft starts again, empty. The save state reads `promoted`.
+  with any text typed during the save queued as an ordinary edit (`JournalOutbox.adopt`); the provider keeps the
+  editor's React key (the draft's request id) for it; and the draft starts again, empty. The save state reads
+  `promoted`.
+- Only while the unsaved entry is on screen (an editor with `note={null}` is mounted) does the handoff make the entry
+  the active note and switch the panel to it. If the person has moved on meanwhile (opened another note, closed the
+  panel or the Journal page's entry), the entry is saved and adopted but nothing on screen changes; Log on that page
+  reopens it later.
 - Until `getDraft` loads the new note, the provider shows it from what was sent, so the panel never flashes
   "Loading note…".
 - If the reading, source or day changed during the save, nothing is handed over: the next autosave sends the whole
   draft again under the same request id.
 - On the Journal page, a day's **New note** shows the unsaved entry under the day. Once it is saved it stays there as
-  the saved note until **Close**.
+  the saved note until **Close**, until another note or day is chosen, or until it stops being the active note
+  (deleted, say). Closing it while it still has unsaved text keeps that text in the unsaved entry, still saving.
+- If a note is deleted (in another window or tab) before typed changes to it were saved, the panel and the Journal
+  page say so and offer **Keep as a new entry**, which moves that text into the unsaved entry, or **Discard**
+  (`UnsavedNoteRecovery`).
 
 ### Saving rules
 
@@ -96,11 +104,13 @@ so the editor stays mounted, with its caret, when the entry is first saved:
 
 - **Add to note** in the selection menu adds the selection to the note it names: the unsaved entry while the panel is
   on it and it has text, otherwise the active note. Its description names that note. With neither, the action reads
-  **New note** and starts one holding the passage. The panel opens and the editor takes focus at the end, ready for a
-  thought about the passage.
+  **New note** and starts one holding the passage. The panel opens and that note's editor takes focus on a new line
+  below the passage, ready for a thought about it. The focus request names its note (or the unsaved entry), so no
+  other editor takes it.
 - In the scripture reader and the Come, Follow Me scripture pane, **Annotate → Write a note** does the same: it adds
   the selected verses to the journal note. A verse that already has an older verse note offers **Edit your note**
-  instead, which opens that note's own editor as before. Notes on a study guide's own text are unchanged.
+  instead, which opens that note's own editor as before. While the passage is being added the action reads
+  **Adding…**, and a failure is shown in the Annotate panel. Notes on a study guide's own text are unchanged.
 
 ## Search
 
@@ -114,7 +124,11 @@ calendar.
   first match. The client also matches titles, excerpts and source labels, which covers older notes without
   Markdown.
 - Signed out, the device's notes are searched in full on the device.
-- Every word typed must appear. Matching ignores case.
+- Every word typed must appear, in the title, the text or the source's name, on the server as on the device.
+  Matching ignores case.
+- The server checks the search index's best 200 candidates, or 1,024 when a book or source is chosen, and applies
+  the filter before keeping the first 50, so a filtered search finds a note that ranks low among all notes. Its
+  `group` argument is the `sourceGroup` key from `convex/noteSearch.ts`, shared with the client.
 
 ## Data and server rules
 
@@ -147,8 +161,9 @@ No existing field changes, and no migration runs.
     `ConvexError({ code: "ENTRY_CONFLICT", id, journalDate })` and changes nothing.
 - **`createJournalEntry`'s result** also carries `markdownRevision`, the revision the content it reports is at.
   Older clients ignore it.
-- **`searchMyJournal`**: owner-only (empty when signed out or for a blank query). It returns up to 50 matching notes
-  and every matching verse note, each as `{ kind, id, snippet }`; the client takes the rest from `listMyJournal`.
+- **`searchMyJournal`**: owner-only (empty when signed out or for a blank query). Its optional `group` limits results
+  to one book or source. It returns up to 50 matching notes and every matching verse note, each as
+  `{ kind, id, snippet }`; the client takes the rest from `listMyJournal`.
 - **`openReadingEntry`**: opens an older `readingLogs` row, or a legacy `chapterReads` completion, as an editable
   entry once. The new entry keeps the reading's day, source and time (`readingAt` and `createdAt` are the original
   read time). The original row is left as it is.
