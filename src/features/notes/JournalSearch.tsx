@@ -83,11 +83,13 @@ export function JournalSearchBar({
 export function JournalSearchResults({
   hits,
   loading,
+  failed = false,
   selectedId,
   onOpenNote,
 }: {
   hits: JournalSearchHit[];
   loading: boolean;
+  failed?: boolean;
   selectedId: string | null;
   onOpenNote: (noteId: string, journalDate: string) => void;
 }) {
@@ -99,6 +101,7 @@ export function JournalSearchResults({
           : hits.length === 0
             ? "No notes match."
             : `${hits.length} ${hits.length === 1 ? "note" : "notes"}`}
+        {failed ? " Searching inside notes isn't available right now; these match titles and previews." : null}
       </p>
       <ul className="space-y-1">
         {hits.map(({ entry, snippet }) => {

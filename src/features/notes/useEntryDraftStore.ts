@@ -163,7 +163,7 @@ export class EntryDraftStore {
     }
     const id = String(result.id);
     this.savedDraft = sent;
-    if (this.tryPromote(id, sent, result.markdownRevision)) return { id, journalDate: sent.journalDate };
+    if (this.tryPromote(id, sent, result.markdownRevision)) return { id, journalDate: sent.journalDate, promoted: true };
     if (automatic) {
       this.set({ save: sameEntryDraft(this.snapshot.draft, sent) ? { status: "autosaved", id, journalDate: sent.journalDate } : { status: "idle" } });
       return { id, journalDate: sent.journalDate };

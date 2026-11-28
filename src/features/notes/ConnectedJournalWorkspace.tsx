@@ -8,7 +8,7 @@
 // An opened note also takes one browser history entry (useJournalHistory), so Back closes it and Forward reopens it.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, useQueries, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import AccountControl from "@/components/AccountControl";
 import { useInsightBuilder } from "@/features/insights/InsightBuilderProvider";
@@ -89,6 +89,15 @@ export default function ConnectedJournalWorkspace() {
     setComposedId(null);
     setComposing(false);
   }
+  const requestedNoteId = viewState?.stage === "note" ? viewState.noteId : null;
+  const [seenRequestedNote, setSeenRequestedNote] = useState(requestedNoteId);
+  if (requestedNoteId !== seenRequestedNote) {
+    setSeenRequestedNote(requestedNoteId);
+    if (requestedNoteId !== null && composing) {
+      setComposing(false);
+      setComposedId(null);
+    }
+  }
   const [reflectionPrompt, setReflectionPrompt] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchGroup, setSearchGroup] = useState("");
@@ -100,12 +109,22 @@ export default function ConnectedJournalWorkspace() {
   useEffect(() => {
     void preloadMarkdownEditor().catch(() => {});
   }, []);
-  const serverSearch = useQuery(
-    api.insights.searchMyJournal,
-    user && ready && searchTerms(serverQuery).length > 0
-      ? { query: serverQuery, ...(searchGroup ? { group: searchGroup } : {}) }
-      : "skip"
-  );
+  const searchQueries = useMemo(() => {
+    const queries: Parameters<typeof useQueries>[0] = {};
+    if (user && ready && searchTerms(serverQuery).length > 0) {
+      queries.search = {
+        query: api.insights.searchMyJournal,
+        args: { query: serverQuery, ...(searchGroup ? { group: searchGroup } : {}) },
+      };
+    }
+    return queries;
+  }, [user, ready, serverQuery, searchGroup]);
+  const searchResult = useQueries(searchQueries).search as
+    | { kind: "note" | "verse_annotation"; id: string; snippet: string | null }[]
+    | Error
+    | undefined;
+  const searchFailed = searchResult instanceof Error;
+  const serverSearch = searchFailed ? undefined : searchResult;
   const [openingReading, setOpeningReading] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -161,7 +180,8 @@ export default function ConnectedJournalWorkspace() {
     () => (searching ? searchJournal(searchable, { terms, group: searchGroup || null, bodies: deviceBodies, serverHits }) : []),
     [searching, searchable, terms, searchGroup, deviceBodies, serverHits]
   );
-  const searchLoading = !!user && terms.length > 0 && (serverSearch === undefined || serverQuery !== searchQuery.trim());
+  const searchLoading =
+    !!user && !searchFailed && terms.length > 0 && (serverSearch === undefined || serverQuery !== searchQuery.trim());
 
   // Only the note the view names, and only once its document has loaded.
   const openNote = view.noteId !== null && activeNote?.id === view.noteId ? activeNote : null;
@@ -232,12 +252,11 @@ export default function ConnectedJournalWorkspace() {
 
   const onEntrySaved = useCallback(
     (noteId: string, journalDate: string) => {
-      if (entrySave.status === "promoted" && entrySave.id === noteId) return;
       setComposing(false);
       setComposedId(null);
       go({ stage: "note", date: journalDate, noteId });
     },
-    [go, entrySave]
+    [go]
   );
 
   // The first opening makes the reading an editable entry (once, on the server), then it opens like any note.
@@ -374,7 +393,13 @@ export default function ConnectedJournalWorkspace() {
   return (
     <>
     <DeviceSyncStatus />
-    <UnsavedNoteRecovery onRecovered={() => onNewNote(selectedDate)} />
+    <UnsavedNoteRecovery
+      onRecovered={() => {
+        setSearchQuery("");
+        setSearchGroup("");
+        onNewNote(selectedDate);
+      }}
+    />
     <JournalWorkspace
       layout={belowLg ? "phone" : "desktop"}
       status={historyLoaded ? "ready" : "loading"}
@@ -407,6 +432,7 @@ export default function ConnectedJournalWorkspace() {
           <JournalSearchResults
             hits={searchHits}
             loading={searchLoading}
+            failed={searchFailed}
             selectedId={view.noteId}
             onOpenNote={onOpenNote}
           />

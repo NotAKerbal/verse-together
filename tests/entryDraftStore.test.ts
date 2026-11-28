@@ -254,7 +254,7 @@ describe("an autosaved entry becomes a saved note", () => {
     const saving = store.autosave();
     store.change((draft) => ({ ...draft, text: "First line and more" }));
     release({ id: "entry", markdownRevision: 0 });
-    expect(await saving).toEqual({ id: "entry", journalDate: "2026-10-25" });
+    expect(await saving).toEqual({ id: "entry", journalDate: "2026-10-25", promoted: true });
     expect(promote).toHaveBeenCalledWith({
       id: "entry", requestId, journalDate: "2026-10-25", source: chapter2, logReading: true,
       savedText: "First line", revision: 0, text: "First line and more",

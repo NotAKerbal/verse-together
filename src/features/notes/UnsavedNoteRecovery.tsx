@@ -23,7 +23,7 @@ export default function UnsavedNoteRecovery({ onRecovered }: { onRecovered: () =
   if (orphans.length === 0) return null;
 
   function keep() {
-    const text = orphans.map((entry) => entry.text.trim()).join("\n\n");
+    const text = orphans.reduce((joined, entry) => appendMarkdownChunk(joined, entry.text), "");
     for (const entry of orphans) journalOutbox.discard(entry.noteId);
     updateEntryDraft((draft) => ({ ...draft, text: appendMarkdownChunk(draft.text, text), edited: true }));
     onRecovered();

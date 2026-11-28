@@ -74,8 +74,9 @@ so the editor stays mounted, with its caret, when the entry is first saved:
 - If the reading, source or day changed during the save, nothing is handed over: the next autosave sends the whole
   draft again under the same request id.
 - On the Journal page, a day's **New note** shows the unsaved entry under the day. Once it is saved it stays there as
-  the saved note until **Close**, until another note or day is chosen, or until it stops being the active note
-  (deleted, say). Closing it while it still has unsaved text keeps that text in the unsaved entry, still saving.
+  the saved note until **Close**, until another note or day is chosen (Back and Forward included), or until it stops
+  being the active note (deleted, say). A manual save (**Log reading**, **Try again**) that lands after its editor
+  has gone changes nothing on screen. Closing it while it still has unsaved text keeps that text in the unsaved entry, still saving.
 - If a note is deleted (in another window or tab) before typed changes to it were saved, the panel and the Journal
   page say so and offer **Keep as a new entry**, which moves that text into the unsaved entry, or **Discard**
   (`UnsavedNoteRecovery`).
@@ -126,9 +127,13 @@ calendar.
 - Signed out, the device's notes are searched in full on the device.
 - Every word typed must appear, in the title, the text or the source's name, on the server as on the device.
   Matching ignores case.
-- The server checks the search index's best 200 candidates, or 1,024 when a book or source is chosen, and applies
-  the filter before keeping the first 50, so a filtered search finds a note that ranks low among all notes. Its
-  `group` argument is the `sourceGroup` key from `convex/noteSearch.ts`, shared with the client.
+- Without a filter the server asks the search index (at most the first 12 words, under Convex's 16-term limit) for its
+  best 200 candidates and keeps the first 50 that match every word. With a book or source chosen it reads all the
+  owner's notes instead, grouping each by the source the Journal shows (inferred from an older note's blocks when it
+  has none stored), so nothing is missed. The `group` argument is the `sourceGroup` key from `convex/noteSearch.ts`,
+  shared with the client.
+- If the server search fails, the list still shows matches from titles and previews and says that searching inside
+  notes isn't available.
 
 ## Data and server rules
 

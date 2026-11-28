@@ -42,7 +42,7 @@ export type EntrySaveState =
   | { status: "kept"; id: string; journalDate: string };
 
 /** A save that made (or found) the entry `id`; null when it didn't, with the reason in the provider's EntrySaveState. */
-export type EntryDraftSaveResult = { id: string; journalDate: string } | { id: null };
+export type EntryDraftSaveResult = { id: string; journalDate: string; promoted?: boolean } | { id: null };
 
 export type EntryDefaults = { source?: NoteSource | null; logReading?: boolean; journalDate?: string };
 

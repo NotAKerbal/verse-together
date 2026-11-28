@@ -282,6 +282,7 @@ export default function MarkdownEditor({
     return () => {
       window.clearTimeout(settle);
       window.clearTimeout(release);
+      caretToEnd.current = false;
     };
   }, [focusToken]);
 

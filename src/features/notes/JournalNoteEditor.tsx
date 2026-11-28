@@ -278,6 +278,13 @@ export default function JournalNoteEditor({
   const focusToken = useFocusRequest(noteId ?? DRAFT_FOCUS_TARGET);
   const isDraft = note === null;
   useEffect(() => (isDraft ? registerDraftEditor() : undefined), [isDraft, registerDraftEditor]);
+  const draftShown = useRef(false);
+  useEffect(() => {
+    draftShown.current = isDraft;
+    return () => {
+      draftShown.current = false;
+    };
+  }, [isDraft]);
   const entry = useNoteOutboxEntry(journalOutbox, noteId);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -345,7 +352,7 @@ export default function JournalNoteEditor({
     setProblem(null);
     try {
       const result = await saveEntryDraft();
-      if (result.id) onSaved?.(result.id, result.journalDate);
+      if (result.id && !result.promoted && draftShown.current) onSaved?.(result.id, result.journalDate);
     } catch (cause) {
       setProblem(cause instanceof EntryDraftProblem ? cause.message : SAVE_FAILED);
     }

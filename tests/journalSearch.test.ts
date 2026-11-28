@@ -116,6 +116,9 @@ describe("searchMyJournal", () => {
     expect(await alice.query(api.insights.searchMyJournal, { query: "faith hope" })).toEqual([
       expect.objectContaining({ id: both.id }),
     ]);
+    const pasted = "faith hope and charity are the pure love of christ that endureth forever and whoso is found possessed";
+    expect(searchTerms(pasted).length).toBeLessThanOrEqual(12);
+    await expect(alice.query(api.insights.searchMyJournal, { query: pasted })).resolves.toEqual(expect.any(Array));
   });
 
   test("a book filter applies before the result limit, and verse notes stay with their owner", async () => {
