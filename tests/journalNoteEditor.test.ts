@@ -5,9 +5,16 @@ import type { JournalNoteDocument } from "../src/features/notes/journal";
 
 // The editor's outbox and CodeMirror are out of scope here: only its header is checked.
 vi.mock("@/features/insights/InsightBuilderProvider", () => ({
-  useInsightBuilder: () => ({ journalOutbox: { flush: () => {}, discard: () => {} }, deleteDraft: async () => {} }),
+  useInsightBuilder: () => ({
+    journalOutbox: { flush: () => {}, discard: () => {} },
+    deleteDraft: async () => {},
+    editorFocus: { token: 0, at: 0 },
+    entryDraft: { requestId: "r", text: "", source: null, logReading: false, journalDate: "2026-10-20", edited: false },
+    entrySave: { status: "idle" },
+  }),
   useNoteOutboxEntry: () => undefined,
 }));
+vi.mock("../src/features/notes/useConvexSignedIn", () => ({ useConvexSignedIn: () => ({ user: null, ready: true, loading: false }) }));
 vi.mock("../src/features/notes/useJournalEntryActions", () => ({
   useJournalEntryActions: () => ({ setEntryReading: () => Promise.resolve(), openReadingEntry: () => Promise.resolve() }),
 }));

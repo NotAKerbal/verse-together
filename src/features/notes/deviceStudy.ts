@@ -134,13 +134,14 @@ export class DeviceStudyStore {
   }
   private readonly entryRequests = new Set<string>();
 
-  createEntry(input: ReturnType<typeof entryDraftInput>): { id: string | null } {
+  createEntry(input: ReturnType<typeof entryDraftInput>): { id: string | null; markdownRevision?: number } {
     const id = `device-${input.requestId}`;
     this.refresh();
     const existing = this.snapshot.notes.find(note => note.id === id && note.owner === null);
     if (!existing && this.entryRequests.has(id)) return { id: null };
     if (!existing) this.createNote(input, true);
     this.entryRequests.add(id);
+    let markdownRevision = 0;
     this.write(data => {
       const note = data.notes.find(row => row.id === id && row.owner === null);
       if (!note) throw new Error("Note not found on this device.");
@@ -158,9 +159,10 @@ export class DeviceStudyStore {
         reading_at: input.logReading ? note.reading_at ?? note.created_at : null,
       };
       next.entry_snapshot = entryFingerprint(next);
+      markdownRevision = next.markdown_revision ?? 0;
       return { ...data, notes: data.notes.map(row => row.id === id ? next : row) };
     });
-    return { id };
+    return { id, markdownRevision };
   }
 
   saveNote(id: string, text: string, expectedRevision: number) {

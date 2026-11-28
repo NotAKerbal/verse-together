@@ -354,6 +354,10 @@ function plainLine(line: string): string {
     .trim();
 }
 
+export function markdownPlainText(markdown: string): string {
+  return markdown.split(/\r?\n/).map(plainLine).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+}
+
 /** The note's title: its first heading or nonempty line as plain text, else "Untitled note". */
 export function deriveNoteTitle(markdown: string): string {
   for (const raw of markdown.split(/\r?\n/)) {

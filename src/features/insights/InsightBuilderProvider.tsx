@@ -21,6 +21,8 @@ import { JournalOutbox, RevisionConflictError, type OutboxEntry } from "@/featur
 import { useConvexSignedIn } from "@/features/notes/useConvexSignedIn";
 import type { ReadingLogOption } from "@/features/notes/ReadingChip";
 import {
+  isPristineEntry,
+  latestEntryForPage,
   restartEntryDraft,
   type EntryDefaults,
   type EntryDraft,
@@ -29,7 +31,7 @@ import {
 } from "@/features/notes/entryDraft";
 import { deviceStudy } from "@/features/notes/deviceStudy";
 import { useDeviceStudy } from "@/features/notes/useDeviceStudy";
-import { useEntryDraftStore, type CreateJournalEntry } from "@/features/notes/useEntryDraftStore";
+import { useEntryDraftStore, type CreateJournalEntry, type PromotedEntry } from "@/features/notes/useEntryDraftStore";
 import { blockToMarkdown } from "../../../convex/noteJournal";
 import { queueExcerpt } from "@/features/notes/noteExcerpts";
 
@@ -176,7 +178,12 @@ type InsightBuilderContextValue = {
   createJournalNote: (options?: { journalDate?: string; source?: NoteSource | null }) => Promise<string | null>;
   /** Per-user pending text and save state for Markdown notes. */
   journalOutbox: JournalOutbox;
+  editorKeyFor: (noteId: string) => string;
+  editorFocus: EditorFocusRequest;
+  requestEditorFocus: () => void;
 };
+
+export type EditorFocusRequest = { token: number; at: number };
 
 const InsightBuilderContext = createContext<InsightBuilderContextValue | null>(null);
 const ACTIVE_DRAFT_STORAGE_PREFIX = "vt_reader_active_draft_v1";
@@ -202,6 +209,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
   const readerChaptersRef = useRef(new Map<number, ReaderChapter>());
   const readerChapterTokenRef = useRef(0);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [provisionalNote, setProvisionalNote] = useState<JournalNoteDocument | null>(null);
   const [pendingSaves, setPendingSaves] = useState(0);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const activeDraftStorageKey = useMemo(
@@ -435,7 +443,10 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
   }, []);
 
   const activeNote = useMemo<JournalNoteDocument | null>(() => {
-    if (!activeDraft) return null;
+    if (!activeDraft) {
+      const loading = !!user && activeDraftResult === undefined;
+      return loading && provisionalNote && provisionalNote.id === activeDraftId ? provisionalNote : null;
+    }
     const draft = activeDraft as InsightDraft & Partial<JournalNoteDocument>;
     // An older backend without Markdown fields leaves the note unavailable to the Markdown editor.
     if (typeof draft.markdown_body !== "string" || typeof draft.markdown_revision !== "number") return null;
@@ -452,7 +463,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       created_at: draft.created_at,
       updated_at: draft.updated_at,
     };
-  }, [activeDraft]);
+  }, [activeDraft, user, activeDraftResult, provisionalNote, activeDraftId]);
 
   // Every write to a note passes through here so the UI can show one honest
   // "Saving... / Saved just now" line instead of per-field spinners.
@@ -489,8 +500,10 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
 
   const createEntry = useCallback<CreateJournalEntry>(
     async (input) => {
-      const result = await tracked<{ id: string | null }>(!user ? Promise.resolve(deviceStudy.createEntry(input)) : createJournalEntryMutation(input));
-      return { id: result.id === null ? null : String(result.id) };
+      const result = await tracked<{ id: string | null; markdownRevision?: number | null }>(
+        !user ? Promise.resolve(deviceStudy.createEntry(input)) : createJournalEntryMutation(input)
+      );
+      return { id: result.id === null ? null : String(result.id), markdownRevision: result.markdownRevision ?? null };
     },
     [user, createJournalEntryMutation, tracked]
   );
@@ -501,15 +514,49 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
     },
     [user, setActiveDraftMutation]
   );
+  const [entryKeys, setEntryKeys] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const editorKeyFor = useCallback((noteId: string) => entryKeys.get(noteId) ?? noteId, [entryKeys]);
+  const [editorFocus, setEditorFocus] = useState<EditorFocusRequest>({ token: 0, at: 0 });
+  const requestEditorFocus = useCallback(() => setEditorFocus((current) => ({ token: current.token + 1, at: Date.now() })), []);
+  const promoteEntry = useCallback(
+    (entry: PromotedEntry) => {
+      journalOutbox.adopt(entry.id, entry.savedText, entry.revision, entry.text);
+      const now = new Date().toISOString();
+      setProvisionalNote({
+        id: entry.id,
+        title: "",
+        status: "draft",
+        markdown_body: entry.savedText,
+        markdown_revision: entry.revision,
+        markdown_canonical: true,
+        journal_date: entry.journalDate,
+        source: entry.source,
+        reading_at: entry.logReading ? now : null,
+        created_at: now,
+        updated_at: now,
+      });
+      setEntryKeys((keys) => new Map(keys).set(entry.id, entry.requestId));
+      setPanelView("notes");
+      activateEntry(entry.id);
+    },
+    [journalOutbox, activateEntry]
+  );
   const {
     entryDraft,
+    getEntryDraft,
     hasUnsavedEntry,
     addExcerptToEntry,
     changeEntryDraft: updateEntryDraft,
     entrySave,
     saveEntryDraft,
     openSavedEntry,
-  } = useEntryDraftStore({ ownerId: userId, create: createEntry, activate: activateEntry, autosaveReady: !authLoading && (!user ? device.loaded : convexReady) });
+  } = useEntryDraftStore({
+    ownerId: userId,
+    create: createEntry,
+    activate: activateEntry,
+    promote: promoteEntry,
+    autosaveReady: !authLoading && (!user ? device.loaded : convexReady),
+  });
 
   useEffect(() => {
     function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -533,12 +580,19 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
 
   const openLog = useCallback(
     (source: NoteSource | null, surface: "sheet" | "panel") => {
-      updateEntryDraft((draft) => restartEntryDraft(draft, { source, logReading: !!source }));
-      setPanelView("log");
+      const today = isPristineEntry(getEntryDraft()) && source ? latestEntryForPage(drafts, source, localDateKey()) : null;
+      if (today) {
+        activateEntry(today.id);
+        setPanelView("notes");
+        if (surface === "panel") requestEditorFocus();
+      } else {
+        updateEntryDraft((draft) => restartEntryDraft(draft, { source, logReading: !!source }));
+        setPanelView("log");
+      }
       if (surface === "sheet") setSheetOpen(true);
       else setIsPanelOpen(true);
     },
-    [updateEntryDraft]
+    [updateEntryDraft, getEntryDraft, drafts, activateEntry, requestEditorFocus]
   );
 
   // Kept for every existing caller (reader, dictionary, notebook). New notes are Markdown journal notes for
@@ -687,6 +741,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
           setPanelView("log");
           setIsPanelOpen(true);
           setIsMobileOpen(true);
+          requestEditorFocus();
           return;
         }
       }
@@ -703,6 +758,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
         if (!created.id) throw new Error("Couldn't start a note with that. Try again.");
         activateEntry(created.id);
         openBuilder();
+        requestEditorFocus();
         return;
       }
       let stored: { body: string; revision: number } | null = null;
@@ -721,8 +777,9 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
         }
       }
       openBuilder();
+      requestEditorFocus();
     },
-    [user, activeDraftId, panelView, addExcerptToEntry, captureCurrentSource, createEntry, activateEntry, openBuilder, journalOutbox, addBlockMutation, tracked]
+    [user, activeDraftId, panelView, addExcerptToEntry, captureCurrentSource, createEntry, activateEntry, openBuilder, journalOutbox, addBlockMutation, tracked, requestEditorFocus]
   );
 
   const addDictionaryBlock = useCallback(
@@ -877,8 +934,14 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       captureCurrentSource,
       createJournalNote,
       journalOutbox,
+      editorKeyFor,
+      editorFocus,
+      requestEditorFocus,
     }),
     [
+      editorKeyFor,
+      editorFocus,
+      requestEditorFocus,
       dismissMobile,
       activeNote,
       currentSource,

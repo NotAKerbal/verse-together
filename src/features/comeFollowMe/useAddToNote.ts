@@ -12,7 +12,14 @@ import { newRequestId } from "@/features/notes/journal";
  * until the next try. Returns the VerseActionBar props for the action.
  */
 export function useAddToNote(selectionKey: string, excerpt: () => string, onAdded: () => void) {
-  const { activeDraftId, addExcerptToNote } = useInsightBuilder();
+  const { activeDraftId, addExcerptToNote, panelView, entryDraft, drafts } = useInsightBuilder();
+  const appendsToEntry = panelView === "log" ? entryDraft.text.trim() !== "" : activeDraftId !== null;
+  const target =
+    panelView === "log"
+      ? appendsToEntry
+        ? "Your new entry"
+        : null
+      : drafts.find((draft) => draft.id === activeDraftId)?.title.trim() || (appendsToEntry ? "Your open note" : null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
   const busyRef = useRef(false);
@@ -46,7 +53,8 @@ export function useAddToNote(selectionKey: string, excerpt: () => string, onAdde
 
   return {
     showInsightAction: true,
-    hasActiveInsight: activeDraftId !== null,
+    hasActiveInsight: appendsToEntry,
+    insightTarget: target,
     insightPending: pending,
     insightError: error?.key === selectionKey ? error.message : null,
     onInsight: () => void add(),

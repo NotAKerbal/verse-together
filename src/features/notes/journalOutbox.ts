@@ -94,6 +94,25 @@ export class JournalOutbox {
     if (status === "pending") this.schedule(noteId);
   }
 
+  adopt(noteId: string, savedText: string, revision: number, text: string) {
+    if (this.deleted.has(noteId) || this.entries.has(noteId)) {
+      this.edit(noteId, text, revision);
+      return;
+    }
+    const clean = text === savedText;
+    this.put({
+      noteId,
+      text,
+      baseRevision: revision,
+      savedText,
+      status: clean ? "saved" : "pending",
+      error: null,
+      conflictRevision: null,
+      savedAt: Date.now(),
+    });
+    if (!clean) this.schedule(noteId);
+  }
+
   /** Saves now instead of waiting for the pause in typing. Safe to call repeatedly. */
   flush(noteId: string) {
     this.clearTimer(noteId);

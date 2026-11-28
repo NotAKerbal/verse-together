@@ -1,0 +1,43 @@
+import { markdownPlainText } from "./noteJournal";
+
+export const SEARCH_QUERY_MAX = 200;
+const SNIPPET_RADIUS = 70;
+const MAX_TERMS = 12;
+
+export function searchTerms(query: string): string[] {
+  const terms = query
+    .slice(0, SEARCH_QUERY_MAX)
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}'’]+/u)
+    .map((term) => term.replace(/^['’]+|['’]+$/g, ""))
+    .filter(Boolean);
+  return [...new Set(terms)].slice(0, MAX_TERMS);
+}
+
+export function matchesSearch(text: string, terms: readonly string[]): boolean {
+  if (terms.length === 0) return false;
+  const haystack = text.toLowerCase();
+  return terms.every((term) => haystack.includes(term));
+}
+
+function withoutTitleLine(markdown: string): string {
+  const lines = markdown.split(/\r?\n/);
+  const title = lines.findIndex((line) => markdownPlainText(line) !== "");
+  return title < 0 ? "" : lines.slice(title + 1).join("\n");
+}
+
+export function searchSnippet(markdown: string, terms: readonly string[]): string | null {
+  const plain = markdownPlainText(withoutTitleLine(markdown));
+  if (!plain) return null;
+  const lower = plain.toLowerCase();
+  let at = -1;
+  for (const term of terms) {
+    const index = lower.indexOf(term);
+    if (index >= 0 && (at < 0 || index < at)) at = index;
+  }
+  if (at < 0) return plain.length > SNIPPET_RADIUS * 2 ? `${plain.slice(0, SNIPPET_RADIUS * 2).trimEnd()}…` : plain;
+  const start = Math.max(0, at - SNIPPET_RADIUS);
+  const end = Math.min(plain.length, at + SNIPPET_RADIUS);
+  const head = start > 0 ? `…${plain.slice(start, end).replace(/^\S*\s/, "")}` : plain.slice(start, end);
+  return end < plain.length ? `${head.replace(/\s\S*$/, "")}…` : head;
+}

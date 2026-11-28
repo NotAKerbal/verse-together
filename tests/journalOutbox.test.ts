@@ -86,3 +86,17 @@ test("a save landing during a failed delete leaves the newer typing to be saved 
  await vi.advanceTimersByTimeAsync(900);
  expect(save).toHaveBeenLastCalledWith("note","one two",1);expect(outbox.get("note")?.status).toBe("saved");outbox.dispose();
 });
+
+test("adopts a newly created entry: clean text is saved, later typing saves against the created revision", async () => {
+ vi.useFakeTimers();const save=vi.fn().mockResolvedValue({markdownRevision:2});
+ const outbox=new JournalOutbox(save);
+ outbox.adopt("clean","same",1,"same");
+ expect(outbox.get("clean")).toMatchObject({status:"saved",baseRevision:1,savedText:"same"});
+ expect(outbox.hasUnsaved()).toBe(false);
+ outbox.adopt("dirty","sent",1,"sent and more");
+ expect(outbox.get("dirty")?.status).toBe("pending");
+ await vi.advanceTimersByTimeAsync(900);
+ expect(save).toHaveBeenCalledWith("dirty","sent and more",1);
+ expect(outbox.get("dirty")).toMatchObject({status:"saved",baseRevision:2});
+ outbox.dispose();
+});

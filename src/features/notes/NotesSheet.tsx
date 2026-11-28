@@ -41,7 +41,7 @@ export default function NotesSheet({
 
   useEffect(() => {
     const restoreTo = document.activeElement as HTMLElement | null;
-    sheetRef.current?.focus();
+    if (!sheetRef.current?.contains(document.activeElement)) sheetRef.current?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     function onKeyDown(event: KeyboardEvent) {

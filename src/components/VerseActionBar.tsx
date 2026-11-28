@@ -77,6 +77,7 @@ type Props = {
   insightPending?: boolean;
   /** Why the insight action's last try failed, shown until the next one. */
   insightError?: string | null;
+  insightTarget?: string | null;
   onAnnotation: () => void;
   /** Without it there is no Resources action (a reader with no resources panel). */
   onResources?: () => void;
@@ -408,7 +409,7 @@ function SelectionCardBody({
   selectionKey, quickMarks, annotateExtra, annotationTitle = "Annotate", annotationDescription = "Mark what matters",
   annotationDisabled = false, noteLabel = "Write a note", noteDescription = "Note and marks together",
   hasActiveInsight, selectedWord, showInsightAction = true, showExplore = false, showTranslations = false,
-  actionsEnabled = true, onClear, onInsight, onNewInsight, insightPending = false, insightError = null, onAnnotation,
+  actionsEnabled = true, onClear, onInsight, onNewInsight, insightPending = false, insightError = null, insightTarget = null, onAnnotation,
   onResources, onExplore, onTranslations, shareHref, targetLabel = "Note",
 }: CardBodyProps) {
   // The selection the Annotate panel is open on, or null: a new selection reopens on the actions.
@@ -479,7 +480,15 @@ function SelectionCardBody({
             <ActionLabel
               icon="add"
               title={hasActiveInsight ? `Add to ${targetLabel}` : `New ${targetLabel}`}
-              description={!actionsEnabled ? "Sign in to save" : insightPending ? "Adding…" : "Keep your thoughts"}
+              description={
+                !actionsEnabled
+                  ? "Sign in to save"
+                  : insightPending
+                    ? "Adding…"
+                    : hasActiveInsight && insightTarget
+                      ? insightTarget
+                      : "Keep your thoughts"
+              }
             />
           </button>
         ) : null}

@@ -35,6 +35,7 @@ export type EntrySaveState =
   | { status: "saving" }
   | { status: "autosaving" }
   | { status: "autosaved"; id: string; journalDate: string }
+  | { status: "promoted"; id: string; journalDate: string; requestId: string }
   | { status: "failed" }
   | { status: "deleted" }
   | { status: "conflict"; id: string; journalDate: string }
@@ -89,6 +90,25 @@ export function followEntrySource(draft: EntryDraft, source: NoteSource | null, 
 
 function sourcePage(source: NoteSource): string {
   return `${source.kind}|${source.href.split(/[?#]/)[0]}`;
+}
+
+type PageEntry = {
+  id: string;
+  status: string;
+  journal_date?: string;
+  source?: NoteSource | null;
+  updated_at: string;
+};
+
+export function latestEntryForPage<T extends PageEntry>(entries: readonly T[], source: NoteSource, journalDate: string): T | null {
+  const page = sourcePage(source);
+  let latest: T | null = null;
+  for (const entry of entries) {
+    if (entry.status !== "draft" || entry.journal_date !== journalDate || !entry.source) continue;
+    if (sourcePage(entry.source) !== page) continue;
+    if (!latest || entry.updated_at > latest.updated_at) latest = entry;
+  }
+  return latest;
 }
 
 /** The same entry content under the same request id: what was sent is what the draft still holds. */

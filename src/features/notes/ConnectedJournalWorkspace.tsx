@@ -15,7 +15,6 @@ import { useInsightBuilder } from "@/features/insights/InsightBuilderProvider";
 import { useMyReadingLog } from "@/features/reading/useReadingProgress";
 import JournalWorkspace from "./JournalWorkspace";
 import JournalNoteEditor from "./JournalNoteEditor";
-import JournalEntryComposer from "./JournalEntryComposer";
 import type { ReadingLogOption } from "./ReadingChip";
 import { restartEntryDraft } from "./entryDraft";
 import { useJournalEntryActions } from "./useJournalEntryActions";
@@ -40,6 +39,10 @@ import { DEFAULT_JOURNAL_GOALS } from "@/lib/journalGoals";
 import { deviceJournal, deviceStudy } from "./deviceStudy";
 import { useDeviceStudy } from "./useDeviceStudy";
 import DeviceSyncStatus from "./DeviceSyncStatus";
+import { searchTerms } from "../../../convex/noteSearch";
+import { JournalSearchBar, JournalSearchResults } from "./JournalSearch";
+import { isSearchable, searchJournal, sourceGroups } from "./journalSearch";
+import { preloadMarkdownEditor } from "./LazyMarkdownEditor";
 
 const MAX_LOG_CHOICES = 8;
 
@@ -50,7 +53,8 @@ function sourceKey(source: NoteSource) {
 export default function ConnectedJournalWorkspace() {
   const { user, ready, loading } = useConvexSignedIn();
   const belowLg = useBelowLg();
-  const { drafts, activeDraftId, activeNote, isLoading, switchDraft, updateEntryDraft } = useInsightBuilder();
+  const { drafts, activeDraftId, activeNote, isLoading, switchDraft, updateEntryDraft, entryDraft, entrySave, editorKeyFor } =
+    useInsightBuilder();
   const { openReadingEntry } = useJournalEntryActions();
   const device = useDeviceStudy();
   const cloudJournal = useQuery(api.insights.listMyJournal, ready ? {} : "skip") as JournalEntry[] | undefined;
@@ -73,7 +77,28 @@ export default function ConnectedJournalWorkspace() {
   const [viewState, setViewState] = useState<JournalViewState>(null);
   // The selected day's New note shows the unsaved entry under it until it is saved or closed.
   const [composing, setComposing] = useState(false);
+  const [composedId, setComposedId] = useState<string | null>(null);
+  const promotion = entrySave.status === "promoted" ? entrySave : null;
+  const [seenPromotion, setSeenPromotion] = useState<string | null>(promotion?.requestId ?? null);
+  if ((promotion?.requestId ?? null) !== seenPromotion) {
+    setSeenPromotion(promotion?.requestId ?? null);
+    if (promotion && composing) setComposedId(promotion.id);
+  }
   const [reflectionPrompt, setReflectionPrompt] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchGroup, setSearchGroup] = useState("");
+  const [serverQuery, setServerQuery] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setServerQuery(searchQuery.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+  useEffect(() => {
+    void preloadMarkdownEditor().catch(() => {});
+  }, []);
+  const serverSearch = useQuery(
+    api.insights.searchMyJournal,
+    user && ready && searchTerms(serverQuery).length > 0 ? { query: serverQuery } : "skip"
+  );
   const [openingReading, setOpeningReading] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -113,6 +138,24 @@ export default function ConnectedJournalWorkspace() {
     [journal, readingLog, viewerLabel]
   );
 
+  const searchable = useMemo(() => (journal ?? []).filter(isSearchable), [journal]);
+  const groups = useMemo(() => sourceGroups(searchable), [searchable]);
+  const terms = useMemo(() => searchTerms(searchQuery), [searchQuery]);
+  const searching = terms.length > 0 || searchGroup !== "";
+  const deviceBodies = useMemo(
+    () => (user ? undefined : new Map(device.data.notes.map((note) => [note.id, note.markdown_body ?? ""]))),
+    [user, device.data.notes]
+  );
+  const serverHits = useMemo(
+    () => (serverSearch ? new Map(serverSearch.map((hit) => [`${hit.kind}:${hit.id}`, hit.snippet])) : null),
+    [serverSearch]
+  );
+  const searchHits = useMemo(
+    () => (searching ? searchJournal(searchable, { terms, group: searchGroup || null, bodies: deviceBodies, serverHits }) : []),
+    [searching, searchable, terms, searchGroup, deviceBodies, serverHits]
+  );
+  const searchLoading = !!user && terms.length > 0 && (serverSearch === undefined || serverQuery !== searchQuery.trim());
+
   // Only the note the view names, and only once its document has loaded.
   const openNote = view.noteId !== null && activeNote?.id === view.noteId ? activeNote : null;
   const openNoteLoading = view.noteId !== null && !openNote && isLoading;
@@ -142,7 +185,14 @@ export default function ConnectedJournalWorkspace() {
     },
     [act, activeDraftId, switchDraft]
   );
-  const onSelectDate = useCallback((date: string) => act({ type: "selectDate", date }), [act]);
+  const onSelectDate = useCallback(
+    (date: string) => {
+      setSearchQuery("");
+      setSearchGroup("");
+      act({ type: "selectDate", date });
+    },
+    [act]
+  );
   const onCloseNote = useCallback(() => act({ type: "closeNote" }), [act]);
   const onShowCalendar = useCallback(() => act({ type: "showCalendar" }), [act]);
   // A deleted note closes like the X would, stepping back off its history entry, but only if it is still in
@@ -156,6 +206,7 @@ export default function ConnectedJournalWorkspace() {
       setCreateError(null);
       setReflectionPrompt(prompt ?? null);
       updateEntryDraft((draft) => restartEntryDraft(draft, { journalDate, source: null }));
+      setComposedId(null);
       setComposing(true);
       act({ type: "selectDate", date: journalDate });
     },
@@ -163,16 +214,17 @@ export default function ConnectedJournalWorkspace() {
   );
   // An untouched entry moves with the selected day.
   useEffect(() => {
-    if (composing) updateEntryDraft((draft) => restartEntryDraft(draft, { journalDate: selectedDate, source: null }));
-  }, [composing, selectedDate, updateEntryDraft]);
+    if (composing && !composedId) updateEntryDraft((draft) => restartEntryDraft(draft, { journalDate: selectedDate, source: null }));
+  }, [composing, composedId, selectedDate, updateEntryDraft]);
 
   const onEntrySaved = useCallback(
     (noteId: string, journalDate: string) => {
+      if (entrySave.status === "promoted" && entrySave.id === noteId) return;
       setComposing(false);
-      // The new entry is the provider's active note; show it, whatever is in view by now.
+      setComposedId(null);
       go({ stage: "note", date: journalDate, noteId });
     },
-    [go]
+    [go, entrySave]
   );
 
   // The first opening makes the reading an editable entry (once, on the server), then it opens like any note.
@@ -257,27 +309,52 @@ export default function ConnectedJournalWorkspace() {
   ) : null;
 
   const historyLoaded = journal !== undefined && readingLog !== undefined;
+  const closeComposer = () => {
+    setComposing(false);
+    setComposedId(null);
+  };
+  const composerHeading = (
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="font-display text-base font-extrabold tracking-[-0.02em]">New entry</h3>
+      <button
+        type="button"
+        onClick={closeComposer}
+        className="surface-button inline-flex h-11 items-center rounded-full border-2 px-4 text-sm font-semibold lg:h-9"
+      >
+        Close
+      </button>
+    </div>
+  );
+  const composedNote = composedId && activeNote?.id === composedId ? activeNote : null;
   const dayActions = composing ? (
     <section aria-label="New entry" className="panel-card rounded-[1.25rem] p-4">
       {reflectionPrompt ? <p className="mb-4 font-serif text-lg text-[color:var(--foreground-muted)]">{reflectionPrompt}</p> : null}
-      <JournalEntryComposer
-        options={logOptions}
-        autoFocus={!belowLg}
-        onSaved={onEntrySaved}
-        heading={
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-base font-extrabold tracking-[-0.02em]">New entry</h3>
-            <button
-              type="button"
-              onClick={() => setComposing(false)}
-              className="surface-button inline-flex h-11 items-center rounded-full border-2 px-4 text-sm font-semibold lg:h-9"
-            >
-              Close
-            </button>
-          </div>
-        }
-      />
-      <p className="mt-2 text-xs text-[color:var(--foreground-muted)]">Closing keeps what you wrote here until you save it.</p>
+      {composedId ? (
+        composedNote ? (
+          <JournalNoteEditor
+            key={editorKeyFor(composedId)}
+            note={composedNote}
+            showDate={false}
+            readingOptions={logOptions}
+            heading={composerHeading}
+            onDeleted={closeComposer}
+          />
+        ) : (
+          <p role="status" className="text-sm text-[color:var(--foreground-muted)]">
+            Loading note…
+          </p>
+        )
+      ) : (
+        <JournalNoteEditor
+          key={entryDraft.requestId}
+          note={null}
+          showDate={false}
+          readingOptions={logOptions}
+          autoFocus={!belowLg}
+          onSaved={onEntrySaved}
+          heading={composerHeading}
+        />
+      )}
     </section>
   ) : null;
 
@@ -302,6 +379,25 @@ export default function ConnectedJournalWorkspace() {
       notePane={notePane}
       headerAccessory={<AccountControl variant="page" />}
       dayActions={dayActions}
+      search={
+        <JournalSearchBar
+          query={searchQuery}
+          onQuery={setSearchQuery}
+          group={searchGroup}
+          onGroup={setSearchGroup}
+          groups={groups}
+        />
+      }
+      results={
+        searching ? (
+          <JournalSearchResults
+            hits={searchHits}
+            loading={searchLoading}
+            selectedId={view.noteId}
+            onOpenNote={onOpenNote}
+          />
+        ) : undefined
+      }
       goalControls={user
         ? { goals: goals ?? DEFAULT_JOURNAL_GOALS, loading: goals === undefined, onSave: saveGoals }
         : { goals: device.data.journalGoals ?? DEFAULT_JOURNAL_GOALS, loading: !device.loaded,
