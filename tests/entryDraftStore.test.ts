@@ -342,4 +342,24 @@ describe("an autosaved entry becomes a saved note", () => {
     expect(promote.mock.calls[0][0].navigation).toBe(3);
     expect(store.getSnapshot().draft.text).toBe("Thought");
   });
+
+  test("a manual save queued behind an autosave keeps the navigation count from the click", async () => {
+    let navigation = 1;
+    const releases: ((value: { id: string; markdownRevision: number }) => void)[] = [];
+    const create = vi.fn<CreateJournalEntry>(() => new Promise((resolve) => releases.push(resolve)));
+    const promote = vi.fn<PromoteEntry>(() => false);
+    const store = new EntryDraftStore(create, vi.fn(), promote, () => navigation);
+    store.change((draft) => ({ ...draft, source: chapter2, logReading: true, text: "Thought" }));
+    const automatic = store.autosave();
+    store.change((draft) => ({ ...draft, text: "" }));
+    const manual = store.save();
+    navigation = 2;
+    releases[0]({ id: "entry", markdownRevision: 0 });
+    await automatic;
+    await Promise.resolve();
+    await Promise.resolve();
+    releases[1]({ id: "entry", markdownRevision: 1 });
+    await manual;
+    expect(promote.mock.calls.map((call) => call[0].navigation)).toEqual([1, 1]);
+  });
 });

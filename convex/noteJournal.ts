@@ -224,6 +224,7 @@ export function scriptureSource(ref: {
 /** The fields of an insightDraftBlocks / publishedInsightBlocks row that carry content. */
 export type LegacyNoteBlock = {
   type: "scripture" | "text" | "quote" | "dictionary";
+  blankLineAfter?: boolean;
   text?: string;
   highlightText?: string;
   linkUrl?: string;
@@ -331,7 +332,8 @@ export function blocksToMarkdown(title: string, blocks: LegacyNoteBlock[]): stri
     const chunk = blockToMarkdown(block);
     if (chunk) chunks.push(chunk);
   }
-  return chunks.join("\n\n");
+  const body = chunks.join("\n\n");
+  return body && blocks[blocks.length - 1]?.blankLineAfter ? `${body}\n\n` : body;
 }
 
 /** Appends a chunk after a blank line without rewriting any of the existing body. */

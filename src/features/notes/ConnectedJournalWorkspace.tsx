@@ -172,7 +172,13 @@ export default function ConnectedJournalWorkspace() {
   );
   const go = useJournalHistory(view, { enabled: (ready || !user && device.loaded) && !isLoading, show: showView, select: selectFromHistory });
   // Every action starts from the view on screen, so arriving and then acting never depends on stale state.
-  const act = useCallback((action: JournalViewAction) => go((current) => nextJournalView(current, action)), [go]);
+  const act = useCallback(
+    (action: JournalViewAction) => {
+      markNavigation();
+      go((current) => nextJournalView(current, action));
+    },
+    [go, markNavigation]
+  );
 
   // The server's label for the signed-in user, as it appears on their own notes; else their account name.
   const viewerLabel = useMemo(() => {
@@ -237,9 +243,10 @@ export default function ConnectedJournalWorkspace() {
       setComposing(false);
       setComposedId(null);
       act({ type: "openNote", noteId, date: journalDate });
-      const epoch = navigationEpoch();
       if (noteId !== activeDraftId) {
-        switchDraft(noteId).catch(() => {
+        const switching = switchDraft(noteId);
+        const epoch = navigationEpoch();
+        switching.catch(() => {
           if (mounted.current && navigationEpoch() === epoch) {
             setCreateError("This note couldn't be opened. Check your connection and try again.");
           }
@@ -484,6 +491,12 @@ export default function ConnectedJournalWorkspace() {
       }
       results={
         searching ? (
+          <>
+          {createError ? (
+            <p role="alert" className="text-sm font-semibold text-[color:var(--accent-rubric)]">
+              {createError}
+            </p>
+          ) : null}
           <JournalSearchResults
             hits={searchHits}
             loading={searchLoading}
@@ -503,6 +516,7 @@ export default function ConnectedJournalWorkspace() {
             selectedId={view.noteId}
             onOpenNote={onOpenNote}
           />
+          </>
         ) : undefined
       }
       goalControls={user

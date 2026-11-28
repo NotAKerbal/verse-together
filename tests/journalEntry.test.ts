@@ -464,7 +464,7 @@ describe("deleting and retrying unified entries", () => {
     expect((await alice.query(api.insights.getDraft, { draftId: id }))!.markdown_body).toBe("Thought\n\n> Passage\n\n> Older client");
   });
 
-  test("an older block-based note asked for a blank line is converted to Markdown that ends with one", async () => {
+  test("an older block-based note keeps its blocks, and its projection ends with the blank line asked for", async () => {
     const { alice, t } = await setup();
     const first = created(await alice.mutation(api.insights.createJournalEntry, { ...input, markdownBody: "Opener", logReading: false }));
     const legacy = await t.run(async (ctx) => {
@@ -480,10 +480,10 @@ describe("deleting and retrying unified entries", () => {
     });
     await alice.mutation(api.insights.addBlock, { draftId: legacy, type: "text", text: "> Passage", blankLineAfter: true });
     const doc = (await alice.query(api.insights.getDraft, { draftId: legacy }))!;
-    expect(doc.markdown_canonical).toBe(true);
+    expect(doc.markdown_canonical).toBe(false);
     expect(doc.markdown_body.endsWith("> Passage\n\n")).toBe(true);
-    expect(doc.markdown_body).toContain("I will go and do");
-    expect(doc.source).toEqual(expect.objectContaining({ book: "1-nephi", chapter: 3 }));
-    expect(doc.markdown_revision).toBe(1);
+    expect(doc.blocks).toHaveLength(2);
+    await alice.mutation(api.insights.addBlock, { draftId: legacy, type: "text", text: "Later" });
+    expect((await alice.query(api.insights.getDraft, { draftId: legacy }))!.markdown_body.endsWith("> Passage\n\nLater")).toBe(true);
   });
 });

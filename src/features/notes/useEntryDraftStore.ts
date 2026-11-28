@@ -128,21 +128,20 @@ export class EntryDraftStore {
     return this.beginSave(true);
   };
 
-  save = (): Promise<EntryDraftSaveResult> => {
+  save = (started: number = this.navigation()): Promise<EntryDraftSaveResult> => {
     if (this.inFlight && this.snapshot.save.status === "autosaving") {
       const generation = this.generation;
-      return this.inFlight.then(() => this.generation === generation ? this.save() : { id: null });
+      return this.inFlight.then(() => (this.generation === generation ? this.save(started) : { id: null }));
     }
-    return this.beginSave(false);
+    return this.beginSave(false, started);
   };
 
-  private beginSave(automatic: boolean): Promise<EntryDraftSaveResult> {
+  private beginSave(automatic: boolean, started: number = this.navigation()): Promise<EntryDraftSaveResult> {
     if (this.inFlight) return this.inFlight;
     const sent = this.snapshot.draft;
     const problem = entryDraftProblem(sent);
     if (problem) return Promise.reject(new EntryDraftProblem(problem));
     const generation = this.generation;
-    const started = this.navigation();
     this.set({ save: { status: automatic ? "autosaving" : "saving" } });
     const run = this.run(sent, generation, automatic, started).finally(() => {
       if (this.inFlight === run) this.inFlight = null;

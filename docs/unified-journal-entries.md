@@ -80,11 +80,13 @@ so the editor stays mounted, with its caret, when the entry is first saved:
   the day view and stays in place when it is first saved.
 - Two things decide whether a save may change what is on screen, both kept in the provider:
   - **Visible**: an editor showing the unsaved entry is mounted (`registerDraftEditor`, on mount, until unmount).
-  - **Navigation**: a count that every choice, close and navigation bumps (`markNavigation`): choosing another note
-    anywhere (`switchDraft`, `openBuilder`, a reader's verse marker or reading, the panel's chapter list, a Journal
-    card or search result), Log, closing the panel or sheet, leaving the Log view, and on the Journal page any view
-    change (a day, the calendar, New note, Back or Forward), a search, or closing the composer.
-  - Each save records the count when it starts. It hands the entry over, activates it or runs its editor's `onSaved`
+  - **Navigation**: a count that every choice, close and navigation bumps when it is requested (`markNavigation`):
+    choosing another note anywhere (`switchDraft`, `openBuilder`, a reader's verse marker or reading, the panel's
+    chapter list, a Journal card or search result), Log, New entry (`startEntry`), closing the panel or sheet,
+    leaving the Log view, and on the Journal page every action (a day, the calendar, closing a note, New note, a
+    search, closing the composer) as well as every view change history makes (Back or Forward).
+  - Each save records the count when it starts; a manual save waiting behind an autosave keeps the count from when
+    it was asked for. It hands the entry over, activates it or runs its editor's `onSaved`
     only if the entry is still visible and the count hasn't changed since. Otherwise an autosave stays an autosaved
     draft with its text, handed over at its next save, and a manual save changes nothing on screen.
   - Opening an older reading bumps the count itself, then goes ahead after the server answers only if the count is
@@ -198,10 +200,10 @@ No existing field changes, and no migration runs.
   - Once the entry has been edited (a note revision or a reading change), a retry repeating the fingerprinted
     content, or matching what the entry now holds, returns the entry as a duplicate. Any other retry throws
     `ConvexError({ code: "ENTRY_CONFLICT", id, journalDate })` and changes nothing.
-- **`addBlock`** takes an optional `blankLineAfter`; with it, the Markdown body gets a blank line after the block. An
-  older block-based note is converted to Markdown at that point (its projection plus the blank line, with its day and
-  inferred source stored, as its first Markdown save would). Older clients don't send it and get the same append as
-  before.
+- **`addBlock`** takes an optional `blankLineAfter`; with it, a Markdown note's body gets a blank line after the
+  block. On an older block-based note the flag is stored on the new block (`insightDraftBlocks.blankLineAfter`,
+  optional) and the Markdown projection ends with a blank line while that block is last; the note keeps its blocks
+  and stays block-based. Older clients don't send it and get the same append as before.
 - **`createJournalEntry`'s result** also carries `markdownRevision`, the revision the content it reports is at.
   Older clients ignore it.
 - **`searchMyJournal`**: owner-only (empty when signed out or for a blank query). Its optional `group` limits results

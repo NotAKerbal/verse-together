@@ -270,6 +270,7 @@ export default defineSchema({
         pronounce: v.optional(v.string()),
       })
     ),
+    blankLineAfter: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

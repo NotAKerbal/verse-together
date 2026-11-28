@@ -625,10 +625,11 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
 
   const startEntry = useCallback(
     (defaults: EntryDefaults) => {
+      markNavigation();
       updateEntryDraft((draft) => restartEntryDraft(draft, defaults));
       setPanelView("log");
     },
-    [updateEntryDraft]
+    [updateEntryDraft, markNavigation]
   );
 
   const openLog = useCallback(

@@ -249,18 +249,7 @@ async function appendBlockToMarkdown(ctx: any, draft: any, block: any, now: numb
     lastActiveAt: now,
     markdownRevision: nextRevision(draft),
   };
-  if (!hasCanonicalMarkdown(draft) && blankLineAfter) {
-    const blocks = await draftBlocks(ctx, draft._id);
-    const body = `${noteMarkdown(draft, blocks).replace(/\s+$/, "")}\n\n`;
-    if (body.length > NOTE_MARKDOWN_MAX) throw new Error("This note is too long");
-    patch.markdownBody = body;
-    patch.title = deriveNoteTitle(body);
-    if (!draft.journalDate) patch.journalDate = journalDateFromTimestamp(draft.createdAt);
-    if (!draft.source) {
-      const inferred = inferSourceFromBlocks(blocks);
-      if (inferred) patch.source = inferred;
-    }
-  } else if (hasCanonicalMarkdown(draft)) {
+  if (hasCanonicalMarkdown(draft)) {
     const chunk = blockToMarkdown(block);
     patch.markdownBody = appendMarkdownChunk(draft.markdownBody, blankLineAfter && chunk ? `${chunk}\n\n` : chunk);
     if (patch.markdownBody.length > NOTE_MARKDOWN_MAX) throw new Error("This note is too long");
@@ -975,6 +964,7 @@ export const addBlock = mutation({
       highlightWordIndices: args.highlightWordIndices,
       linkUrl: args.linkUrl?.trim() || undefined,
       scriptureRef: args.scriptureRef,
+      blankLineAfter: args.blankLineAfter || undefined,
       dictionaryMeta: args.dictionaryMeta
         ? {
             edition: args.dictionaryMeta.edition,
