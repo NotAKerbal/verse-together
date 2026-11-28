@@ -145,16 +145,6 @@ const editorTheme = EditorView.theme({
   ".cm-md-list-mark": { color: "var(--accent-rubric)", fontWeight: "700" },
 });
 
-function placeCaretAfterQuote(view: EditorView) {
-  const { doc } = view.state;
-  const last = doc.line(doc.lines).text;
-  if (view.state.facet(EditorView.editable) && /^\s*>/.test(last)) {
-    view.dispatch({ changes: { from: doc.length, insert: "\n\n" }, selection: { anchor: doc.length + 2 }, scrollIntoView: true });
-  } else {
-    view.dispatch({ selection: { anchor: doc.length }, scrollIntoView: true });
-  }
-}
-
 const readOnlyExtensions = (readOnly: boolean) => [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
 
 export default function MarkdownEditor({
@@ -257,7 +247,6 @@ export default function MarkdownEditor({
       scrollIntoView: caretToEnd.current,
       annotations: externalSync.of(true),
     });
-    if (caretToEnd.current && view.hasFocus) placeCaretAfterQuote(view);
   }, [value]);
 
   useEffect(() => {
@@ -272,7 +261,7 @@ export default function MarkdownEditor({
     caretToEnd.current = true;
     const focusAtEnd = () => {
       view.focus();
-      placeCaretAfterQuote(view);
+      view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
     };
     focusAtEnd();
     const settle = window.setTimeout(focusAtEnd, 0);

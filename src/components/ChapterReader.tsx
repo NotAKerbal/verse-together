@@ -563,7 +563,7 @@ export default function ChapterReader({
   const [showJstOmitted, setShowJstOmitted] = useState(false);
   const { user } = useAuth();
   const { ready: convexReady } = useConvexSignedIn();
-  const { openBuilder, activeDraftId, switchDraft, drafts, setSheetOpen } = useInsightBuilder();
+  const { openBuilder, activeDraftId, switchDraft, drafts, setSheetOpen, releaseDraftEditors } = useInsightBuilder();
   const readingLog = useMyReadingLog();
   const { openReadingEntry } = useJournalEntryActions();
   const [readingOpenError, setReadingOpenError] = useState<string | null>(null);
@@ -575,9 +575,10 @@ export default function ChapterReader({
     const reading = readingLog?.find(row => row.id === readingId);
     if (!reading) return;
     setReadingOpenError(null);
+    releaseDraftEditors();
     try {
       const draftId = reading.note_id ?? (await openReadingEntry(reading.id)).id;
-      if (draftId !== activeDraftId) await switchDraft(draftId);
+      if (draftId !== activeDraftId) void switchDraft(draftId);
       openBuilder();
       if (window.matchMedia("(max-width: 1023px)").matches) setSheetOpen(true);
     } catch {
@@ -1742,8 +1743,8 @@ export default function ChapterReader({
                           <VerseInsightMarker
                             verse={v.verse}
                             insights={verseInsightRefs}
-                            onOpen={async (draftId) => {
-                              if (draftId !== activeDraftId) await switchDraft(draftId);
+                            onOpen={(draftId) => {
+                              if (draftId !== activeDraftId) void switchDraft(draftId);
                               openBuilder();
                             }}
                           />

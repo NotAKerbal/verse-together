@@ -5,6 +5,8 @@ import { ConvexError } from "convex/values";
 import { appendMarkdownChunk } from "../../../convex/noteJournal";
 import { newRequestId } from "./journal";
 import {
+  restartEntryDraft,
+  type EntryDefaults,
   entryDraftInput,
   entryDraftProblem,
   EntryDraftProblem,
@@ -92,13 +94,16 @@ export class EntryDraftStore {
     this.set({ draft: freshEntryDraft(), save: { status: "idle" } });
   }
 
-  appendExcerpt = async (excerpt: string): Promise<string | null> => {
+  appendExcerpt = async (excerpt: string, defaults?: EntryDefaults): Promise<string | null> => {
     if (this.snapshot.save.status === "saving") {
       const saved = await this.save();
       if (!saved.id) throw new Error("Your entry couldn't be saved. Check the journal and try again.");
       return saved.id;
     }
-    this.change(draft => ({ ...draft, text: appendMarkdownChunk(draft.text, excerpt) }));
+    this.change((draft) => {
+      const base = defaults ? restartEntryDraft(draft, defaults) : draft;
+      return { ...base, text: appendMarkdownChunk(base.text, excerpt) };
+    });
     return null;
   };
 

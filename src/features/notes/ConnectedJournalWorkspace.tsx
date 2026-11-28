@@ -254,7 +254,7 @@ export default function ConnectedJournalWorkspace() {
   }, [act, releaseDraftEditors]);
   const changeSearchQuery = useCallback(
     (query: string) => {
-      if (query.trim()) releaseDraftEditors();
+      if (searchTerms(query).length > 0) releaseDraftEditors();
       setSearchQuery(query);
     },
     [releaseDraftEditors]
@@ -301,6 +301,7 @@ export default function ConnectedJournalWorkspace() {
   const onOpenReading = useCallback(
     async (entry: JournalReadingEntry) => {
       if (openingReading) return;
+      releaseDraftEditors();
       setOpeningReading(true);
       setCreateError(null);
       try {
@@ -312,7 +313,7 @@ export default function ConnectedJournalWorkspace() {
         setOpeningReading(false);
       }
     },
-    [openingReading, openReadingEntry, onOpenNote]
+    [openingReading, openReadingEntry, onOpenNote, releaseDraftEditors]
   );
 
   if (loading) {
@@ -473,13 +474,16 @@ export default function ConnectedJournalWorkspace() {
             loading={searchLoading}
             failed={searchFailed}
             partial={
-              searchLimited
-                ? "Showing the 50 newest matching notes."
-                : searchPartial
+              [
+                searchLimited ? "Matches inside note text stop at 50 notes; add a word to narrow them." : null,
+                searchPartial
                   ? searchGroup
                     ? "Only your most recent notes were searched."
                     : "These results may be incomplete."
-                  : null
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" ") || null
             }
             selectedId={view.noteId}
             onOpenNote={onOpenNote}

@@ -782,7 +782,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       if (!excerpt) throw new Error("Select some text to add.");
       let noteId = activeDraftId;
       if (panelView === "log" || activeDraftId === null) {
-        noteId = await addExcerptToEntry(excerpt);
+        noteId = await addExcerptToEntry(`${excerpt}\n\n`, { source: captureCurrentSource(), journalDate: localDateKey() });
         if (!noteId) {
           setPanelView("log");
           setIsPanelOpen(true);
@@ -797,10 +797,10 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
         const note = deviceStudy.getSnapshot().notes.find((row) => row.id === noteId && row.owner === null);
         if (!note) throw new Error("That note isn't on this device any more.");
         stored = { body: note.markdown_body ?? "", revision: note.markdown_revision ?? 0 };
+      } else if (activeNote && activeNote.id === noteId && activeNote.status === "draft") {
+        stored = { body: activeNote.markdown_body, revision: activeNote.markdown_revision };
       }
-      // The outbox saves it (with any text typed and not yet saved), showing that save's progress in the note;
-      // otherwise it is appended on the server, after whatever the note holds there, in one write.
-      if (!queueExcerpt(journalOutbox, noteId, excerpt, stored)) {
+      if (!queueExcerpt(journalOutbox, noteId, `${excerpt}\n\n`, stored)) {
         try {
           await tracked(addBlockMutation({ draftId: noteId as DraftId, type: "text", text: excerpt }));
         } catch {
@@ -810,7 +810,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       openBuilder();
       requestEditorFocus(noteId);
     },
-    [user, activeDraftId, panelView, addExcerptToEntry, openBuilder, journalOutbox, addBlockMutation, tracked, requestEditorFocus]
+    [user, activeDraftId, activeNote, panelView, addExcerptToEntry, captureCurrentSource, openBuilder, journalOutbox, addBlockMutation, tracked, requestEditorFocus]
   );
 
   const addDictionaryBlock = useCallback(

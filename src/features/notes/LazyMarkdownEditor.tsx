@@ -31,6 +31,18 @@ export default function LazyMarkdownEditor(props: EditorProps) {
   const [fallbackFocused, setFallbackFocused] = useState(false);
   const fallback = useRef<HTMLTextAreaElement>(null);
   const lastInput = useRef(0);
+  const fallbackToken = useRef<number | undefined>(undefined);
+  const [handledToken, setHandledToken] = useState<number | undefined>(undefined);
+  const focusToken = props.focusToken;
+
+  useEffect(() => {
+    if (Editor || focusToken === undefined || focusToken === fallbackToken.current) return;
+    const field = fallback.current;
+    if (!field) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+    fallbackToken.current = focusToken;
+  }, [Editor, focusToken]);
 
   useEffect(() => {
     if (Loaded) return;
@@ -52,13 +64,24 @@ export default function LazyMarkdownEditor(props: EditorProps) {
     const swapWhenIdle = () => {
       const typing = document.activeElement === fallback.current && Date.now() - lastInput.current < TYPING_PAUSE_MS;
       if (typing) timer = window.setTimeout(swapWhenIdle, 150);
-      else setEditor(() => Loaded);
+      else {
+        setHandledToken(fallbackToken.current);
+        setEditor(() => Loaded);
+      }
     };
     timer = window.setTimeout(swapWhenIdle, 0);
     return () => window.clearTimeout(timer);
   }, [Loaded, Editor]);
 
-  if (Editor) return <Editor {...props} autoFocus={props.autoFocus || fallbackFocused} />;
+  if (Editor) {
+    return (
+      <Editor
+        {...props}
+        focusToken={focusToken === handledToken ? undefined : focusToken}
+        autoFocus={props.autoFocus || fallbackFocused}
+      />
+    );
+  }
 
   return (
     <textarea

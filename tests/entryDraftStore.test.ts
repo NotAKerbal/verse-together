@@ -309,4 +309,15 @@ describe("an autosaved entry becomes a saved note", () => {
     expect(create.mock.calls[1][0].requestId).toBe(requestId);
     expect(store.getSnapshot().draft.text).toBe("");
   });
+
+  test("a passage that starts the entry links it to the page in view; one in progress keeps its own", async () => {
+    const store = new EntryDraftStore(vi.fn<CreateJournalEntry>(), vi.fn());
+    store.change((draft) => ({ ...draft, source: chapter2, journalDate: "2026-10-20" }));
+    await store.appendExcerpt("> Verse", { source: chapter3, journalDate: "2026-10-25" });
+    expect(store.getSnapshot().draft).toMatchObject({ source: chapter3, journalDate: "2026-10-25", logReading: false, text: "> Verse" });
+    const requestId = store.getSnapshot().draft.requestId;
+    await store.appendExcerpt("> Another", { source: chapter2, journalDate: "2026-10-26" });
+    expect(store.getSnapshot().draft).toMatchObject({ source: chapter3, journalDate: "2026-10-25", requestId });
+    expect(store.getSnapshot().draft.text).toBe("> Verse\n\n> Another");
+  });
 });

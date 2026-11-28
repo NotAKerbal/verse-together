@@ -81,7 +81,8 @@ so the editor stays mounted, with its caret, when the entry is first saved:
   the day view and stays in place when it is first saved.
 - Each unsaved-entry editor holds a token in the provider (`registerDraftEditor`); typing or saving in it renews the
   token. Choosing another note anywhere (`switchDraft`, `openBuilder`, a click, Back or Forward, the panel's chapter
-  list, a reader's verse marker or reading), closing the panel, sheet or Journal composer, leaving the Log view, and
+  list, a reader's verse marker or reading, revoked as soon as it is chosen, before an older reading is opened on the
+  server), closing the panel, sheet or Journal composer, leaving the Log view, and
   hiding the Journal composer (back to the phone calendar, or starting a search) all revoke every token at once
   (`releaseDraftEditors`), before the editor unmounts. Without a token a save never changes the view: an autosave is kept as an autosaved draft, with its text,
   and is handed over the next time it saves from a visible editor; a manual save doesn't activate its entry, and its
@@ -114,9 +115,13 @@ so the editor stays mounted, with its caret, when the entry is first saved:
 
 - **Add to note** in the selection menu adds the selection to the note it names: the unsaved entry whenever the panel
   shows it (the Log view, or any view with no active note) and it has text, otherwise the active note. The panel,
-  the action's label and the write all use that one rule. Its description names that note. With neither, the action reads
-  **New note** and starts one holding the passage. The panel opens and that note's editor takes focus on a new line
-  below the passage, ready for a thought about it. The focus request names its note (or the unsaved entry), so no
+  the action's label and the write all use that one rule. A passage that starts the entry (it was untouched) also
+  links it to the page in view and today, in the same update; an entry already in progress keeps its own source and
+  day. Its description names that note. With neither, the action reads
+  **New note** and starts one holding the passage. The passage is added followed by a blank line, and the panel
+  opens with that note's editor focused at its end, ready for a thought about the passage (a plain text box standing
+  in while the editor loads takes the same focus). A signed-in note that is open is extended through the outbox from
+  its loaded text; one that isn't loaded is extended on the server. The focus request names its note (or the unsaved entry), so no
   other editor takes it.
 - In the scripture reader and the Come, Follow Me scripture pane, **Annotate → Write a note** does the same: it adds
   the selected verses to the journal note. A verse that already has an older verse note offers **Edit your note**
@@ -148,7 +153,9 @@ calendar.
   already has their full text from `listMyJournal`.
 - When a limit stops the reading, the query returns `complete: false` and the list says so: "Only your most recent
   notes were searched." with a filter, or "These results may be incomplete." without one. When more than 50 notes
-  match it returns the 50 newest with `limited: true`, and the list says "Showing the 50 newest matching notes." The `group` argument is the
+  match it returns the 50 it read first (newest by activity) with `limited: true`. The list, which also adds title,
+  preview and verse-note matches from the client, then says "Matches inside note text stop at 50 notes; add a word to
+  narrow them.", together with the incomplete-search notice when both apply. The `group` argument is the
   `sourceGroup` key from `convex/noteSearch.ts`, shared with the client.
 - If the server search fails, the list still shows matches from titles and previews and says that searching inside
   notes isn't available.
