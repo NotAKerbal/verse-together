@@ -49,6 +49,23 @@ export const FALLBACK_COVER: GeneratedCover = {
 };
 
 const LESSON_COVERS: Readonly<Record<string, LessonCover>> = {
+  "2026-11-30": {
+    kind: "painting",
+    src: "/cfm/covers/assyrian-siege-relief-1600.webp",
+    width: 1600,
+    height: 1283,
+    focus: "40% 30%",
+    alt: "Fragment of a carved Assyrian stone relief showing soldiers with spears and large shields climbing upward while archers below draw their bows.",
+    credit: {
+      title: "Relief fragment: siege of a city by Assyrian troops",
+      artist: "Unknown Neo-Assyrian sculptor",
+      date: "ca. 704–681 BCE",
+      collection: "The Metropolitan Museum of Art",
+      license: "Public domain (CC0)",
+      sourceLabel: "Wikimedia Commons",
+      sourceUrl: "https://commons.wikimedia.org/wiki/File:Relief_fragment-_siege_of_a_city_by_Assyrian_troops_MET_DP-13006-002.jpg",
+    },
+  },
   "2026-11-23": {
     kind: "painting",
     src: "/cfm/covers/gassel-jonah-plate.webp",
