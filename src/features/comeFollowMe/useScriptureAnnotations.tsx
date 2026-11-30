@@ -129,12 +129,7 @@ function ScriptureSelectionMenu({
   );
 
   const noteVerse = verses[0] ?? null;
-  const noteLabel =
-    verses.length > 1 && noteVerse
-      ? `Note on ${writes.length > 1 ? `${noteVerse.chapter}:${noteVerse.verse}` : `verse ${noteVerse.verse}`}`
-      : noteVerse && mine(noteVerse)?.body
-        ? "Edit your note"
-        : "Write a note";
+  const editsVerseNote = !!noteVerse && !!mine(noteVerse)?.body;
 
   return (
     <div ref={menuRef} className={styles.selectionMenu}>
@@ -148,14 +143,14 @@ function ScriptureSelectionMenu({
         quickMarks={quickMarks}
         annotationTitle="Annotate"
         annotationDescription="Highlight, underline, or note"
-        noteLabel={noteLabel}
-        noteDescription={pending ? "Saving marks…" : "Note and marks together"}
-        // The optimistic row may not have a server id yet: the full editor waits for the save.
-        annotationDisabled={pending}
+        noteLabel={editsVerseNote ? "Edit your note" : "Write a note"}
+        noteDescription={!editsVerseNote ? "In your journal" : pending ? "Saving marks…" : "Note and marks together"}
+        annotationDisabled={editsVerseNote && pending}
         {...addToNote}
         onClear={clear}
         onAnnotation={() => {
-          if (noteVerse && !pending) onNote(noteVerse);
+          if (!editsVerseNote) addToNote.onInsight();
+          else if (noteVerse && !pending) onNote(noteVerse);
         }}
       />
     </div>

@@ -376,8 +376,8 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
                 title: "Log a chapter with a reflection",
                 steps: [
                     "In the reader, choose Log.",
-                    "The Journal opens with the chapter you're reading. Choose Add a note… to write a reflection.",
-                    "Choose Save note (or Log reading without a note).",
+                    "The Journal opens on the chapter you're reading, ready to write. A reflection saves as you type.",
+                    "To log the chapter without a note, choose Log reading.",
                 ],
             },
         ],
@@ -388,7 +388,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
         id: "journal",
         group: "write",
         title: "Your Journal",
-        summary: "Journal gathers your notes and logged reading by day, with weekly goals and a prompt when you want one.",
+        summary: "Journal gathers your notes and logged reading by day, with weekly goals, a prompt when you want one, and search across everything you've written.",
         clips: [
             {
                 id: "journal-goals",
@@ -401,7 +401,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
                 steps: [
                     "Choose another prompt changes the question.",
                     "Write a reflection opens a new entry under the prompt.",
-                    "Write, then choose Save entry, or Close to come back to it later.",
+                    "Write; the entry saves as you type. Choose Close when you're done.",
                 ],
             },
             {
@@ -441,7 +441,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
             {
                 id: "cfm-note",
                 title: "Add a note to the lesson",
-                steps: ["Choose Add note under the lesson's title.", "The Journal opens with a note linked to this lesson. Write, then Save note."],
+                steps: ["Choose Add note under the lesson's title.", "The Journal opens with a note linked to this lesson. Write; it saves as you type."],
             },
         ],
         notes: [

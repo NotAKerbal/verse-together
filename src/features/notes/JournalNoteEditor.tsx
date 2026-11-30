@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowRight, faBookOpen, faFeather, faTrashCan, faXmark } from "@fortawesome/free-solid-svg-icons";
-import { useInsightBuilder, useNoteOutboxEntry } from "@/features/insights/InsightBuilderProvider";
+import { DRAFT_FOCUS_TARGET, useInsightBuilder, useNoteOutboxEntry } from "@/features/insights/InsightBuilderProvider";
 import type { OutboxEntry } from "./journalOutbox";
 import {
   formatDayHeading,
@@ -17,6 +17,8 @@ import {
   type NoteSource,
 } from "./journal";
 import LazyMarkdownEditor from "./LazyMarkdownEditor";
+import { EntryDraftProblem, followEntrySource, withLiveHref, type EntrySaveState } from "./entryDraft";
+import { useConvexSignedIn } from "./useConvexSignedIn";
 import ReadingChip, { type ReadingOption } from "./ReadingChip";
 import { useJournalEntryActions } from "./useJournalEntryActions";
 import NoteMarkdown from "./NoteMarkdown";
@@ -201,124 +203,249 @@ function SaveState({
   return null;
 }
 
-/**
- * The Markdown body of one note. Edits go to the provider's outbox, which keeps them across note switches,
- * navigation and reactive server updates, and saves them against the revision they were typed on.
- */
+const SAVE_FAILED = "Your entry wasn't saved. Your text is still here; check your connection and try again.";
+const DELETED_ELSEWHERE =
+  "This entry was deleted in another window. Your text is still here: save again to keep it as a new entry.";
+const CHANGED_ELSEWHERE =
+  "This entry was changed in another window after it was first saved, so what's here wasn't added to it. Your text is still here: save it as a new entry, or open the saved one to compare.";
+const KEPT_CHANGES =
+  "Your entry was saved. Changes made while it was saving weren't included and are still here: save them as a new entry, or open the saved one.";
+const PRIMARY_BUTTON_CLASS =
+  "inline-flex h-11 shrink-0 items-center rounded-full border-2 border-[color:var(--surface-border)] bg-[color:var(--surface-button-active)] px-5 text-sm font-bold text-[color:var(--surface-button-active-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-secondary)] disabled:opacity-50 lg:h-9 lg:px-4";
+const STATUS_CLASS = "text-xs text-[color:var(--foreground-soft)]";
+
+function draftNotice(save: EntrySaveState): string | null {
+  switch (save.status) {
+    case "failed":
+      return SAVE_FAILED;
+    case "deleted":
+      return DELETED_ELSEWHERE;
+    case "conflict":
+      return CHANGED_ELSEWHERE;
+    case "kept":
+      return KEPT_CHANGES;
+    default:
+      return null;
+  }
+}
+
+function useFocusRequest(target: string): number | undefined {
+  const { editorFocus } = useInsightBuilder();
+  const [mountedAt] = useState(() => Date.now());
+  return editorFocus.token > 0 && editorFocus.target === target && editorFocus.at >= mountedAt - 3000
+    ? editorFocus.token
+    : undefined;
+}
+
 export default function JournalNoteEditor({
   note,
   showDate = true,
   onClose,
   onDeleted,
   onDateChange,
+  onSaved,
   readingOptions = [],
-  readingFirst = false,
+  followPage = false,
+  autoFocus = false,
+  heading,
 }: {
-  note: JournalNoteDocument;
-  /** Who wrote it. The journal holds only the viewer's own notes, so the editor doesn't repeat it. */
+  note: JournalNoteDocument | null;
   authorLabel?: string;
-  /** False where the surrounding page already shows the note's day (the Notes calendar). */
   showDate?: boolean;
-  /** Closes the note's view (the X at its upper right); unmounting then saves anything still unsaved. */
   onClose?: () => void;
-  /**
-   * Called once the note has been deleted (the provider has already cleared it as the active note), so the surface
-   * can leave its view. It may arrive after another note was opened, so check that the deleted one is in view.
-   */
   onDeleted?: (noteId: string) => void;
-  /** The entry's reading moved it to another day. */
   onDateChange?: (journalDate: string) => void;
-  /** Other passages the reading chip can switch to (the page in view); the entry's own source is always offered. */
+  onSaved?: (id: string, journalDate: string) => void;
   readingOptions?: ReadingOption[];
-  /** Keep a reading-only entry compact until its note is activated. */
-  readingFirst?: boolean;
+  followPage?: boolean;
+  autoFocus?: boolean;
+  heading?: ReactNode;
 }) {
-  const { journalOutbox, deleteDraft } = useInsightBuilder();
+  const {
+    journalOutbox,
+    deleteDraft,
+    entryDraft: draft,
+    updateEntryDraft,
+    saveEntryDraft,
+    entrySave,
+    openSavedEntry,
+    registerDraftEditor,
+    isDraftEditorLive,
+    navigationEpoch,
+  } = useInsightBuilder();
   const { setEntryReading } = useJournalEntryActions();
-  const entry = useNoteOutboxEntry(journalOutbox, note.id);
-  const readOnly = note.status !== "draft";
-  // Published notes stay: they may be shared, and the server refuses to delete them.
-  const canDelete = note.status !== "published";
-  const [noteStarted, setNoteStarted] = useState(false);
+  const { user, ready: cloudReady, loading } = useConvexSignedIn();
+  const accountReady = !loading && (!user || cloudReady);
+  const noteId = note?.id ?? null;
+  const focusToken = useFocusRequest(noteId ?? DRAFT_FOCUS_TARGET);
+  const isDraft = note === null;
+  const [authority] = useState(() => ({}));
+  useEffect(() => (isDraft ? registerDraftEditor(authority) : undefined), [isDraft, authority, registerDraftEditor]);
+  const entry = useNoteOutboxEntry(journalOutbox, noteId);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
-  const noteId = note.id;
+  const [copyFailed, setCopyFailed] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
 
-  // A clean local copy older than the server's (another tab or device saved) gives way to the server text.
-  const serverIsNewer = entry?.status === "saved" && note.markdown_revision > entry.baseRevision;
-  const text = entry && !serverIsNewer ? entry.text : note.markdown_body;
+  const readOnly = !!note && note.status !== "draft";
+  const canDelete = !!note && note.status !== "published";
+  const serverIsNewer = !!note && entry?.status === "saved" && note.markdown_revision > entry.baseRevision;
+  const text = note ? (entry && !serverIsNewer && !readOnly ? entry.text : note.markdown_body) : draft.text;
+  const strandedText = readOnly && entry !== undefined && entry.status !== "saved" && entry.text !== note?.markdown_body;
 
   useEffect(() => {
-    if (serverIsNewer) journalOutbox.discard(noteId);
+    if (noteId && serverIsNewer) journalOutbox.discard(noteId);
   }, [serverIsNewer, journalOutbox, noteId]);
 
-  const revisionRef = useRef(note.markdown_revision);
+  const revisionRef = useRef(note?.markdown_revision ?? 0);
   useEffect(() => {
-    revisionRef.current = note.markdown_revision;
-  }, [note.markdown_revision]);
+    revisionRef.current = note?.markdown_revision ?? 0;
+  }, [note?.markdown_revision]);
+
+  useEffect(() => {
+    if (!noteId) return;
+    return () => journalOutbox.flush(noteId);
+  }, [journalOutbox, noteId]);
+
+  const pageSource = !note && followPage ? (readingOptions[0]?.source ?? null) : null;
+  useEffect(() => {
+    if (!pageSource) return;
+    updateEntryDraft((current) =>
+      followEntrySource(current, withLiveHref(pageSource, window.location), window.location.pathname)
+    );
+  }, [pageSource, updateEntryDraft]);
 
   const onChange = useCallback(
-    (value: string) => journalOutbox.edit(noteId, value, revisionRef.current),
-    [journalOutbox, noteId]
+    (value: string) => {
+      if (noteId) {
+        journalOutbox.edit(noteId, value, revisionRef.current);
+        return;
+      }
+      updateEntryDraft((current) => ({ ...current, text: value }));
+    },
+    [journalOutbox, noteId, updateEntryDraft]
   );
 
-  // Leaving the note (switching, collapsing, navigating) saves what was typed instead of waiting.
-  useEffect(() => () => journalOutbox.flush(noteId), [journalOutbox, noteId]);
-
   const copyText = useCallback(async () => {
-    const value = journalOutbox.get(noteId)?.text ?? "";
+    const value = noteId ? journalOutbox.get(noteId)?.text ?? "" : draft.text;
     try {
       await navigator.clipboard.writeText(value);
       setCopyNotice("Copied.");
+      setCopyFailed(false);
     } catch {
       setCopyNotice("Copy failed; select the text in the editor and copy it.");
+      setCopyFailed(true);
     }
-  }, [journalOutbox, noteId]);
+  }, [journalOutbox, noteId, draft.text]);
 
   const deleteNote = useCallback(async () => {
+    if (!noteId) return;
     await deleteDraft(noteId);
     onDeleted?.(noteId);
   }, [deleteDraft, noteId, onDeleted]);
 
-  const created = new Date(note.created_at).toISOString();
-  const createdDay = localDateKey(new Date(note.created_at));
-  const reading = note.reading_at && note.source ? { source: note.source, journalDate: note.journal_date } : null;
+  const draftSaving = !note && entrySave.status === "saving";
+  const detached = entrySave.status === "conflict" || entrySave.status === "kept" || entrySave.status === "deleted";
+
+  async function saveDraft() {
+    if (draftSaving) return;
+    const started = navigationEpoch();
+    if (!accountReady) {
+      setProblem("Still connecting to your account. Try again in a moment.");
+      return;
+    }
+    setProblem(null);
+    try {
+      const result = await saveEntryDraft();
+      const stillHere = isDraftEditorLive(authority) && navigationEpoch() === started;
+      if (result.id && !result.promoted && stillHere) onSaved?.(result.id, result.journalDate);
+    } catch (cause) {
+      setProblem(cause instanceof EntryDraftProblem ? cause.message : SAVE_FAILED);
+    }
+  }
+
+  function openSaved() {
+    const saved = openSavedEntry();
+    if (saved) onSaved?.(saved.id, saved.journalDate);
+  }
+
+  const reading = note
+    ? note.reading_at && note.source
+      ? { source: note.source, journalDate: note.journal_date }
+      : null
+    : draft.logReading && draft.source
+      ? { source: draft.source, journalDate: draft.journalDate }
+      : null;
+  const source = note ? note.source : draft.source;
+  const journalDate = note ? note.journal_date : draft.journalDate;
   const showChip = !readOnly || !!reading;
+  const chipOptions = source ? [{ source }, ...readingOptions] : readingOptions;
+
+  let dayLine: ReactNode = showDate ? <time dateTime={journalDate}>{formatDayHeading(journalDate)}</time> : null;
+  if (note) {
+    const created = new Date(note.created_at).toISOString();
+    const createdDay = localDateKey(new Date(note.created_at));
+    dayLine = (
+      <>
+        {dayLine}
+        {dayLine ? <span aria-hidden="true">·</span> : null}
+        <time dateTime={created} className="whitespace-nowrap">
+          {createdDay === note.journal_date
+            ? formatTime(created)
+            : `Written ${formatShortDayHeading(createdDay)}, ${formatTime(created)}`}
+        </time>
+      </>
+    );
+  }
+
+  const notice = note ? null : problem ?? draftNotice(entrySave);
+  let draftAction: string | null = null;
+  if (!note) {
+    if (draftSaving) draftAction = "Saving…";
+    else if (entrySave.status === "failed") draftAction = "Try again";
+    else if (detached) draftAction = "Save as new entry";
+    else if (reading && !draft.text.trim()) draftAction = "Log reading";
+  }
+  const draftStatus =
+    !note && entrySave.status === "autosaving"
+      ? "Saving…"
+      : !note && (entrySave.status === "autosaved" || entrySave.status === "promoted")
+        ? "Saved"
+        : null;
 
   return (
-    <article className="flex flex-1 flex-col gap-3" aria-label={note.title || "Note"}>
+    <article className="flex min-w-0 flex-1 flex-col gap-3 font-sans" aria-label={note?.title || "Note"}>
+      {heading}
       <header className="space-y-1.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1 space-y-1.5">
-            {/* The entry's day (unless the page shows it) and when it was written, in one line. */}
-            <p className="flex flex-wrap items-baseline gap-x-1.5 pt-0.5 text-xs font-bold uppercase tracking-[0.08em] text-[color:var(--accent-rubric)]">
-              {showDate ? (
-                <>
-                  <time dateTime={note.journal_date}>{formatDayHeading(note.journal_date)}</time>
-                  <span aria-hidden="true">·</span>
-                </>
-              ) : null}
-              <time dateTime={created} className="whitespace-nowrap">
-                {createdDay === note.journal_date
-                  ? formatTime(created)
-                  : `Written ${formatShortDayHeading(createdDay)}, ${formatTime(created)}`}
-              </time>
-            </p>
+            {dayLine ? (
+              <p className="flex flex-wrap items-baseline gap-x-1.5 pt-0.5 text-xs font-bold uppercase tracking-[0.08em] text-[color:var(--accent-rubric)]">
+                {dayLine}
+              </p>
+            ) : null}
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               {showChip ? (
                 <ReadingChip
                   value={reading}
-                  options={note.source ? [{ source: note.source }, ...readingOptions] : readingOptions}
-                  defaultDate={note.journal_date}
-                  // Removing reading checks the saved text, so the chip waits for typing to be saved.
-                  disabled={readOnly || (entry !== undefined && entry.status !== "saved")}
-                  canRemove={!!text.trim()}
+                  options={chipOptions}
+                  defaultDate={journalDate}
+                  disabled={note ? readOnly || (entry !== undefined && entry.status !== "saved") : draftSaving}
+                  canRemove={!note || !!text.trim()}
                   onChange={async (next) => {
+                    if (!note) {
+                      updateEntryDraft((current) =>
+                        next
+                          ? { ...current, source: next.source, journalDate: next.journalDate, logReading: true, edited: true }
+                          : { ...current, logReading: false, edited: true }
+                      );
+                      return;
+                    }
                     await setEntryReading(note.id, next);
                     if (next && next.journalDate !== note.journal_date) onDateChange?.(next.journalDate);
                   }}
                 />
               ) : null}
-              <NoteSourceLink source={note.source} compact={!!reading} />
+              {note || !reading ? <NoteSourceLink source={source} compact={!!reading} /> : null}
             </div>
           </div>
           {onClose ? (
@@ -333,19 +460,46 @@ export default function JournalNoteEditor({
             </button>
           ) : null}
         </div>
-        {readOnly ? (
+        {readOnly && note ? (
           <p className="inline-flex rounded-full border-2 border-[color:var(--surface-border)] bg-[color:var(--accent-mint)] px-3 py-1 text-xs font-bold">
             {note.status === "published" ? "Published · read-only" : "Archived · read-only"}
           </p>
         ) : null}
-        {!readOnly && !note.markdown_canonical ? (
+        {note && !readOnly && !note.markdown_canonical ? (
           <p className="text-xs text-[color:var(--foreground-soft)]">
             This older note is shown as text. Editing it saves it as text; its original pieces are kept.
           </p>
         ) : null}
       </header>
 
-      {entry?.status === "conflict" ? (
+      {strandedText && noteId ? (
+        <div
+          role="alert"
+          className="space-y-2 rounded-[1rem] border-2 border-[color:var(--surface-border)] bg-[color:var(--accent-note)] p-3 text-sm"
+        >
+          <p className="font-semibold">This note became read-only before your latest changes were saved.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void copyText()} className={SMALL_BUTTON_CLASS}>
+              Copy my text
+            </button>
+            <button type="button" onClick={() => journalOutbox.discard(noteId)} className={SMALL_BUTTON_CLASS}>
+              Discard my changes
+            </button>
+            {copyNotice && !copyFailed ? <span className="self-center text-xs">{copyNotice}</span> : null}
+          </div>
+          {copyFailed && entry ? (
+            <textarea
+              readOnly
+              value={entry.text}
+              aria-label="Your unsaved text"
+              onFocus={(event) => event.currentTarget.select()}
+              className="soft-input min-h-32 w-full p-2 font-serif text-sm"
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {entry?.status === "conflict" && noteId && !readOnly ? (
         <div
           role="alert"
           className="space-y-2 rounded-[1rem] border-2 border-[color:var(--surface-border)] bg-[color:var(--accent-note)] p-3 text-sm"
@@ -369,48 +523,64 @@ export default function JournalNoteEditor({
         </div>
       ) : null}
 
-      {/* Fills the space between header and footer, so the editor takes clicks there and the footer sits at the bottom. */}
-      <div className="flex flex-1 flex-col" onBlur={() => journalOutbox.flush(noteId)}>
+      <div className="flex min-h-48 flex-1 flex-col" onBlur={noteId ? () => journalOutbox.flush(noteId) : undefined}>
         {readOnly ? (
           text.trim() ? (
             <NoteMarkdown markdown={text} />
           ) : (
             <p className="text-sm text-[color:var(--foreground-muted)]">This note is empty.</p>
           )
-        ) : readingFirst && reading && !text && !noteStarted ? (
-          <button
-            type="button"
-            onClick={() => setNoteStarted(true)}
-            aria-label="Add a note"
-            className="min-h-16 w-full rounded-[1rem] border-2 border-[color:var(--surface-border)] px-3 py-3 text-left font-serif text-[1.0625rem] text-[color:var(--foreground-muted)] hover:border-[color:var(--accent-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-secondary)]"
-          >
-            Add a note…
-          </button>
         ) : (
           <LazyMarkdownEditor
-            key={noteId}
-            autoFocus={noteStarted}
             value={text}
             onChange={onChange}
-            ariaLabel={note.title || "Note"}
+            readOnly={draftSaving}
+            ariaLabel={note?.title || "Note"}
             placeholder={reading ? "Add a note (optional)…" : "Write a note…"}
+            autoFocus={autoFocus || focusToken !== undefined}
+            focusToken={focusToken}
           />
         )}
       </div>
 
-      {readOnly && !canDelete ? null : (
-        <footer className="flex min-h-6 flex-wrap items-start justify-between gap-2">
+      {notice ? (
+        <div role="alert" className="flex flex-col items-start gap-2">
+          <p className="text-sm font-semibold wrap-anywhere text-[color:var(--accent-rubric)]">{notice}</p>
+          {!problem && (entrySave.status === "conflict" || entrySave.status === "kept") ? (
+            <button type="button" onClick={openSaved} className={SMALL_BUTTON_CLASS}>
+              Open saved entry
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {note && readOnly && !canDelete ? null : (
+        <footer className="flex min-h-6 flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
-            {readOnly ? null : (
+            {note && !readOnly ? (
               <SaveState
                 entry={entry}
-                onRetry={() => journalOutbox.retry(noteId)}
+                onRetry={() => noteId && journalOutbox.retry(noteId)}
                 onCopy={() => void copyText()}
                 copyNotice={copyNotice}
               />
-            )}
+            ) : draftStatus ? (
+              <p role="status" className={STATUS_CLASS}>
+                {draftStatus}
+              </p>
+            ) : null}
           </div>
-          {canDelete ? <DeleteNoteControl onDelete={deleteNote} logsReading={!!note.reading_at} /> : null}
+          {canDelete ? <DeleteNoteControl onDelete={deleteNote} logsReading={!!note?.reading_at} /> : null}
+          {draftAction ? (
+            <button
+              type="button"
+              onClick={() => void saveDraft()}
+              disabled={draftSaving || !accountReady}
+              className={PRIMARY_BUTTON_CLASS}
+            >
+              {draftAction}
+            </button>
+          ) : null}
         </footer>
       )}
     </article>

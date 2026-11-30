@@ -563,7 +563,15 @@ export default function ChapterReader({
   const [showJstOmitted, setShowJstOmitted] = useState(false);
   const { user } = useAuth();
   const { ready: convexReady } = useConvexSignedIn();
-  const { openBuilder, activeDraftId, switchDraft, drafts, setSheetOpen } = useInsightBuilder();
+  const { openBuilder, activeDraftId, switchDraft, drafts, setSheetOpen, markNavigation, navigationEpoch } =
+    useInsightBuilder();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const readingLog = useMyReadingLog();
   const { openReadingEntry } = useJournalEntryActions();
   const [readingOpenError, setReadingOpenError] = useState<string | null>(null);
@@ -575,13 +583,19 @@ export default function ChapterReader({
     const reading = readingLog?.find(row => row.id === readingId);
     if (!reading) return;
     setReadingOpenError(null);
+    markNavigation();
+    const epoch = navigationEpoch();
+    const failed = () => {
+      if (mountedRef.current) setReadingOpenError("Couldn't open this reading log. Please try again.");
+    };
     try {
       const draftId = reading.note_id ?? (await openReadingEntry(reading.id)).id;
-      if (draftId !== activeDraftId) await switchDraft(draftId);
+      if (!mountedRef.current || navigationEpoch() !== epoch) return;
+      if (draftId !== activeDraftId) switchDraft(draftId).catch(failed);
       openBuilder();
       if (window.matchMedia("(max-width: 1023px)").matches) setSheetOpen(true);
     } catch {
-      setReadingOpenError("Couldn't open this reading log. Please try again.");
+      failed();
     }
   }
   useTrackLastPosition(volume, book, chapter);
@@ -847,7 +861,6 @@ export default function ChapterReader({
     if (!selectedVerses.length || !selectedText) return false;
     return normalizeSelectionText(selectedVerses.map((verse) => verse.text).join(" ")) === normalizeSelectionText(selectedText);
   }, [selectedText, selectedVerses]);
-  const hasActiveNote = !!activeDraftId;
   const pathname = usePathname();
   const readingLogOptions = useMemo<ReadingLogOption[]>(
     () => chapterLogOptions({ volumeSlug: volume, book, chapter }, reference, pathname, textReady ? verses.length : undefined),
@@ -971,18 +984,15 @@ export default function ChapterReader({
   });
   const noteVerse = selectedBounds?.start ?? null;
   const noteVerseHasNote = noteVerse !== null && !!myAnnotationByVerse.get(noteVerse)?.body;
-  // The Annotate panel's note action, which opens the full editor on the first selected verse.
-  const noteActionLabel =
-    selectedVerseNumbers.length > 1 && noteVerse !== null
-      ? `Note on verse ${noteVerse}`
-      : noteVerseHasNote
-        ? "Edit your note"
-        : "Write a note";
+  const noteActionLabel = noteVerseHasNote ? "Edit your note" : "Write a note";
 
   function onOpenAnnotation() {
     if (!hasSelection) return;
     if (!selectedBounds) return;
-    // The optimistic row may not have a server id yet. Wait before opening the full editor.
+    if (!noteVerseHasNote) {
+      addToNote.onInsight();
+      return;
+    }
     if (quickMarkPending) return;
     setAnnotationEditorVerse(selectedBounds.start);
   }
@@ -1746,8 +1756,8 @@ export default function ChapterReader({
                           <VerseInsightMarker
                             verse={v.verse}
                             insights={verseInsightRefs}
-                            onOpen={async (draftId) => {
-                              if (draftId !== activeDraftId) await switchDraft(draftId);
+                            onOpen={(draftId) => {
+                              if (draftId !== activeDraftId) switchDraft(draftId).catch(() => {});
                               openBuilder();
                             }}
                           />
@@ -2003,7 +2013,8 @@ export default function ChapterReader({
         visible={showSelectionActions}
         anchorRect={selectionPopoverAnchor}
         hasSelection={hasSelection}
-        hasActiveInsight={hasActiveNote}
+        hasActiveInsight={addToNote.hasActiveInsight}
+        insightTarget={addToNote.insightTarget}
         selectionReference={formatPassageReference(getBookLabel(volume, book), chapter, selectedVerseNumbers)}
         selectionKey={selectedVerseKey}
         selectedText={selectedText}
@@ -2012,8 +2023,8 @@ export default function ChapterReader({
         annotationTitle="Annotate"
         annotationDescription="Highlight, underline, or note"
         noteLabel={noteActionLabel}
-        noteDescription={quickMarkPending ? "Saving marks…" : "Note and marks together"}
-        annotationDisabled={quickMarkPending}
+        noteDescription={!noteVerseHasNote ? "In your journal" : quickMarkPending ? "Saving marks…" : "Note and marks together"}
+        annotationDisabled={noteVerseHasNote && quickMarkPending}
         showInsightAction={showInsightAction}
         showExplore={canExploreWord}
         targetLabel="Note"

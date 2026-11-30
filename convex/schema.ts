@@ -233,7 +233,8 @@ export default defineSchema({
     .index("by_clerk_id", ["clerkId"])
     .index("by_clerk_status", ["clerkId", "status"])
     .index("by_clerk_last_active", ["clerkId", "lastActiveAt"])
-    .index("by_clerk_entry_request", ["clerkId", "entryRequestId"]),
+    .index("by_clerk_entry_request", ["clerkId", "entryRequestId"])
+    .searchIndex("search_markdown", { searchField: "markdownBody", filterFields: ["clerkId"] }),
 
   // Keys of deleted journal entries (their create request id and any older reading they stood for), so a late
   // retry of the create or a reading kept for history doesn't bring a deleted entry back.
@@ -269,6 +270,7 @@ export default defineSchema({
         pronounce: v.optional(v.string()),
       })
     ),
+    blankLineAfter: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

@@ -8,7 +8,6 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowRight, faExpand, faPlus } from "@fortawesome/free-solid-svg-icons";
 import type { NotebookPanelView } from "@/features/insights/InsightBuilderProvider";
 import { LightbulbBadge } from "@/features/insights/NoteMenus";
-import JournalEntryComposer from "./JournalEntryComposer";
 import JournalNoteEditor from "./JournalNoteEditor";
 import type { ReadingOption } from "./ReadingChip";
 import type { JournalNoteDocument } from "./journal";
@@ -37,10 +36,6 @@ export function focusNotesLauncher() {
   document.querySelector<HTMLElement>("[data-notebook-launcher]")?.focus();
 }
 
-/**
- * One journal on desktop and mobile: log reading first, then expand into a Markdown note.
- * Saved entries remain available in the full Journal calendar.
- */
 export function NotesPanelContent({
   activeNoteId,
   activeNote,
@@ -51,6 +46,8 @@ export function NotesPanelContent({
   readingOptions,
   frame,
   autoFocus = false,
+  editorKey,
+  related,
 }: NotesPanelNotes & {
   view: NotebookPanelView;
   onViewChange: (view: NotebookPanelView) => void;
@@ -59,32 +56,34 @@ export function NotesPanelContent({
   readingOptions: ReadingOption[];
   frame: NotesPanelFrame;
   autoFocus?: boolean;
+  editorKey: string;
+  related?: ReactNode;
 }) {
   const composing = view === "log" || !activeNoteId;
   const note = activeNote?.id === activeNoteId ? activeNote : null;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const shown = composing ? "new" : `note:${activeNoteId}`;
-  const previousShown = useRef(shown);
+  const previousKey = useRef(editorKey);
 
-  // Controls disappear when switching views; put focus at the new content rather than leaving it on body.
   useEffect(() => {
-    if (previousShown.current === shown) return;
-    previousShown.current = shown;
+    if (previousKey.current === editorKey) return;
+    previousKey.current = editorKey;
     scrollRef.current?.scrollTo({ top: 0 });
-    contentRef.current?.focus({ preventScroll: true });
-  }, [shown]);
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) contentRef.current?.focus({ preventScroll: true });
+  }, [editorKey]);
 
   const body = composing ? (
-    <JournalEntryComposer
-      options={readingOptions}
+    <JournalNoteEditor
+      key={editorKey}
+      note={null}
+      readingOptions={readingOptions}
       followPage
-      readingFirst
       autoFocus={autoFocus}
       onSaved={() => onViewChange("notes")}
     />
   ) : note ? (
-    <JournalNoteEditor key={note.id} note={note} readingOptions={readingOptions} readingFirst />
+    <JournalNoteEditor key={editorKey} note={note} readingOptions={readingOptions} />
   ) : isLoading ? (
     <p role="status" className="text-sm text-[color:var(--foreground-muted)]">Loading note…</p>
   ) : (
@@ -113,6 +112,7 @@ export function NotesPanelContent({
       <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         <div ref={contentRef} tabIndex={-1} className="flex flex-1 flex-col gap-4 p-4 outline-none">
           <DeviceSyncStatus />
+          {related}
           {body}
         </div>
       </div>
@@ -156,7 +156,9 @@ export default function NotesSidebar({
   useEffect(() => {
     if (wasOpen.current === isOpen) return;
     wasOpen.current = isOpen;
-    if (isOpen) panelRef.current?.focus();
+    if (isOpen) {
+      if (!panelRef.current?.contains(document.activeElement)) panelRef.current?.focus();
+    }
     else if (pillRef.current) pillRef.current.focus();
     else focusNotesLauncher();
   }, [isOpen]);

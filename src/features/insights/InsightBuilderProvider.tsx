@@ -16,11 +16,13 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuth } from "@/lib/auth";
 import type { InsightDraft, InsightDraftSummary, InsightVisibility } from "@/lib/appData";
-import { isSafeSourceHref, localDateKey, newRequestId, type JournalNoteDocument, type NoteSource } from "@/features/notes/journal";
+import { isSafeSourceHref, localDateKey, type JournalNoteDocument, type NoteSource } from "@/features/notes/journal";
 import { JournalOutbox, RevisionConflictError, type OutboxEntry } from "@/features/notes/journalOutbox";
 import { useConvexSignedIn } from "@/features/notes/useConvexSignedIn";
 import type { ReadingLogOption } from "@/features/notes/ReadingChip";
 import {
+  isPristineEntry,
+  latestEntryForPage,
   restartEntryDraft,
   type EntryDefaults,
   type EntryDraft,
@@ -29,7 +31,7 @@ import {
 } from "@/features/notes/entryDraft";
 import { deviceStudy } from "@/features/notes/deviceStudy";
 import { useDeviceStudy } from "@/features/notes/useDeviceStudy";
-import { useEntryDraftStore, type CreateJournalEntry } from "@/features/notes/useEntryDraftStore";
+import { useEntryDraftStore, type CreateJournalEntry, type PromotedEntry } from "@/features/notes/useEntryDraftStore";
 import { blockToMarkdown } from "../../../convex/noteJournal";
 import { queueExcerpt } from "@/features/notes/noteExcerpts";
 
@@ -144,7 +146,7 @@ type InsightBuilderContextValue = {
   ) => Promise<void>;
   addDictionaryBlock: (payload: DictionaryPayload) => Promise<void>;
   appendScriptureBlock: (payload: ScripturePayload) => Promise<void>;
-  addExcerptToNote: (markdown: string, requestId: string) => Promise<void>;
+  addExcerptToNote: (markdown: string) => Promise<void>;
   updateBlock: (
     blockId: string,
     patch: {
@@ -176,7 +178,19 @@ type InsightBuilderContextValue = {
   createJournalNote: (options?: { journalDate?: string; source?: NoteSource | null }) => Promise<string | null>;
   /** Per-user pending text and save state for Markdown notes. */
   journalOutbox: JournalOutbox;
+  editorKeyFor: (noteId: string) => string;
+  editorFocus: EditorFocusRequest;
+  requestEditorFocus: (target: string) => void;
+  registerDraftEditor: (token: object) => () => void;
+  isDraftEditorLive: (token: object) => boolean;
+  markNavigation: () => void;
+  navigationEpoch: () => number;
+  draftsLoaded: boolean;
 };
+
+export const DRAFT_FOCUS_TARGET = "draft";
+
+export type EditorFocusRequest = { token: number; at: number; target: string | null };
 
 const InsightBuilderContext = createContext<InsightBuilderContextValue | null>(null);
 const ACTIVE_DRAFT_STORAGE_PREFIX = "vt_reader_active_draft_v1";
@@ -198,10 +212,31 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [panelView, setPanelView] = useState<NotebookPanelView>("notes");
   const [isSheetOpen, setSheetOpen] = useState(false);
+  const draftEditors = useRef(new Set<object>());
+  const navigation = useRef(0);
+  const markNavigation = useCallback(() => {
+    navigation.current += 1;
+  }, []);
+  const navigationEpoch = useCallback(() => navigation.current, []);
+  const changeSheetOpen = useCallback(
+    (open: boolean) => {
+      if (!open) markNavigation();
+      setSheetOpen(open);
+    },
+    [markNavigation]
+  );
+  const changePanelView = useCallback(
+    (view: NotebookPanelView) => {
+      if (view !== "log") markNavigation();
+      setPanelView(view);
+    },
+    [markNavigation]
+  );
   const [readerChapter, setReaderChapter] = useState<ReaderChapter | null>(null);
   const readerChaptersRef = useRef(new Map<number, ReaderChapter>());
   const readerChapterTokenRef = useRef(0);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [provisionalNote, setProvisionalNote] = useState<JournalNoteDocument | null>(null);
   const [pendingSaves, setPendingSaves] = useState(0);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const activeDraftStorageKey = useMemo(
@@ -385,10 +420,11 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
 
   // Everything that writes to or asks for a note shows the Notes view (below lg, the /notes page).
   const openBuilder = useCallback(() => {
+    markNavigation();
     setPanelView("notes");
     setIsMobileOpen(true);
     setIsPanelOpen(true);
-  }, []);
+  }, [markNavigation]);
 
   const registerReaderChapter = useCallback((): ReaderChapterRegistration => {
     const token = ++readerChapterTokenRef.current;
@@ -417,25 +453,30 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
   }, []);
 
   const closeBuilder = useCallback(() => {
+    markNavigation();
     setIsMobileOpen(false);
     setIsPanelOpen(false);
     setSheetOpen(false);
-  }, []);
+  }, [markNavigation]);
 
   const toggleMobileBuilder = useCallback(() => {
     setIsMobileOpen((prev) => !prev);
   }, []);
 
   const togglePanel = useCallback(() => {
-    setIsPanelOpen((prev) => !prev);
-  }, []);
+    if (isPanelOpen) markNavigation();
+    setIsPanelOpen(!isPanelOpen);
+  }, [isPanelOpen, markNavigation]);
 
   const dismissMobile = useCallback(() => {
     setIsMobileOpen(false);
   }, []);
 
   const activeNote = useMemo<JournalNoteDocument | null>(() => {
-    if (!activeDraft) return null;
+    if (!activeDraft) {
+      const loading = !!user && activeDraftResult === undefined;
+      return loading && provisionalNote && provisionalNote.id === activeDraftId ? provisionalNote : null;
+    }
     const draft = activeDraft as InsightDraft & Partial<JournalNoteDocument>;
     // An older backend without Markdown fields leaves the note unavailable to the Markdown editor.
     if (typeof draft.markdown_body !== "string" || typeof draft.markdown_revision !== "number") return null;
@@ -452,7 +493,7 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       created_at: draft.created_at,
       updated_at: draft.updated_at,
     };
-  }, [activeDraft]);
+  }, [activeDraft, user, activeDraftResult, provisionalNote, activeDraftId]);
 
   // Every write to a note passes through here so the UI can show one honest
   // "Saving... / Saved just now" line instead of per-field spinners.
@@ -489,8 +530,10 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
 
   const createEntry = useCallback<CreateJournalEntry>(
     async (input) => {
-      const result = await tracked<{ id: string | null }>(!user ? Promise.resolve(deviceStudy.createEntry(input)) : createJournalEntryMutation(input));
-      return { id: result.id === null ? null : String(result.id) };
+      const result = await tracked<{ id: string | null; markdownRevision?: number | null }>(
+        !user ? Promise.resolve(deviceStudy.createEntry(input)) : createJournalEntryMutation(input)
+      );
+      return { id: result.id === null ? null : String(result.id), markdownRevision: result.markdownRevision ?? null };
     },
     [user, createJournalEntryMutation, tracked]
   );
@@ -501,15 +544,72 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
     },
     [user, setActiveDraftMutation]
   );
+  const [entryKeys, setEntryKeys] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const editorKeyFor = useCallback((noteId: string) => entryKeys.get(noteId) ?? noteId, [entryKeys]);
+  const [editorFocus, setEditorFocus] = useState<EditorFocusRequest>({ token: 0, at: 0, target: null });
+  const requestEditorFocus = useCallback(
+    (target: string) => setEditorFocus((current) => ({ token: current.token + 1, at: Date.now(), target })),
+    []
+  );
+  const registerDraftEditor = useCallback((token: object) => {
+    draftEditors.current.add(token);
+    return () => {
+      draftEditors.current.delete(token);
+    };
+  }, []);
+  const isDraftEditorLive = useCallback((token: object) => draftEditors.current.has(token), []);
+  const draftStillShown = useCallback(
+    (since: number) => draftEditors.current.size > 0 && navigation.current === since,
+    []
+  );
+  const activateShownEntry = useCallback(
+    (id: string, since: number) => {
+      if (draftStillShown(since)) activateEntry(id);
+    },
+    [activateEntry, draftStillShown]
+  );
+  const promoteEntry = useCallback(
+    (entry: PromotedEntry) => {
+      if (!draftStillShown(entry.navigation)) return false;
+      journalOutbox.adopt(entry.id, entry.savedText, entry.revision, entry.text);
+      const now = new Date().toISOString();
+      setProvisionalNote({
+        id: entry.id,
+        title: "",
+        status: "draft",
+        markdown_body: entry.savedText,
+        markdown_revision: entry.revision,
+        markdown_canonical: true,
+        journal_date: entry.journalDate,
+        source: entry.source,
+        reading_at: entry.logReading ? now : null,
+        created_at: now,
+        updated_at: now,
+      });
+      setEntryKeys((keys) => new Map(keys).set(entry.id, entry.requestId));
+      setPanelView("notes");
+      activateEntry(entry.id);
+      return true;
+    },
+    [journalOutbox, activateEntry, draftStillShown]
+  );
   const {
     entryDraft,
+    getEntryDraft,
     hasUnsavedEntry,
     addExcerptToEntry,
     changeEntryDraft: updateEntryDraft,
     entrySave,
     saveEntryDraft,
     openSavedEntry,
-  } = useEntryDraftStore({ ownerId: userId, create: createEntry, activate: activateEntry, autosaveReady: !authLoading && (!user ? device.loaded : convexReady) });
+  } = useEntryDraftStore({
+    ownerId: userId,
+    create: createEntry,
+    activate: activateShownEntry,
+    promote: promoteEntry,
+    navigation: navigationEpoch,
+    autosaveReady: !authLoading && (!user ? device.loaded : convexReady),
+  });
 
   useEffect(() => {
     function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -525,20 +625,29 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
 
   const startEntry = useCallback(
     (defaults: EntryDefaults) => {
+      markNavigation();
       updateEntryDraft((draft) => restartEntryDraft(draft, defaults));
       setPanelView("log");
     },
-    [updateEntryDraft]
+    [updateEntryDraft, markNavigation]
   );
 
   const openLog = useCallback(
     (source: NoteSource | null, surface: "sheet" | "panel") => {
-      updateEntryDraft((draft) => restartEntryDraft(draft, { source, logReading: !!source }));
-      setPanelView("log");
+      markNavigation();
+      const today = isPristineEntry(getEntryDraft()) && source ? latestEntryForPage(drafts, source, localDateKey()) : null;
+      if (today) {
+        activateEntry(today.id);
+        setPanelView("notes");
+        if (surface === "panel") requestEditorFocus(today.id);
+      } else {
+        updateEntryDraft((draft) => restartEntryDraft(draft, { source, logReading: !!source }));
+        setPanelView("log");
+      }
       if (surface === "sheet") setSheetOpen(true);
       else setIsPanelOpen(true);
     },
-    [updateEntryDraft]
+    [updateEntryDraft, getEntryDraft, drafts, activateEntry, requestEditorFocus, markNavigation]
   );
 
   // Kept for every existing caller (reader, dictionary, notebook). New notes are Markdown journal notes for
@@ -554,10 +663,11 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
 
   const switchDraft = useCallback(
     async (draftId: string) => {
+      markNavigation();
       setActiveDraftId(draftId);
       if (user) await setActiveDraftMutation({ draftId: draftId as DraftId });
     },
-    [user, setActiveDraftMutation]
+    [user, setActiveDraftMutation, markNavigation]
   );
 
   const clearActiveDraft = useCallback(() => {
@@ -677,52 +787,49 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
   );
 
   const addExcerptToNote = useCallback(
-    async (markdown: string, requestId: string) => {
+    async (markdown: string) => {
       const excerpt = markdown.trim();
       if (!excerpt) throw new Error("Select some text to add.");
       let noteId = activeDraftId;
-      if (panelView === "log") {
-        noteId = await addExcerptToEntry(excerpt);
+      if (panelView === "log" || activeDraftId === null) {
+        const startsEntry = draftEditors.current.size === 0;
+        noteId = await addExcerptToEntry(
+          `${excerpt}\n\n`,
+          startsEntry ? { source: captureCurrentSource(), journalDate: localDateKey() } : undefined
+        );
         if (!noteId) {
           setPanelView("log");
           setIsPanelOpen(true);
           setIsMobileOpen(true);
+          requestEditorFocus(DRAFT_FOCUS_TARGET);
           return;
         }
       }
-      if (!noteId) {
-        const input = { journalDate: localDateKey(), source: captureCurrentSource() ?? undefined, markdownBody: excerpt, logReading: false };
-        let created: { id: string | null };
-        try {
-          created = await createEntry({ ...input, requestId });
-          // The note an earlier try of this request made has since been deleted: this one is a new note.
-          if (!created.id) created = await createEntry({ ...input, requestId: newRequestId() });
-        } catch {
-          throw new Error("Couldn't start a note with that. Try again.");
-        }
-        if (!created.id) throw new Error("Couldn't start a note with that. Try again.");
-        activateEntry(created.id);
-        openBuilder();
-        return;
+      if (!noteId) return;
+      const target = activeNote?.id === noteId ? activeNote : null;
+      const summary = drafts.find((draft) => draft.id === noteId);
+      if ((target && target.status !== "draft") || (summary && summary.status !== "draft")) {
+        throw new Error("That note is published or archived, so it can't be changed. Open another note to add this.");
       }
       let stored: { body: string; revision: number } | null = null;
       if (!user) {
         const note = deviceStudy.getSnapshot().notes.find((row) => row.id === noteId && row.owner === null);
         if (!note) throw new Error("That note isn't on this device any more.");
         stored = { body: note.markdown_body ?? "", revision: note.markdown_revision ?? 0 };
+      } else if (target) {
+        stored = { body: target.markdown_body, revision: target.markdown_revision };
       }
-      // The outbox saves it (with any text typed and not yet saved), showing that save's progress in the note;
-      // otherwise it is appended on the server, after whatever the note holds there, in one write.
-      if (!queueExcerpt(journalOutbox, noteId, excerpt, stored)) {
+      if (!queueExcerpt(journalOutbox, noteId, `${excerpt}\n\n`, stored)) {
         try {
-          await tracked(addBlockMutation({ draftId: noteId as DraftId, type: "text", text: excerpt }));
+          await tracked(addBlockMutation({ draftId: noteId as DraftId, type: "text", text: excerpt, blankLineAfter: true }));
         } catch {
           throw new Error("Couldn't add that to your note. Try again.");
         }
       }
       openBuilder();
+      requestEditorFocus(noteId);
     },
-    [user, activeDraftId, panelView, addExcerptToEntry, captureCurrentSource, createEntry, activateEntry, openBuilder, journalOutbox, addBlockMutation, tracked]
+    [user, activeDraftId, activeNote, drafts, panelView, addExcerptToEntry, captureCurrentSource, openBuilder, journalOutbox, addBlockMutation, tracked, requestEditorFocus]
   );
 
   const addDictionaryBlock = useCallback(
@@ -836,10 +943,10 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       toggleMobileBuilder,
       togglePanel,
       panelView,
-      setPanelView,
+      setPanelView: changePanelView,
       openPanel,
       isSheetOpen,
-      setSheetOpen,
+      setSheetOpen: changeSheetOpen,
       readerChapter,
       registerReaderChapter,
       entryDraft,
@@ -877,8 +984,24 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       captureCurrentSource,
       createJournalNote,
       journalOutbox,
+      editorKeyFor,
+      editorFocus,
+      requestEditorFocus,
+      registerDraftEditor,
+      isDraftEditorLive,
+      markNavigation,
+      navigationEpoch,
+      draftsLoaded: draftRows !== undefined,
     }),
     [
+      editorKeyFor,
+      editorFocus,
+      requestEditorFocus,
+      registerDraftEditor,
+      isDraftEditorLive,
+      markNavigation,
+      navigationEpoch,
+      draftRows,
       dismissMobile,
       activeNote,
       currentSource,
@@ -894,10 +1017,10 @@ export function InsightBuilderProvider({ children }: { children: React.ReactNode
       toggleMobileBuilder,
       togglePanel,
       panelView,
-      setPanelView,
+      changePanelView,
       openPanel,
       isSheetOpen,
-      setSheetOpen,
+      changeSheetOpen,
       readerChapter,
       registerReaderChapter,
       entryDraft,

@@ -42,6 +42,7 @@ import type * as nativeSync from "../nativeSync.js";
 import type * as noteFolders from "../noteFolders.js";
 import type * as noteJournal from "../noteJournal.js";
 import type * as noteScriptureLinks from "../noteScriptureLinks.js";
+import type * as noteSearch from "../noteSearch.js";
 import type * as ownership from "../ownership.js";
 import type * as preferences from "../preferences.js";
 import type * as readingPlans from "../readingPlans.js";
@@ -94,6 +95,7 @@ declare const fullApi: ApiFromModules<{
   noteFolders: typeof noteFolders;
   noteJournal: typeof noteJournal;
   noteScriptureLinks: typeof noteScriptureLinks;
+  noteSearch: typeof noteSearch;
   ownership: typeof ownership;
   preferences: typeof preferences;
   readingPlans: typeof readingPlans;

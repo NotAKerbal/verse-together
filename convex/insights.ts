@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { ConvexError, v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { getViewerClerkId, requireClerkId } from "./utils";
 import {
@@ -24,6 +25,15 @@ import {
 } from "./noteJournal";
 
 import { scriptureLinksForChapter } from "./noteScriptureLinks";
+import { indexSearchText, matchesSearch, searchSnippet, searchTerms, sourceGroup } from "./noteSearch";
+
+const SEARCH_RESULTS_MAX = 50;
+const SEARCH_INDEX_CANDIDATES = 200;
+const SEARCH_LIMIT = {
+  scan: { bytes: 8 * 1024 * 1024, documents: 12_000 },
+  total: { bytes: 12 * 1024 * 1024, documents: 20_000 },
+  ranges: 2_000,
+};
 
 const insightBlockType = v.union(v.literal("scripture"), v.literal("text"), v.literal("quote"), v.literal("dictionary"));
 const insightVisibility = v.union(
@@ -233,14 +243,15 @@ function publicBlock(b: any) {
 
 // After a new block row is stored on a Markdown-backed note, its Markdown is appended to the body so the
 // body and the block snapshot never disagree about what was added.
-async function appendBlockToMarkdown(ctx: any, draft: any, block: any, now: number) {
+async function appendBlockToMarkdown(ctx: any, draft: any, block: any, now: number, blankLineAfter = false) {
   const patch: Record<string, unknown> = {
     updatedAt: now,
     lastActiveAt: now,
     markdownRevision: nextRevision(draft),
   };
   if (hasCanonicalMarkdown(draft)) {
-    patch.markdownBody = appendMarkdownChunk(draft.markdownBody, blockToMarkdown(block));
+    const chunk = blockToMarkdown(block);
+    patch.markdownBody = appendMarkdownChunk(draft.markdownBody, blankLineAfter && chunk ? `${chunk}\n\n` : chunk);
     if (patch.markdownBody.length > NOTE_MARKDOWN_MAX) throw new Error("This note is too long");
   }
   await ctx.db.patch(draft._id, patch);
@@ -736,6 +747,103 @@ export const listMyJournal = query({
   },
 });
 
+function searchBudget() {
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  let documents = 0;
+  let ranges = 0;
+  return {
+    range() {
+      ranges += 1;
+    },
+    read(value: unknown) {
+      documents += 1;
+      bytes += encoder.encode(JSON.stringify(value)).length;
+    },
+    canRead(limit: { bytes: number; documents: number }) {
+      return bytes < limit.bytes && documents < limit.documents && ranges < SEARCH_LIMIT.ranges;
+    },
+  };
+}
+
+export const searchMyJournal = query({
+  args: { query: v.string(), group: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const clerkId = await maybeClerkId(ctx);
+    const terms = searchTerms(args.query);
+    const results: Array<{ kind: "note"; id: string; snippet: string | null }> = [];
+    if (!clerkId || terms.length === 0) return { results, complete: true, limited: false };
+    const group = args.group;
+    const budget = searchBudget();
+    const seen = new Set<string>();
+    let complete = true;
+    let limited = false;
+    const full = () => results.length > SEARCH_RESULTS_MAX;
+
+    const readBlocks = async (draftId: Id<"insightDrafts">, limit: { bytes: number; documents: number }) => {
+      const blocks: Doc<"insightDraftBlocks">[] = [];
+      budget.range();
+      for await (const block of ctx.db.query("insightDraftBlocks").withIndex("by_draft_order", (q) => q.eq("draftId", draftId))) {
+        if (!budget.canRead(limit)) return null;
+        budget.read(block);
+        blocks.push(block);
+      }
+      return blocks;
+    };
+
+    const consider = async (draft: Doc<"insightDrafts">, limit: { bytes: number; documents: number }) => {
+      seen.add(draft._id);
+      let blocks: Doc<"insightDraftBlocks">[] = [];
+      if (!hasCanonicalMarkdown(draft) || (group && !draft.source)) {
+        if (!budget.canRead(limit)) return false;
+        const read = await readBlocks(draft._id, limit);
+        if (!read) return false;
+        blocks = read;
+      }
+      const fields = noteJournalFields(draft, blocks);
+      if (group && sourceGroup(fields.source).key !== group) return true;
+      if (!matchesSearch([draft.title, fields.markdown_body, fields.source?.label ?? ""].join(" "), terms)) return true;
+      results.push({ kind: "note", id: draft._id, snippet: searchSnippet(fields.markdown_body, terms) });
+      return true;
+    };
+
+    budget.range();
+    for await (const draft of ctx.db.query("insightDrafts").withIndex("by_clerk_last_active", (q) => q.eq("clerkId", clerkId)).order("desc")) {
+      if (full()) break;
+      if (!budget.canRead(SEARCH_LIMIT.scan)) {
+        complete = false;
+        break;
+      }
+      budget.read(draft);
+      if (!(await consider(draft, SEARCH_LIMIT.scan))) {
+        complete = false;
+        break;
+      }
+    }
+
+    if (!complete && !group && !full()) {
+      budget.range();
+      let candidates = 0;
+      const index = ctx.db
+        .query("insightDrafts")
+        .withSearchIndex("search_markdown", (q) => q.search("markdownBody", indexSearchText(terms)).eq("clerkId", clerkId));
+      for await (const draft of index) {
+        if (full() || candidates >= SEARCH_INDEX_CANDIDATES || !budget.canRead(SEARCH_LIMIT.total)) break;
+        candidates += 1;
+        budget.read(draft);
+        if (seen.has(draft._id)) continue;
+        if (!(await consider(draft, SEARCH_LIMIT.total))) break;
+      }
+    }
+
+    if (full()) {
+      limited = true;
+      results.length = SEARCH_RESULTS_MAX;
+    }
+    return { results, complete, limited };
+  },
+});
+
 export const setActiveDraft = mutation({
   args: { draftId: v.id("insightDrafts") },
   handler: async (ctx, args) => {
@@ -835,6 +943,7 @@ export const addBlock = mutation({
     linkUrl: v.optional(v.string()),
     scriptureRef: v.optional(scriptureRefValidator),
     dictionaryMeta: v.optional(dictionaryMetaValidator),
+    blankLineAfter: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const clerkId = await requireClerkId(ctx);
@@ -855,6 +964,7 @@ export const addBlock = mutation({
       highlightWordIndices: args.highlightWordIndices,
       linkUrl: args.linkUrl?.trim() || undefined,
       scriptureRef: args.scriptureRef,
+      blankLineAfter: args.blankLineAfter || undefined,
       dictionaryMeta: args.dictionaryMeta
         ? {
             edition: args.dictionaryMeta.edition,
@@ -867,7 +977,7 @@ export const addBlock = mutation({
       updatedAt: now,
     };
     const id = await ctx.db.insert("insightDraftBlocks", block);
-    await appendBlockToMarkdown(ctx, draft, block, now);
+    await appendBlockToMarkdown(ctx, draft, block, now, args.blankLineAfter ?? false);
     return { id };
   },
 });

@@ -62,6 +62,8 @@ export type JournalWorkspaceProps = {
   headerAccessory?: ReactNode;
   /** Shown under the selected day's New note (its unsaved entry, once started). */
   dayActions?: ReactNode;
+  search?: ReactNode;
+  results?: ReactNode;
 };
 
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
@@ -339,6 +341,8 @@ export default function JournalWorkspace({
   headerAccessory,
   dayActions,
   goalControls,
+  search,
+  results,
 }: JournalWorkspaceProps) {
   const [month, setMonth] = useState(() => monthKeyOf(selectedDate));
   // Follow a selection made from outside (Today, opening a note from another day) to its month.
@@ -491,6 +495,11 @@ export default function JournalWorkspace({
         ) : null}
         {noteOpen ? (
           openNoteSection("min-h-[60dvh] p-4")
+        ) : results && stage === "calendar" ? (
+          <>
+            {search}
+            {results}
+          </>
         ) : stage === "day" ? (
           <section aria-labelledby={chooserHeadingId} className="space-y-3">
             <div className="space-y-2">
@@ -505,6 +514,7 @@ export default function JournalWorkspace({
           </section>
         ) : (
           <>
+          {search}
           {invitation}
           <div className="panel-card rounded-xl">
           <MonthCalendar
@@ -537,6 +547,7 @@ export default function JournalWorkspace({
         className={`${styles.stage} min-h-0 lg:h-[calc(100dvh-var(--header-height)-3.1rem)] lg:min-h-[30rem]`}
       >
         <div className={`panel-card rounded-xl ${styles.calendar}`} inert={noteOpen}>
+          {search ? <div className="px-4 pt-4">{search}</div> : null}
           <MonthCalendar
             month={month}
             onMonth={setMonth}
@@ -551,8 +562,8 @@ export default function JournalWorkspace({
         </div>
         <section
           ref={chooserRegion}
-          aria-labelledby={noteOpen ? undefined : chooserHeadingId}
-          aria-label={noteOpen ? `Entries for ${dayName}` : undefined}
+          aria-labelledby={noteOpen || results ? undefined : chooserHeadingId}
+          aria-label={noteOpen ? `Entries for ${dayName}` : results ? "Search results" : undefined}
           className={styles.chooser}
         >
           <div aria-hidden="true" className={`panel-card rounded-[20px] ${styles.chooserCard}`} />
@@ -580,17 +591,23 @@ export default function JournalWorkspace({
                     {isToday ? <span className="text-sm font-bold text-[color:var(--accent-rubric)]">Today</span> : null}
                   </h2>
                 </div>
-              ) : (
+              ) : results ? null : (
                 chooserHeader
               )}
-              {noteOpen ? dayButtons : null}
+              {noteOpen && !results ? dayButtons : null}
             </div>
-            {!noteOpen ? invitation : null}
-            {!noteOpen ? dayButtons : null}
-            {dayError}
-            {!noteOpen ? journalHeading : null}
-            {dayBody(true)}
-            {!noteOpen ? revisit : null}
+            {results ? (
+              results
+            ) : (
+              <>
+                {!noteOpen ? invitation : null}
+                {!noteOpen ? dayButtons : null}
+                {dayError}
+                {!noteOpen ? journalHeading : null}
+                {dayBody(true)}
+                {!noteOpen ? revisit : null}
+              </>
+            )}
           </div>
         </section>
         <section
