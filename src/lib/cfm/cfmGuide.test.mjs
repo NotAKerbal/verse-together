@@ -42,8 +42,8 @@ const SOURCE_FILES = {
   "content/cfm/2026-11-09-daniel-1-7.md": ["b3a718c323f32b53ebe0141dbc0bc694514d1087680986fe2d0bce52e3803c84", 164218],
   "content/cfm/2026-11-16-hosea-1-6-10-14-joel.md": ["5284a088f0fe3b6d404e7ebab849e60d4240f23968812cba516d5593bbaf5f0c", 171522],
   "content/cfm/2026-11-23-amos-obadiah-jonah.md": ["5bc5cce39bc1f459b23f3b30abba906ed4a09734f031d93cdd7fcc146f00270c", 153738],
-  "content/cfm/2026-11-30-micah-nahum-habakkuk-zephaniah.md": ["114772bdc49db305a8c7f463968de251090a28e608a2b57815f809912cafb53c", 195718],
-  "content/cfm/guides.json": ["3372f4486ca50ce7aadbe208d59dd1d4521ef2fd1b811e7f373c530190fba5a7", 6146],
+  "content/cfm/2026-11-30-micah-nahum-habakkuk-zephaniah.md": ["921d6c7ca9e7ee745b4c298ffbab7dde726521862db1e0e1ca18538dd52dbb99", 208284],
+  "content/cfm/guides.json": ["e73a222244e3a7748d632cd29cc02c46c0a15ae09841957e29ae87b305e4de66", 6146],
   "public/cfm/art/bloch-gethsemane.webp": ["662fae8d460212a7463c5ac3a8eaedd9baef03fa6ef08604eeb4de00f19ce1a2", 71832],
   "public/cfm/art/tissot-good-shepherd.webp": ["c12267233200e7b1a19bc7712a231282d390f1ad1ef26d0e9a506eab802bf463", 49526],
 };
