@@ -32,14 +32,18 @@ const sha256 = (file) => createHash("sha256").update(fs.readFileSync(path.join(r
 // Pinned from the verified source bundle (NotAKerbal/isaac-stuff-homepage@52975b1c4b78c34a1c0d7af365422455b71148e4).
 // Isaiah 58–66 guide and updated manifest from NotAKerbal/isaac-stuff-homepage@d7dd5c3edf5dc620d07de41909fd8eac563a32ef.
 // Jeremiah guide (October 19), matching its isaacstuff publication.
-// Jeremiah 31–33; 36–39; Lamentations 1; 3 guide (October 26) and the current five-guide manifest, imported byte-identically from isaacstuff.
 const SOURCE_FILES = {
   "content/cfm/2026-09-28-isaiah-40-49.md": ["714cfbaa5b5bc1c55a938d530b077f8008f0f886c455e6aee2156c51c04e5604", 75234],
   "content/cfm/2026-10-05-isaiah-50-57.md": ["b94def284cb09ac079a1831a30aa83a0ec45832efb8c9483e9a910f187ac10e5", 145604],
   "content/cfm/2026-10-12-isaiah-58-66.md": ["3b961a70aa9deb9af3f04ae266193ad5af0f3062e426932acf44bd48ea1f2c5d", 74659],
   "content/cfm/2026-10-19-jeremiah-1-3-7-16-18-20.md": ["e2a55290b045c2786a64daed1bcbbed822d734e16997b636cbcfa78e293b5880", 85627],
   "content/cfm/2026-10-26-jeremiah-31-33-36-39-lamentations-1-3.md": ["e6c3e669c181420edafae9da5ba1a5fc9ed38deaff921d7c7008e5806f43b237", 133565],
-  "content/cfm/guides.json": ["f06a33c380a472955d31986e62beaf85a251deb9df3311f364c73b4caff85752", 2740],
+  "content/cfm/2026-11-02-ezekiel-1-3-33-34-36-37-47.md": ["da21527882a9cfc600caf3364c1b07242be74bcf10bc5ba3bea3581795146f1c", 123572],
+  "content/cfm/2026-11-09-daniel-1-7.md": ["b3a718c323f32b53ebe0141dbc0bc694514d1087680986fe2d0bce52e3803c84", 164218],
+  "content/cfm/2026-11-16-hosea-1-6-10-14-joel.md": ["5284a088f0fe3b6d404e7ebab849e60d4240f23968812cba516d5593bbaf5f0c", 171522],
+  "content/cfm/2026-11-23-amos-obadiah-jonah.md": ["5bc5cce39bc1f459b23f3b30abba906ed4a09734f031d93cdd7fcc146f00270c", 153738],
+  "content/cfm/2026-11-30-micah-nahum-habakkuk-zephaniah.md": ["b3a90294a03a5d0649e3c3100179e28e79131f91dc8749347317d859b46dc743", 209434],
+  "content/cfm/guides.json": ["bc461ea06c64ca05c48eb8d324c4c201c0f4deab2ead9598524614c010e92423", 6146],
   "public/cfm/art/bloch-gethsemane.webp": ["662fae8d460212a7463c5ac3a8eaedd9baef03fa6ef08604eeb4de00f19ce1a2", 71832],
   "public/cfm/art/tissot-good-shepherd.webp": ["c12267233200e7b1a19bc7712a231282d390f1ad1ef26d0e9a506eab802bf463", 49526],
 };
@@ -51,6 +55,11 @@ const late = parsed.get("2026-10-05-isaiah-50-57");
 const latest = parsed.get("2026-10-12-isaiah-58-66");
 const jeremiah = parsed.get("2026-10-19-jeremiah-1-3-7-16-18-20");
 const mixed = parsed.get("2026-10-26-jeremiah-31-33-36-39-lamentations-1-3");
+const ezekiel = parsed.get("2026-11-02-ezekiel-1-3-33-34-36-37-47");
+const daniel = parsed.get("2026-11-09-daniel-1-7");
+const hosea = parsed.get("2026-11-16-hosea-1-6-10-14-joel");
+const amos = parsed.get("2026-11-23-amos-obadiah-jonah");
+const micah = parsed.get("2026-11-30-micah-nahum-habakkuk-zephaniah");
 
 test("scripture-first fragments retain every reader byte, anchor, source, and artwork in source order", () => {
   for (const guide of parsed.values()) {
@@ -185,7 +194,7 @@ test("every guide splits into introduction, reader, and closing sections, losing
   const closes = (html) => (html.match(/<\/section>/g) ?? []).length;
   const opens = (guide, chapter, item) =>
     `<section class="cfm-section" data-kind="chapter" data-chapter="${chapter}" aria-labelledby="${item.id}">`;
-  assert.equal(parsed.size, 5);
+  assert.equal(parsed.size, 10);
   for (const guide of parsed.values()) {
     const name = guide.title;
     const parts = { introduction: guide.introductionHtml, reader: guide.readerHtml, closing: guide.closingHtml };
@@ -353,6 +362,7 @@ test("the guides' Gospel Library scripture citations preview their passages; oth
     ["Mosiah 18:10, 13", "https://www.churchofjesuschrist.org/study/scriptures/bofm/mosiah/18?lang=eng&id=p10#p10"],
     ["2 Kings 22:11, 19", "https://www.churchofjesuschrist.org/study/scriptures/ot/2-kgs/22?lang=eng&id=p11#p11"],
     ["Jeremiah 27–28", "https://www.churchofjesuschrist.org/study/scriptures/ot/jer/28?lang=eng&id=p13-p14#p13"],
+    ["2 Kings 9–10", "https://www.churchofjesuschrist.org/study/scriptures/ot/2-kgs/9?lang=eng"],
   ]);
   const seen = new Map(Array.from(complex.keys(), (label) => [label, 0]));
   let narrowed = 0;
@@ -687,7 +697,12 @@ test("each guide belongs to the schedule week whose start it links from", () => 
     const week = getComeFollowMeWeekByStart(guide.startDate);
     assert.ok(week, guide.slug);
     assert.equal(week.end, guide.endDate);
-    assert.equal(week.block, guide.scripture);
+    const range = guideRange(guide.scripture);
+    assert.ok(range, guide.slug);
+    const weekChapters = week.refs.flatMap((ref) =>
+      Array.from({ length: ref.to - ref.from + 1 }, (_, index) => `${ref.volume} ${ref.book} ${ref.from + index}`)
+    );
+    assert.deepEqual(range.entries.map((entry) => `${entry.volume} ${entry.slug} ${entry.chapter}`), weekChapters, guide.slug);
   }
   assert.equal(getComeFollowMeWeekByStart("2026-10-06"), null);
   assert.equal(new Set(COME_FOLLOW_ME_WEEKS.map((week) => week.start)).size, COME_FOLLOW_ME_WEEKS.length);
@@ -1003,4 +1018,289 @@ test("the October 26 guide pairs Jeremiah 31–33, 36–39 and Lamentations 1, 3
   for (const [anchor, key] of locals) {
     if (anchor.startsWith("scripture-jeremiah-")) assert.ok(key < lam1, anchor);
   }
+});
+
+test("the November 2 guide pairs Ezekiel 1–3, 33–34, 36–37, and 47, covering each of their 218 verses once", () => {
+  const bundle = oldTestament();
+  const chapters = [1, 2, 3, 33, 34, 36, 37, 47];
+  const { entries } = ezekiel.range;
+  assert.equal(guides.find((guide) => guide.slug === "2026-11-02-ezekiel-1-3-33-34-36-37-47").scripture, "Ezekiel 1–3; 33–34; 36–37; 47");
+  assert.deepEqual(guideRange("Ezekiel 1–3; 33–34; 36–37; 47").chapters, chapters);
+  assert.deepEqual(entries.map((entry) => [entry.book, entry.slug, entry.volume, entry.chapter]), chapters.map((chapter) => ["Ezekiel", "ezekiel", "oldtestament", chapter]));
+  assert.deepEqual(ezekiel.range.chapters, chapters);
+  assert.deepEqual(entries.map((entry) => entry.key), chapters);
+  assert.deepEqual(ezekiel.readerSections.filter((section) => section.chapter != null).map((section) => section.chapter), chapters);
+  for (const section of ezekiel.readerSections) {
+    for (const block of section.blocks) {
+      if (block.passage) assert.equal(block.passage.chapter, section.chapter, block.id);
+    }
+  }
+  for (const chapter of chapters) {
+    const item = ezekiel.toc.find((toc) => toc.kind === "chapter" && toc.book === "Ezekiel" && Number(toc.number) === chapter);
+    assert.ok(item, `Ezekiel ${chapter}`);
+    assert.equal(item.part, "reader", `Ezekiel ${chapter}`);
+  }
+  const paired = Array.from(ezekiel.html.matchAll(/<section class="cfm-section" data-kind="chapter" data-chapter="(\d+)"/g), (match) => Number(match[1]));
+  assert.deepEqual(paired, chapters);
+  assert.equal(ezekiel.html, ezekiel.introductionHtml + ezekiel.readerHtml + ezekiel.closingHtml);
+  for (const outside of [ezekiel.introductionHtml, ezekiel.closingHtml]) {
+    assert.ok(!/data-chapter="\d+" aria-labelledby/.test(outside));
+    assert.ok(!outside.includes("data-cfm-passage"));
+  }
+  assert.equal(ezekiel.passages.length, 86);
+  const counts = chapters.map((chapter) => verseCount(bundle, "Ezekiel", chapter));
+  assert.deepEqual(counts, [28, 10, 27, 33, 31, 38, 28, 23]);
+  assert.equal(counts.reduce((sum, count) => sum + count, 0), 218);
+  const covered = new Map();
+  for (const passage of ezekiel.passages) {
+    const index = chapters.indexOf(passage.chapter);
+    assert.ok(index >= 0, passage.id);
+    assert.ok(passage.first >= 1 && passage.last >= passage.first && passage.last <= counts[index], passage.id);
+    assert.ok(ezekiel.readerHtml.includes(` id="${passage.id}"`), passage.id);
+    for (let verse = passage.firstHalf === "b" ? passage.first + 1 : passage.first; verse <= passage.last; verse += 1) {
+      covered.set(`${passage.chapter}:${verse}`, (covered.get(`${passage.chapter}:${verse}`) ?? 0) + 1);
+    }
+  }
+  chapters.forEach((chapter, index) => {
+    for (let verse = 1; verse <= counts[index]; verse += 1) {
+      assert.equal(covered.get(`${chapter}:${verse}`), 1, `Ezekiel ${chapter}:${verse}`);
+    }
+  });
+  assert.equal(covered.size, 218);
+  const local = new Set(Array.from(ezekiel.html.matchAll(/href="#scripture-ezekiel-(\d+)/g), (match) => Number(match[1])));
+  assert.deepEqual([...local].sort((a, b) => a - b), chapters);
+  assert.equal(rangeLabel(entries), "Ezekiel 1, 2, 3, 33, 34, 36, 37, 47");
+});
+
+test("the November 9 guide pairs Daniel 1–7, covering each of its 224 verses once", () => {
+  const bundle = oldTestament();
+  const chapters = [1, 2, 3, 4, 5, 6, 7];
+  const { entries } = daniel.range;
+  assert.equal(guides.find((guide) => guide.slug === "2026-11-09-daniel-1-7").scripture, "Daniel 1–7");
+  assert.deepEqual(guideRange("Daniel 1–7").chapters, chapters);
+  assert.deepEqual(entries.map((entry) => [entry.book, entry.slug, entry.volume, entry.chapter]), chapters.map((chapter) => ["Daniel", "daniel", "oldtestament", chapter]));
+  assert.deepEqual(daniel.range.chapters, chapters);
+  assert.deepEqual(entries.map((entry) => entry.key), chapters);
+  assert.deepEqual(daniel.readerSections.filter((section) => section.chapter != null).map((section) => section.chapter), chapters);
+  for (const section of daniel.readerSections) {
+    for (const block of section.blocks) {
+      if (block.passage) assert.equal(block.passage.chapter, section.chapter, block.id);
+    }
+  }
+  for (const chapter of chapters) {
+    const item = daniel.toc.find((toc) => toc.kind === "chapter" && toc.book === "Daniel" && Number(toc.number) === chapter);
+    assert.ok(item, `Daniel ${chapter}`);
+    assert.equal(item.part, "reader", `Daniel ${chapter}`);
+  }
+  const paired = Array.from(daniel.html.matchAll(/<section class="cfm-section" data-kind="chapter" data-chapter="(\d+)"/g), (match) => Number(match[1]));
+  assert.deepEqual(paired, chapters);
+  assert.equal(daniel.html, daniel.introductionHtml + daniel.readerHtml + daniel.closingHtml);
+  for (const outside of [daniel.introductionHtml, daniel.closingHtml]) {
+    assert.ok(!/data-chapter="\d+" aria-labelledby/.test(outside));
+    assert.ok(!outside.includes("data-cfm-passage"));
+  }
+  assert.equal(daniel.passages.length, 97);
+  const counts = chapters.map((chapter) => verseCount(bundle, "Daniel", chapter));
+  assert.deepEqual(counts, [21, 49, 30, 37, 31, 28, 28]);
+  assert.equal(counts.reduce((sum, count) => sum + count, 0), 224);
+  const covered = new Map();
+  for (const passage of daniel.passages) {
+    const index = chapters.indexOf(passage.chapter);
+    assert.ok(index >= 0, passage.id);
+    assert.ok(passage.first >= 1 && passage.last >= passage.first && passage.last <= counts[index], passage.id);
+    assert.ok(daniel.readerHtml.includes(` id="${passage.id}"`), passage.id);
+    for (let verse = passage.firstHalf === "b" ? passage.first + 1 : passage.first; verse <= passage.last; verse += 1) {
+      covered.set(`${passage.chapter}:${verse}`, (covered.get(`${passage.chapter}:${verse}`) ?? 0) + 1);
+    }
+  }
+  chapters.forEach((chapter, index) => {
+    for (let verse = 1; verse <= counts[index]; verse += 1) {
+      assert.equal(covered.get(`${chapter}:${verse}`), 1, `Daniel ${chapter}:${verse}`);
+    }
+  });
+  assert.equal(covered.size, 224);
+  const local = new Set(Array.from(daniel.html.matchAll(/href="#scripture-daniel-(\d+)/g), (match) => Number(match[1])));
+  assert.deepEqual([...local].sort((a, b) => a - b), chapters);
+  assert.equal(rangeLabel(entries), "Daniel 1–7");
+});
+
+test("the November 16 guide pairs Hosea 1–6, 10–14 and Joel 1–3, covering each of their 223 verses once", () => {
+  const bundle = oldTestament();
+  const { entries } = hosea.range;
+  const joel = [rangeKey(1, 1), rangeKey(1, 2), rangeKey(1, 3)];
+  assert.equal(getComeFollowMeWeekByStart("2026-11-16").block, "Hosea 1–6; 10–14; Joel");
+  assert.equal(guides.find((guide) => guide.slug === "2026-11-16-hosea-1-6-10-14-joel").scripture, "Hosea 1–6; 10–14; Joel 1–3");
+  const expected = [1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14].map((chapter) => ["Hosea", chapter]).concat([1, 2, 3].map((chapter) => ["Joel", chapter]));
+  assert.deepEqual(entries.map((entry) => [entry.book, entry.chapter]), expected);
+  assert.deepEqual(hosea.range.chapters, [1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, ...joel]);
+  assert.deepEqual(hosea.readerSections.filter((section) => section.chapter != null).map((section) => section.chapter), hosea.range.chapters);
+  const order = hosea.readerSections.map((section) => section.chapter ?? section.id);
+  assert.deepEqual(order.slice(5, 8), [6, "between-the-chapters-hosea-7-9", 10]);
+  for (const chapter of [7, 8, 9]) assert.ok(!hosea.range.chapters.includes(chapter), `Hosea ${chapter}`);
+  for (const section of hosea.readerSections) {
+    for (const block of section.blocks) {
+      if (block.passage) assert.equal(block.passage.chapter, section.chapter, block.id);
+    }
+  }
+  for (const entry of entries) {
+    const item = hosea.toc.find((toc) => toc.kind === "chapter" && toc.book === entry.book && Number(toc.number) === entry.chapter);
+    assert.ok(item, `${entry.book} ${entry.chapter}`);
+    assert.equal(item.part, "reader", `${entry.book} ${entry.chapter}`);
+  }
+  const paired = Array.from(hosea.html.matchAll(/<section class="cfm-section" data-kind="chapter" data-chapter="(\d+)"/g), (match) => Number(match[1]));
+  assert.deepEqual(paired, entries.map((entry) => entry.key));
+  assert.equal(hosea.html, hosea.introductionHtml + hosea.readerHtml + hosea.closingHtml);
+  for (const outside of [hosea.introductionHtml, hosea.closingHtml]) {
+    assert.ok(!/data-chapter="\d+" aria-labelledby/.test(outside));
+    assert.ok(!outside.includes("data-cfm-passage"));
+  }
+  assert.equal(hosea.passages.length, 74);
+  const counts = entries.map((entry) => verseCount(bundle, entry.book, entry.chapter));
+  assert.deepEqual(counts, [11, 23, 5, 19, 15, 11, 15, 12, 14, 16, 9, 20, 32, 21]);
+  assert.equal(counts.reduce((sum, count) => sum + count, 0), 223);
+  const covered = new Map();
+  for (const passage of hosea.passages) {
+    const index = entries.findIndex((entry) => entry.key === passage.chapter);
+    assert.ok(index >= 0, passage.id);
+    assert.ok(passage.first >= 1 && passage.last >= passage.first && passage.last <= counts[index], passage.id);
+    assert.ok(hosea.readerHtml.includes(` id="${passage.id}"`), passage.id);
+    for (let verse = passage.firstHalf === "b" ? passage.first + 1 : passage.first; verse <= passage.last; verse += 1) {
+      const name = `${entries[index].slug} ${entries[index].chapter}:${verse}`;
+      covered.set(name, (covered.get(name) ?? 0) + 1);
+    }
+  }
+  entries.forEach((entry, index) => {
+    for (let verse = 1; verse <= counts[index]; verse += 1) {
+      assert.equal(covered.get(`${entry.slug} ${entry.chapter}:${verse}`), 1, `${entry.book} ${entry.chapter}:${verse}`);
+    }
+  });
+  assert.equal(covered.size, 223);
+  const locals = Array.from(hosea.html.matchAll(/data-cfm-local href="#([^"]+)" data-chapter="(\d+)"/g), ([, anchor, key]) => [anchor, Number(key)]);
+  for (const [anchor, key] of locals) assert.equal(parseRangeAnchor(anchor, entries)?.chapter, key, anchor);
+  const joelKeys = new Set(locals.filter(([anchor]) => anchor.startsWith("scripture-joel-")).map(([, key]) => key));
+  assert.deepEqual([...joelKeys].sort((a, b) => a - b), joel);
+});
+
+test("the November 23 guide pairs Amos 1–9, Obadiah 1 and Jonah 1–4, covering each of their 215 verses once", () => {
+  const bundle = oldTestament();
+  const { entries } = amos.range;
+  const obadiah = [rangeKey(1, 1)];
+  const jonah = [rangeKey(2, 1), rangeKey(2, 2), rangeKey(2, 3), rangeKey(2, 4)];
+  assert.equal(getComeFollowMeWeekByStart("2026-11-23").block, "Amos; Obadiah; Jonah");
+  assert.equal(guides.find((guide) => guide.slug === "2026-11-23-amos-obadiah-jonah").scripture, "Amos 1–9; Obadiah 1; Jonah 1–4");
+  const expected = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((chapter) => ["Amos", chapter]).concat([["Obadiah", 1]], [1, 2, 3, 4].map((chapter) => ["Jonah", chapter]));
+  assert.deepEqual(entries.map((entry) => [entry.book, entry.chapter]), expected);
+  assert.deepEqual(amos.range.chapters, [1, 2, 3, 4, 5, 6, 7, 8, 9, ...obadiah, ...jonah]);
+  assert.deepEqual(amos.readerSections.filter((section) => section.chapter != null).map((section) => section.chapter), amos.range.chapters);
+  for (const section of amos.readerSections) {
+    for (const block of section.blocks) {
+      if (block.passage) assert.equal(block.passage.chapter, section.chapter, block.id);
+    }
+  }
+  for (const entry of entries) {
+    const item = amos.toc.find((toc) => toc.kind === "chapter" && toc.book === entry.book && Number(toc.number) === entry.chapter);
+    assert.ok(item, `${entry.book} ${entry.chapter}`);
+    assert.equal(item.part, "reader", `${entry.book} ${entry.chapter}`);
+  }
+  const paired = Array.from(amos.html.matchAll(/<section class="cfm-section" data-kind="chapter" data-chapter="(\d+)"/g), (match) => Number(match[1]));
+  assert.deepEqual(paired, entries.map((entry) => entry.key));
+  assert.equal(amos.html, amos.introductionHtml + amos.readerHtml + amos.closingHtml);
+  for (const outside of [amos.introductionHtml, amos.closingHtml]) {
+    assert.ok(!/data-chapter="\d+" aria-labelledby/.test(outside));
+    assert.ok(!outside.includes("data-cfm-passage"));
+  }
+  assert.equal(amos.passages.length, 72);
+  const counts = entries.map((entry) => verseCount(bundle, entry.book, entry.chapter));
+  assert.deepEqual(counts, [15, 16, 15, 13, 27, 14, 17, 14, 15, 21, 17, 10, 10, 11]);
+  assert.equal(counts.reduce((sum, count) => sum + count, 0), 215);
+  const covered = new Map();
+  for (const passage of amos.passages) {
+    const index = entries.findIndex((entry) => entry.key === passage.chapter);
+    assert.ok(index >= 0, passage.id);
+    assert.ok(passage.first >= 1 && passage.last >= passage.first && passage.last <= counts[index], passage.id);
+    assert.ok(amos.readerHtml.includes(` id="${passage.id}"`), passage.id);
+    for (let verse = passage.firstHalf === "b" ? passage.first + 1 : passage.first; verse <= passage.last; verse += 1) {
+      const name = `${entries[index].slug} ${entries[index].chapter}:${verse}`;
+      covered.set(name, (covered.get(name) ?? 0) + 1);
+    }
+  }
+  entries.forEach((entry, index) => {
+    for (let verse = 1; verse <= counts[index]; verse += 1) {
+      assert.equal(covered.get(`${entry.slug} ${entry.chapter}:${verse}`), 1, `${entry.book} ${entry.chapter}:${verse}`);
+    }
+  });
+  assert.equal(covered.size, 215);
+  const locals = Array.from(amos.html.matchAll(/data-cfm-local href="#([^"]+)" data-chapter="(\d+)"/g), ([, anchor, key]) => [anchor, Number(key)]);
+  for (const [anchor, key] of locals) assert.equal(parseRangeAnchor(anchor, entries)?.chapter, key, anchor);
+  const jonahKeys = new Set(locals.filter(([anchor]) => anchor.startsWith("scripture-jonah-")).map(([, key]) => key));
+  for (const key of jonahKeys) assert.ok(jonah.includes(key), String(key));
+  const obadiahKeys = new Set(locals.filter(([anchor]) => anchor.startsWith("scripture-obadiah-")).map(([, key]) => key));
+  for (const key of obadiahKeys) assert.ok(obadiah.includes(key), String(key));
+  assert.ok(jonahKeys.size > 0 && locals.length > 0, `${locals.length} local links`);
+});
+
+test("the November 30 guide pairs Micah 1–7, Nahum 1–3, Habakkuk 1–3 and Zephaniah 1–3, covering each of their 261 verses once", () => {
+  const bundle = oldTestament();
+  const { entries } = micah.range;
+  const nahum = [rangeKey(1, 1), rangeKey(1, 2), rangeKey(1, 3)];
+  const habakkuk = [rangeKey(2, 1), rangeKey(2, 2), rangeKey(2, 3)];
+  const zephaniah = [rangeKey(3, 1), rangeKey(3, 2), rangeKey(3, 3)];
+  assert.equal(getComeFollowMeWeekByStart("2026-11-30").block, "Micah; Nahum; Habakkuk; Zephaniah");
+  assert.equal(guides.find((guide) => guide.slug === "2026-11-30-micah-nahum-habakkuk-zephaniah").scripture, "Micah 1–7; Nahum 1–3; Habakkuk 1–3; Zephaniah 1–3");
+  const expected = [1, 2, 3, 4, 5, 6, 7]
+    .map((chapter) => ["Micah", chapter])
+    .concat(
+      [1, 2, 3].map((chapter) => ["Nahum", chapter]),
+      [1, 2, 3].map((chapter) => ["Habakkuk", chapter]),
+      [1, 2, 3].map((chapter) => ["Zephaniah", chapter])
+    );
+  assert.deepEqual(entries.map((entry) => [entry.book, entry.chapter]), expected);
+  assert.deepEqual(micah.range.chapters, [1, 2, 3, 4, 5, 6, 7, ...nahum, ...habakkuk, ...zephaniah]);
+  assert.deepEqual(micah.readerSections.filter((section) => section.chapter != null).map((section) => section.chapter), micah.range.chapters);
+  for (const section of micah.readerSections) {
+    for (const block of section.blocks) {
+      if (block.passage) assert.equal(block.passage.chapter, section.chapter, block.id);
+    }
+  }
+  for (const entry of entries) {
+    const item = micah.toc.find((toc) => toc.kind === "chapter" && toc.book === entry.book && Number(toc.number) === entry.chapter);
+    assert.ok(item, `${entry.book} ${entry.chapter}`);
+    assert.equal(item.part, "reader", `${entry.book} ${entry.chapter}`);
+  }
+  const paired = Array.from(micah.html.matchAll(/<section class="cfm-section" data-kind="chapter" data-chapter="(\d+)"/g), (match) => Number(match[1]));
+  assert.deepEqual(paired, entries.map((entry) => entry.key));
+  assert.equal(micah.html, micah.introductionHtml + micah.readerHtml + micah.closingHtml);
+  for (const outside of [micah.introductionHtml, micah.closingHtml]) {
+    assert.ok(!/data-chapter="\d+" aria-labelledby/.test(outside));
+    assert.ok(!outside.includes("data-cfm-passage"));
+  }
+  assert.equal(micah.passages.length, 88);
+  const counts = entries.map((entry) => verseCount(bundle, entry.book, entry.chapter));
+  assert.deepEqual(counts, [16, 13, 12, 13, 15, 16, 20, 15, 13, 19, 17, 20, 19, 18, 15, 20]);
+  assert.equal(counts.reduce((sum, count) => sum + count, 0), 261);
+  const covered = new Map();
+  for (const passage of micah.passages) {
+    const index = entries.findIndex((entry) => entry.key === passage.chapter);
+    assert.ok(index >= 0, passage.id);
+    assert.ok(passage.first >= 1 && passage.last >= passage.first && passage.last <= counts[index], passage.id);
+    assert.ok(micah.readerHtml.includes(` id="${passage.id}"`), passage.id);
+    for (let verse = passage.firstHalf === "b" ? passage.first + 1 : passage.first; verse <= passage.last; verse += 1) {
+      const name = `${entries[index].slug} ${entries[index].chapter}:${verse}`;
+      covered.set(name, (covered.get(name) ?? 0) + 1);
+    }
+  }
+  entries.forEach((entry, index) => {
+    for (let verse = 1; verse <= counts[index]; verse += 1) {
+      assert.equal(covered.get(`${entry.slug} ${entry.chapter}:${verse}`), 1, `${entry.book} ${entry.chapter}:${verse}`);
+    }
+  });
+  assert.equal(covered.size, 261);
+  const locals = Array.from(micah.html.matchAll(/data-cfm-local href="#([^"]+)" data-chapter="(\d+)"/g), ([, anchor, key]) => [anchor, Number(key)]);
+  for (const [anchor, key] of locals) assert.equal(parseRangeAnchor(anchor, entries)?.chapter, key, anchor);
+  for (const [book, keys] of [["nahum", nahum], ["habakkuk", habakkuk], ["zephaniah", zephaniah]]) {
+    const bookKeys = new Set(locals.filter(([anchor]) => anchor.startsWith(`scripture-${book}-`)).map(([, key]) => key));
+    assert.ok(bookKeys.size > 0, book);
+    for (const key of bookKeys) assert.ok(keys.includes(key), `${book} ${key}`);
+  }
+  assert.ok(locals.length > 0, `${locals.length} local links`);
 });
