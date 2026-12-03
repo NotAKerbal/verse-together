@@ -215,9 +215,10 @@ describe("selection menus", () => {
 
   test("the chapter reader hides its menu during a gesture and doesn't dismiss the selection mid-gesture", () => {
     const reader = source("components/ChapterReader.tsx");
-    expect(reader).toContain("watchSelectionGesture(setIsSelectionGestureActive)");
-    expect(reader).toContain("hasSelection && !isSelectionGestureActive && !isCustomTouchSelecting");
-    expect(reader).toMatch(/function onScrollDismiss\(\) \{\s+if \(isSelectionGestureActive \|\| isCustomTouchSelecting/);
+    const selection = source("features/reader/useChapterSelection.ts");
+    expect(selection).toContain("watchSelectionGesture(setIsSelectionGestureActive)");
+    expect(selection).toContain("hasSelection && !isSelectionGestureActive && !isCustomTouchSelecting");
+    expect(selection).toMatch(/function onScrollDismiss\(\) \{\s+if \(isSelectionGestureActive \|\| isCustomTouchSelecting/);
     expect(reader).toContain("onTouchCancel={onTouchCancel}");
   });
 
