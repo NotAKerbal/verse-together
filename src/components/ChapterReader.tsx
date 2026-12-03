@@ -582,6 +582,7 @@ export default function ChapterReader({
 
   function onTouchCancel() {
     selection.touch.onTouchCancel();
+    swipe.onTouchCancel();
   }
 
   function onOpenExplore() {

@@ -57,6 +57,14 @@ export function useChapterSwipeNav({ prevHref, nextHref, onNavigate }: UseChapte
     touchStartTime.current = null;
   }, []);
 
+  const onTouchCancel = useCallback(() => {
+    cancelTouch();
+    if (!leavingRef.current) {
+      setIsDragging(false);
+      setDragDx(0);
+    }
+  }, [cancelTouch]);
+
   const onTouchStart = useCallback((e: ReactTouchEvent) => {
     const t = e.changedTouches[0];
     touchStartX.current = t.clientX;
@@ -146,6 +154,7 @@ export function useChapterSwipeNav({ prevHref, nextHref, onNavigate }: UseChapte
     onTouchStart,
     onTouchMove,
     onTouchEnd,
+    onTouchCancel,
     onTransitionEnd,
   };
 }

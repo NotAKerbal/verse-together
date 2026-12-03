@@ -624,11 +624,11 @@ export function useChapterSelection({
         if (!wordSelection) return;
         const nextWordRange = normalizeWordRange(wordSelection, wordSelection);
 
-        customSelectionAnchorRef.current = wordSelection;
         customWordRangeRef.current = null;
+        if (!applyCustomWordRange(nextWordRange, { haptic: false })) return;
+        customSelectionAnchorRef.current = wordSelection;
         customSelectionActiveRef.current = true;
         setIsCustomTouchSelecting(true);
-        if (!applyCustomWordRange(nextWordRange, { haptic: false })) return;
         onLongPressStartRef.current();
         window.getSelection?.()?.removeAllRanges();
         triggerSelectionHaptic(10);
@@ -707,6 +707,7 @@ export function useChapterSelection({
     setIsCustomTouchSelecting(true);
     triggerSelectionHaptic(10);
     lastEdgeScrollAtRef.current = 0;
+    event.stopPropagation();
     event.preventDefault();
   }, []);
 
