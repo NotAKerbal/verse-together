@@ -1,7 +1,10 @@
-// @ts-nocheck
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { findDeviceImportReceipt, recordDeviceImportReceipt } from "./deviceImports";
+import { runJournalSearch } from "./insightSearch";
+import { canViewInsight } from "./insightVisibility";
+import { deleteDraftWithDependencies } from "./journalCleanup";
 import { getViewerClerkId, requireClerkId } from "./utils";
 import {
   appendMarkdownChunk,
@@ -23,17 +26,7 @@ import {
   requestIdProblem,
   scriptureSource,
 } from "./noteJournal";
-
 import { scriptureLinksForChapter } from "./noteScriptureLinks";
-import { indexSearchText, matchesSearch, searchSnippet, searchTerms, sourceGroup } from "./noteSearch";
-
-const SEARCH_RESULTS_MAX = 50;
-const SEARCH_INDEX_CANDIDATES = 200;
-const SEARCH_LIMIT = {
-  scan: { bytes: 8 * 1024 * 1024, documents: 12_000 },
-  total: { bytes: 12 * 1024 * 1024, documents: 20_000 },
-  ranges: 2_000,
-};
 
 const insightBlockType = v.union(v.literal("scripture"), v.literal("text"), v.literal("quote"), v.literal("dictionary"));
 const insightVisibility = v.union(
@@ -57,11 +50,12 @@ const dictionaryMetaValidator = v.object({
   pronounce: v.optional(v.string()),
 });
 
+type AnyInsightBlock = Doc<"insightDraftBlocks"> | Doc<"publishedInsightBlocks">;
+
 function toIso(ts: number): string {
   return new Date(ts).toISOString();
 }
 
-// Whether an entry logs reading. Owner read paths only: shared and published views never include it.
 function readingAtIso(draft: { readingAt?: number }): string | null {
   return draft.readingAt === undefined ? null : toIso(draft.readingAt);
 }
@@ -81,16 +75,14 @@ async function wasEntryDeleted(ctx: QueryCtx, clerkId: string, key: string): Pro
   return row !== null;
 }
 
-// A short preview of the first text block, for note lists.
-function draftExcerpt(blocks: any[]): string | null {
+function draftExcerpt(blocks: Doc<"insightDraftBlocks">[]): string | null {
   const first = blocks.find((b) => b.type === "text" && (b.text ?? "").trim());
   if (!first) return null;
   const text = String(first.text).replace(/\s+/g, " ").trim();
   return text.length > 220 ? `${text.slice(0, 220).trimEnd()}...` : text;
 }
 
-// Distinct scripture references in block order, for reference chips and sorting.
-function draftScriptureRefs(blocks: any[]): string[] {
+function draftScriptureRefs(blocks: Doc<"insightDraftBlocks">[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const block of blocks) {
@@ -117,36 +109,7 @@ function normalizeTags(tags: string[] | undefined): string[] {
   return out.slice(0, 20);
 }
 
-async function maybeClerkId(ctx: any): Promise<string | null> {
-  return await getViewerClerkId(ctx);
-}
-
-async function areFriends(ctx: any, a: string, b: string): Promise<boolean> {
-  if (a === b) return true;
-  const outgoing = await ctx.db
-    .query("friendships")
-    .withIndex("by_requester", (q: any) => q.eq("requesterClerkId", a))
-    .collect();
-  if (outgoing.some((f: any) => f.addresseeClerkId === b && f.status === "accepted")) return true;
-  const incoming = await ctx.db
-    .query("friendships")
-    .withIndex("by_addressee", (q: any) => q.eq("addresseeClerkId", a))
-    .collect();
-  return incoming.some((f: any) => f.requesterClerkId === b && f.status === "accepted");
-}
-
-async function canViewInsight(ctx: any, insight: any, viewerClerkId: string | null, allowLink: boolean): Promise<boolean> {
-  if (viewerClerkId && viewerClerkId === insight.clerkId) return true;
-  if (insight.visibility === "public") return true;
-  if (insight.visibility === "link") return allowLink;
-  if (insight.visibility === "friends") {
-    if (!viewerClerkId) return false;
-    return await areFriends(ctx, viewerClerkId, insight.clerkId);
-  }
-  return false;
-}
-
-async function getDraftOrThrow(ctx: any, draftId: any, clerkId: string) {
+async function getDraftOrThrow(ctx: QueryCtx, draftId: Id<"insightDrafts">, clerkId: string): Promise<Doc<"insightDrafts">> {
   const draft = await ctx.db.get(draftId);
   if (!draft || draft.clerkId !== clerkId) {
     throw new Error("Draft not found");
@@ -154,7 +117,11 @@ async function getDraftOrThrow(ctx: any, draftId: any, clerkId: string) {
   return draft;
 }
 
-async function getBlockOrThrow(ctx: any, blockId: any, clerkId: string) {
+async function getBlockOrThrow(
+  ctx: QueryCtx,
+  blockId: Id<"insightDraftBlocks">,
+  clerkId: string
+): Promise<{ block: Doc<"insightDraftBlocks">; draft: Doc<"insightDrafts"> }> {
   const block = await ctx.db.get(blockId);
   if (!block) throw new Error("Block not found");
   const draft = await ctx.db.get(block.draftId);
@@ -164,35 +131,32 @@ async function getBlockOrThrow(ctx: any, blockId: any, clerkId: string) {
   return { block, draft };
 }
 
-async function draftBlocks(ctx: any, draftId: any) {
+async function draftBlocks(ctx: QueryCtx, draftId: Id<"insightDrafts">): Promise<Doc<"insightDraftBlocks">[]> {
   return await ctx.db
     .query("insightDraftBlocks")
-    .withIndex("by_draft_order", (q: any) => q.eq("draftId", draftId))
+    .withIndex("by_draft_order", (q) => q.eq("draftId", draftId))
     .collect();
 }
 
-// A note is Markdown-backed once it has a stored body (even an empty one).
-function hasCanonicalMarkdown(draft: any): boolean {
+function hasCanonicalMarkdown<T extends { markdownBody?: string }>(draft: T): draft is T & { markdownBody: string } {
   return typeof draft.markdownBody === "string";
 }
 
-function noteMarkdown(draft: any, blocks: any[]): string {
+function noteMarkdown(draft: Doc<"insightDrafts">, blocks: Doc<"insightDraftBlocks">[]): string {
   return hasCanonicalMarkdown(draft) ? draft.markdownBody : blocksToMarkdown(draft.title, blocks);
 }
 
-function nextRevision(draft: any): number {
+function nextRevision(draft: Pick<Doc<"insightDrafts">, "markdownRevision">): number {
   return (draft.markdownRevision ?? 0) + 1;
 }
 
-function assertNotMarkdownBacked(draft: any) {
+function assertNotMarkdownBacked(draft: Doc<"insightDrafts">) {
   if (hasCanonicalMarkdown(draft)) {
     throw new Error("This note is edited as text now; change it in the note body instead");
   }
 }
 
-// Markdown, revision, journal date and source of a draft, for every read path. Older notes get a projection
-// of their blocks, their creation day, and a source only when a block actually references one.
-function noteJournalFields(draft: any, blocks: any[]) {
+function noteJournalFields(draft: Doc<"insightDrafts">, blocks: Doc<"insightDraftBlocks">[]) {
   return {
     markdown_body: noteMarkdown(draft, blocks),
     markdown_revision: draft.markdownRevision ?? 0,
@@ -202,16 +166,14 @@ function noteJournalFields(draft: any, blocks: any[]) {
   };
 }
 
-// Old clients render blocks, so a Markdown-backed note is shown to them as one text block holding the
-// current body rather than its stale block snapshot.
 function canonicalTextBlock(id: string, markdownBody: string, createdAt: number, updatedAt: number) {
   return {
     id: `${id}:markdown`,
     order: 0,
-    type: "text",
+    type: "text" as const,
     text: markdownBody,
     highlight_text: null,
-    highlight_word_indices: [],
+    highlight_word_indices: [] as number[],
     link_url: null,
     scripture_ref: null,
     dictionary_meta: null,
@@ -220,9 +182,9 @@ function canonicalTextBlock(id: string, markdownBody: string, createdAt: number,
   };
 }
 
-function publicBlock(b: any) {
+function publicBlock<T extends AnyInsightBlock>(b: T) {
   return {
-    id: b._id,
+    id: b._id as T["_id"],
     order: b.order,
     type: b.type,
     text: b.text ?? null,
@@ -241,18 +203,23 @@ function publicBlock(b: any) {
   };
 }
 
-// After a new block row is stored on a Markdown-backed note, its Markdown is appended to the body so the
-// body and the block snapshot never disagree about what was added.
-async function appendBlockToMarkdown(ctx: any, draft: any, block: any, now: number, blankLineAfter = false) {
-  const patch: Record<string, unknown> = {
+async function appendBlockToMarkdown(
+  ctx: MutationCtx,
+  draft: Doc<"insightDrafts">,
+  block: Parameters<typeof blockToMarkdown>[0],
+  now: number,
+  blankLineAfter = false
+) {
+  const patch: Partial<Doc<"insightDrafts">> = {
     updatedAt: now,
     lastActiveAt: now,
     markdownRevision: nextRevision(draft),
   };
   if (hasCanonicalMarkdown(draft)) {
     const chunk = blockToMarkdown(block);
-    patch.markdownBody = appendMarkdownChunk(draft.markdownBody, blankLineAfter && chunk ? `${chunk}\n\n` : chunk);
-    if (patch.markdownBody.length > NOTE_MARKDOWN_MAX) throw new Error("This note is too long");
+    const nextBody = appendMarkdownChunk(draft.markdownBody, blankLineAfter && chunk ? `${chunk}\n\n` : chunk);
+    if (nextBody.length > NOTE_MARKDOWN_MAX) throw new Error("This note is too long");
+    patch.markdownBody = nextBody;
   }
   await ctx.db.patch(draft._id, patch);
 }
@@ -260,18 +227,18 @@ async function appendBlockToMarkdown(ctx: any, draft: any, block: any, now: numb
 export const listMyDrafts = query({
   args: {},
   handler: async (ctx) => {
-    const clerkId = await maybeClerkId(ctx);
+    const clerkId = await getViewerClerkId(ctx);
     if (!clerkId) return [];
     const drafts = await ctx.db
       .query("insightDrafts")
-      .withIndex("by_clerk_last_active", (q: any) => q.eq("clerkId", clerkId))
+      .withIndex("by_clerk_last_active", (q) => q.eq("clerkId", clerkId))
       .order("desc")
       .collect();
     const rows = [];
     for (const d of drafts) {
       const blocks = await draftBlocks(ctx, d._id);
-      // Summaries leave out the full body (up to NOTE_MARKDOWN_MAX each); getDraft returns it.
       const { markdown_body: _body, ...journal } = noteJournalFields(d, blocks);
+      void _body;
       rows.push({
         id: d._id,
         title: d.title,
@@ -295,7 +262,7 @@ export const listMyDrafts = query({
 export const getDraft = query({
   args: { draftId: v.id("insightDrafts") },
   handler: async (ctx, args) => {
-    const clerkId = await maybeClerkId(ctx);
+    const clerkId = await getViewerClerkId(ctx);
     if (!clerkId) return null;
     const draft = await getDraftOrThrow(ctx, args.draftId, clerkId);
     const blocks = await draftBlocks(ctx, args.draftId);
@@ -310,7 +277,6 @@ export const getDraft = query({
       last_active_at: toIso(draft.lastActiveAt),
       ...noteJournalFields(draft, blocks),
       reading_at: readingAtIso(draft),
-      // The owner sees the real block rows (a retained snapshot once markdown_canonical is true).
       blocks: blocks.map((b) => ({
         ...publicBlock(b),
         created_at: toIso(b.createdAt),
@@ -323,16 +289,15 @@ export const getDraft = query({
 export const listMyScriptureRefsForChapter = query({
   args: { volume: v.string(), book: v.string(), chapter: v.number() },
   handler: async (ctx, args) => {
-    // Signed-out viewers simply get no markers (no auth error while the token is still loading).
-    const clerkId = await maybeClerkId(ctx);
+    const clerkId = await getViewerClerkId(ctx);
     if (!clerkId) return [];
     const drafts = await ctx.db
       .query("insightDrafts")
-      .withIndex("by_clerk_last_active", (q: any) => q.eq("clerkId", clerkId))
+      .withIndex("by_clerk_last_active", (q) => q.eq("clerkId", clerkId))
       .order("desc")
       .collect();
     const out: Array<{
-      draftId: string;
+      draftId: Id<"insightDrafts">;
       draftTitle: string;
       verseStart: number;
       verseEnd: number;
@@ -340,6 +305,7 @@ export const listMyScriptureRefsForChapter = query({
     }> = [];
     for (const draft of drafts) {
       if (draft.status !== "draft" && draft.status !== "published") continue;
+      const status = draft.status;
       const seen = new Set<string>();
       const push = (verseStart: number, verseEnd: number) => {
         const start = Math.min(verseStart, verseEnd);
@@ -347,9 +313,8 @@ export const listMyScriptureRefsForChapter = query({
         const key = `${start}-${end}`;
         if (seen.has(key)) return;
         seen.add(key);
-        out.push({ draftId: draft._id, draftTitle: draft.title, verseStart: start, verseEnd: end, status: draft.status });
+        out.push({ draftId: draft._id, draftTitle: draft.title, verseStart: start, verseEnd: end, status });
       };
-      // Recovery blocks stop supplying markers once the editable Markdown becomes canonical.
       const blocks = hasCanonicalMarkdown(draft) ? [] : await draftBlocks(ctx, draft._id);
       for (const ref of scriptureLinksForChapter(noteMarkdown(draft, blocks), args)) {
         push(ref.verseStart, ref.verseEnd);
@@ -364,15 +329,13 @@ export const getSharedDraft = query({
   handler: async (ctx, args) => {
     const draft = await ctx.db.get(args.draftId);
     if (!draft) return null;
-    const viewerClerkId = await maybeClerkId(ctx);
+    const viewerClerkId = await getViewerClerkId(ctx);
     const visible = await canViewInsight(ctx, draft, viewerClerkId, true);
-    // An active shared-note subscription can lose access during sign-out or revocation.
-    // Withdraw the content without throwing through the page's React tree.
     if (!visible) return null;
 
     const author = await ctx.db
       .query("users")
-      .withIndex("by_clerk_id", (q: any) => q.eq("clerkId", draft.clerkId))
+      .withIndex("by_clerk_id", (q) => q.eq("clerkId", draft.clerkId))
       .unique();
     const blocks = await draftBlocks(ctx, args.draftId);
 
@@ -417,7 +380,6 @@ export const createDraft = mutation({
   },
 });
 
-/** A new private, Markdown-backed journal note for a day, optionally tied to where it was written from. */
 export const createJournalNote = mutation({
   args: {
     journalDate: v.string(),
@@ -446,14 +408,6 @@ export const createJournalNote = mutation({
   },
 });
 
-/**
- * One private journal entry with note text, reading, or both, created atomically. A retry with the same request
- * id returns the same entry; while nothing has edited that entry since, the retry's content replaces it, so an
- * edit made before retrying a lost response isn't dropped. Replacing the text bumps its revision, so an editor
- * opened on the earlier text can't save over it. Once the entry has been edited, a retry with other content is
- * refused (ENTRY_CONFLICT) rather than overwriting those edits or reporting its own content as saved. An entry
- * deleted meanwhile stays deleted.
- */
 export const createJournalEntry = mutation({
   args: {
     journalDate: v.string(),
@@ -492,9 +446,6 @@ export const createJournalEntry = mutation({
               logReading: existing.readingAt !== undefined,
             })
           : null;
-      // Untouched: no note revision past the one this request left, and the entry still holds exactly what this
-      // request last wrote. The content is compared, not the clock, so a reading edit landing in the create's own
-      // millisecond still counts as an edit. An entry without a fingerprint can't show that and is treated as edited.
       const requestRevision = existing.entryRequestRevision ?? 0;
       const untouched =
         (existing.markdownRevision ?? 0) === requestRevision &&
@@ -502,9 +453,6 @@ export const createJournalEntry = mutation({
         current !== null &&
         current === existing.entryRequestFingerprint;
       if (untouched && existing.status === "draft") {
-        // New text is a new revision: an editor still holding the earlier text (another window that loaded the
-        // entry before this retry) is refused rather than saving over it. The same text keeps the revision, so
-        // repeating a request stays idempotent and leaves open editors alone.
         const revision = args.markdownBody === existing.markdownBody ? requestRevision : requestRevision + 1;
         await ctx.db.patch(existing._id, {
           ...content,
@@ -515,11 +463,6 @@ export const createJournalEntry = mutation({
         });
         return { id: existing._id, duplicate: true, deleted: false, markdownRevision: revision };
       }
-      // Edited since (here or in another window). Repeating what this request last wrote, or matching what the
-      // entry now holds, is the same save. Anything else would either drop the caller's changes or overwrite the
-      // later edits, so it is refused, naming the entry; the client keeps its text to save as a separate entry.
-      // The revision reported is the one this content is at: what the request last wrote, or the entry's current
-      // one when it holds exactly this content, so a client never takes later edits as its own base.
       if (fingerprint === current) {
         return { id: existing._id, duplicate: true, deleted: false, markdownRevision: existing.markdownRevision ?? 0 };
       }
@@ -551,11 +494,6 @@ export const createJournalEntry = mutation({
   },
 });
 
-/**
- * Opens an older reading (a readingLogs row, or a chapterReads completion shown as legacy history) as an editable
- * entry, once: it keeps the reading's day, source and time. The original row stays as it is, so chapter progress
- * and plans don't change; listMyReadingLog stops listing it on its own.
- */
 export const openReadingEntry = mutation({
   args: { readingId: v.union(v.id("readingLogs"), v.id("chapterReads")) },
   handler: async (ctx, args) => {
@@ -589,11 +527,6 @@ export const openReadingEntry = mutation({
   },
 });
 
-/**
- * Logs, edits (passage, verses, day) or removes the reading on an entry. The note text and its revision are left
- * alone, as are chapter completion and plans. An entry keeps its first reading time while the reading is edited.
- * Removing the reading from an entry with no note text is refused: delete the entry instead.
- */
 export const setJournalReading = mutation({
   args: {
     draftId: v.id("insightDrafts"),
@@ -620,11 +553,6 @@ export const setJournalReading = mutation({
   },
 });
 
-/**
- * Stores the note body exactly as given (whitespace and empty bodies included). The first save of an older
- * note makes Markdown canonical; its block rows are kept untouched as a snapshot. A save naming any revision
- * other than the current one is refused so a stale editor cannot overwrite newer content.
- */
 export const saveJournalNote = mutation({
   args: {
     draftId: v.id("insightDrafts"),
@@ -650,14 +578,13 @@ export const saveJournalNote = mutation({
     const now = Date.now();
     const revision = currentRevision + 1;
     const title = deriveNoteTitle(args.markdownBody);
-    const patch: Record<string, unknown> = {
+    const patch: Partial<Doc<"insightDrafts">> = {
       markdownBody: args.markdownBody,
       markdownRevision: revision,
       title,
       updatedAt: now,
       lastActiveAt: now,
     };
-    // Fix the projected journal date and inferred source in place, so they stay put after conversion.
     if (!draft.journalDate) patch.journalDate = journalDateFromTimestamp(draft.createdAt);
     if (!draft.source) {
       const inferred = inferSourceFromBlocks(await draftBlocks(ctx, draft._id));
@@ -668,32 +595,27 @@ export const saveJournalNote = mutation({
   },
 });
 
-/**
- * The signed-in user's journal: their notes (any status) and, as read-only legacy activity, their verse
- * annotations that have note text. Highlight-only annotations are not journal entries.
- */
 export const listMyJournal = query({
   args: {},
   handler: async (ctx) => {
-    // A live subscription re-runs as soon as sign-out deletes the session: answer empty, never throw.
-    const clerkId = await maybeClerkId(ctx);
+    const clerkId = await getViewerClerkId(ctx);
     if (!clerkId) return [];
     const me = await ctx.db
       .query("users")
-      .withIndex("by_clerk_id", (q: any) => q.eq("clerkId", clerkId))
+      .withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId))
       .unique();
     const authorLabel = me?.displayName?.trim() || "You";
 
     const entries = [];
     const drafts = await ctx.db
       .query("insightDrafts")
-      .withIndex("by_clerk_last_active", (q: any) => q.eq("clerkId", clerkId))
+      .withIndex("by_clerk_last_active", (q) => q.eq("clerkId", clerkId))
       .collect();
     for (const draft of drafts) {
       const blocks = await draftBlocks(ctx, draft._id);
       const fields = noteJournalFields(draft, blocks);
       entries.push({
-        kind: "note",
+        kind: "note" as const,
         id: draft._id,
         title: draft.title,
         status: draft.status,
@@ -705,7 +627,7 @@ export const listMyJournal = query({
         has_reflection: !!fields.markdown_body.trim(),
         markdown_revision: fields.markdown_revision,
         markdown_canonical: fields.markdown_canonical,
-        read_only: false,
+        read_only: false as const,
         author_label: authorLabel,
         created_at: toIso(draft.createdAt),
         updated_at: toIso(draft.updatedAt),
@@ -714,12 +636,12 @@ export const listMyJournal = query({
 
     const annotations = await ctx.db
       .query("verseAnnotations")
-      .withIndex("by_user_chapter", (q: any) => q.eq("clerkId", clerkId))
+      .withIndex("by_user_chapter", (q) => q.eq("clerkId", clerkId))
       .collect();
     for (const row of annotations) {
       if (!row.body?.trim()) continue;
       entries.push({
-        kind: "verse_annotation",
+        kind: "verse_annotation" as const,
         id: row._id,
         title: null,
         body: row.body,
@@ -732,7 +654,7 @@ export const listMyJournal = query({
           verseEnd: row.verse,
         }),
         highlight_color: row.highlightColor ?? null,
-        read_only: true,
+        read_only: true as const,
         author_label: authorLabel,
         created_at: toIso(row.createdAt),
         updated_at: toIso(row.updatedAt),
@@ -747,100 +669,12 @@ export const listMyJournal = query({
   },
 });
 
-function searchBudget() {
-  const encoder = new TextEncoder();
-  let bytes = 0;
-  let documents = 0;
-  let ranges = 0;
-  return {
-    range() {
-      ranges += 1;
-    },
-    read(value: unknown) {
-      documents += 1;
-      bytes += encoder.encode(JSON.stringify(value)).length;
-    },
-    canRead(limit: { bytes: number; documents: number }) {
-      return bytes < limit.bytes && documents < limit.documents && ranges < SEARCH_LIMIT.ranges;
-    },
-  };
-}
-
 export const searchMyJournal = query({
   args: { query: v.string(), group: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const clerkId = await maybeClerkId(ctx);
-    const terms = searchTerms(args.query);
-    const results: Array<{ kind: "note"; id: string; snippet: string | null }> = [];
-    if (!clerkId || terms.length === 0) return { results, complete: true, limited: false };
-    const group = args.group;
-    const budget = searchBudget();
-    const seen = new Set<string>();
-    let complete = true;
-    let limited = false;
-    const full = () => results.length > SEARCH_RESULTS_MAX;
-
-    const readBlocks = async (draftId: Id<"insightDrafts">, limit: { bytes: number; documents: number }) => {
-      const blocks: Doc<"insightDraftBlocks">[] = [];
-      budget.range();
-      for await (const block of ctx.db.query("insightDraftBlocks").withIndex("by_draft_order", (q) => q.eq("draftId", draftId))) {
-        if (!budget.canRead(limit)) return null;
-        budget.read(block);
-        blocks.push(block);
-      }
-      return blocks;
-    };
-
-    const consider = async (draft: Doc<"insightDrafts">, limit: { bytes: number; documents: number }) => {
-      seen.add(draft._id);
-      let blocks: Doc<"insightDraftBlocks">[] = [];
-      if (!hasCanonicalMarkdown(draft) || (group && !draft.source)) {
-        if (!budget.canRead(limit)) return false;
-        const read = await readBlocks(draft._id, limit);
-        if (!read) return false;
-        blocks = read;
-      }
-      const fields = noteJournalFields(draft, blocks);
-      if (group && sourceGroup(fields.source).key !== group) return true;
-      if (!matchesSearch([draft.title, fields.markdown_body, fields.source?.label ?? ""].join(" "), terms)) return true;
-      results.push({ kind: "note", id: draft._id, snippet: searchSnippet(fields.markdown_body, terms) });
-      return true;
-    };
-
-    budget.range();
-    for await (const draft of ctx.db.query("insightDrafts").withIndex("by_clerk_last_active", (q) => q.eq("clerkId", clerkId)).order("desc")) {
-      if (full()) break;
-      if (!budget.canRead(SEARCH_LIMIT.scan)) {
-        complete = false;
-        break;
-      }
-      budget.read(draft);
-      if (!(await consider(draft, SEARCH_LIMIT.scan))) {
-        complete = false;
-        break;
-      }
-    }
-
-    if (!complete && !group && !full()) {
-      budget.range();
-      let candidates = 0;
-      const index = ctx.db
-        .query("insightDrafts")
-        .withSearchIndex("search_markdown", (q) => q.search("markdownBody", indexSearchText(terms)).eq("clerkId", clerkId));
-      for await (const draft of index) {
-        if (full() || candidates >= SEARCH_INDEX_CANDIDATES || !budget.canRead(SEARCH_LIMIT.total)) break;
-        candidates += 1;
-        budget.read(draft);
-        if (seen.has(draft._id)) continue;
-        if (!(await consider(draft, SEARCH_LIMIT.total))) break;
-      }
-    }
-
-    if (full()) {
-      limited = true;
-      results.length = SEARCH_RESULTS_MAX;
-    }
-    return { results, complete, limited };
+    const clerkId = await getViewerClerkId(ctx);
+    if (!clerkId) return { results: [], complete: true, limited: false };
+    return await runJournalSearch(ctx, clerkId, args.query, args.group);
   },
 });
 
@@ -869,7 +703,6 @@ export const renameDraft = mutation({
     await ctx.db.patch(args.draftId, {
       title,
       updatedAt: Date.now(),
-      // An older note's projection starts with its title, so renaming it changes the projected Markdown.
       ...(hasCanonicalMarkdown(draft) ? {} : { markdownRevision: nextRevision(draft) }),
     });
     return { ok: true };
@@ -887,7 +720,7 @@ export const saveDraftSettings = mutation({
     const clerkId = await requireClerkId(ctx);
     const draft = await getDraftOrThrow(ctx, args.draftId, clerkId);
     if (draft.status !== "draft") throw new Error("Only draft insights can be edited");
-    const patch: Record<string, unknown> = {
+    const patch: Partial<Doc<"insightDrafts">> = {
       updatedAt: Date.now(),
       lastActiveAt: Date.now(),
     };
@@ -910,25 +743,7 @@ export const deleteDraft = mutation({
     const clerkId = await requireClerkId(ctx);
     const draft = await getDraftOrThrow(ctx, args.draftId, clerkId);
     if (draft.status === "published") throw new Error("Published insights cannot be deleted");
-    const blocks = await ctx.db
-      .query("insightDraftBlocks")
-      .withIndex("by_draft", (q: any) => q.eq("draftId", args.draftId))
-      .collect();
-    await Promise.all(blocks.map((b) => ctx.db.delete(b._id)));
-    const folderAssignment = await ctx.db
-      .query("noteFolderAssignments")
-      .withIndex("by_clerk_draft", (q: any) => q.eq("clerkId", clerkId).eq("draftId", args.draftId))
-      .unique();
-    if (folderAssignment) await ctx.db.delete(folderAssignment._id);
-    // Remember what the entry stood for, so neither a late retry of its create nor the older reading it was
-    // opened from (still stored for history and progress) brings it back.
-    const keys = new Set([draft.entryRequestId, draft.readingHistoryKey].filter((key): key is string => !!key));
-    for (const key of keys) {
-      if (!(await wasEntryDeleted(ctx, clerkId, key))) {
-        await ctx.db.insert("journalEntryDeletions", { clerkId, key, deletedAt: Date.now() });
-      }
-    }
-    await ctx.db.delete(args.draftId);
+    await deleteDraftWithDependencies(ctx, clerkId, draft);
     return { ok: true };
   },
 });
@@ -952,7 +767,7 @@ export const addBlock = mutation({
     const now = Date.now();
     const blocks = await ctx.db
       .query("insightDraftBlocks")
-      .withIndex("by_draft_order", (q: any) => q.eq("draftId", args.draftId))
+      .withIndex("by_draft_order", (q) => q.eq("draftId", args.draftId))
       .collect();
     const nextOrder = blocks.length > 0 ? blocks[blocks.length - 1].order + 1 : 0;
     const block = {
@@ -1002,13 +817,13 @@ export const appendScriptureBlock = mutation({
     const now = Date.now();
     const blocks = await ctx.db
       .query("insightDraftBlocks")
-      .withIndex("by_draft_order", (q: any) => q.eq("draftId", args.draftId))
+      .withIndex("by_draft_order", (q) => q.eq("draftId", args.draftId))
       .collect();
     const nextOrder = blocks.length > 0 ? blocks[blocks.length - 1].order + 1 : 0;
     const block = {
       draftId: args.draftId,
       order: nextOrder,
-      type: "scripture",
+      type: "scripture" as const,
       text: args.text?.trim() || undefined,
       highlightText: args.highlightText?.trim() || undefined,
       highlightWordIndices: args.highlightWordIndices,
@@ -1044,25 +859,22 @@ export const updateBlock = mutation({
     const { block, draft } = await getBlockOrThrow(ctx, args.blockId, clerkId);
     if (draft.status !== "draft") throw new Error("Only draft insights can be edited");
     assertNotMarkdownBacked(draft);
-    const patch: Record<string, unknown> = { updatedAt: Date.now() };
+    const patch: Partial<Doc<"insightDraftBlocks">> = { updatedAt: Date.now() };
     if (args.text !== undefined) patch.text = args.text.trim() || undefined;
     if (args.highlightText !== undefined) patch.highlightText = args.highlightText.trim() || undefined;
     if (args.highlightWordIndices !== undefined) patch.highlightWordIndices = args.highlightWordIndices;
     if (args.linkUrl !== undefined) patch.linkUrl = args.linkUrl.trim() || undefined;
     if (args.scriptureRef !== undefined) patch.scriptureRef = args.scriptureRef;
     if (args.dictionaryMeta !== undefined) {
-      patch.dictionaryMeta = args.dictionaryMeta
-        ? {
-            edition: args.dictionaryMeta.edition,
-            word: args.dictionaryMeta.word.trim(),
-            heading: args.dictionaryMeta.heading?.trim() || undefined,
-            pronounce: args.dictionaryMeta.pronounce?.trim() || undefined,
-          }
-        : undefined;
+      patch.dictionaryMeta = {
+        edition: args.dictionaryMeta.edition,
+        word: args.dictionaryMeta.word.trim(),
+        heading: args.dictionaryMeta.heading?.trim() || undefined,
+        pronounce: args.dictionaryMeta.pronounce?.trim() || undefined,
+      };
     }
     await ctx.db.patch(block._id, patch);
     const now = Date.now();
-    // The revision moves with the projection, so a Markdown save based on the old projection conflicts.
     await ctx.db.patch(draft._id, { updatedAt: now, lastActiveAt: now, markdownRevision: nextRevision(draft) });
     return { ok: true };
   },
@@ -1078,7 +890,7 @@ export const removeBlock = mutation({
     await ctx.db.delete(block._id);
     const remaining = await ctx.db
       .query("insightDraftBlocks")
-      .withIndex("by_draft_order", (q: any) => q.eq("draftId", draft._id))
+      .withIndex("by_draft_order", (q) => q.eq("draftId", draft._id))
       .collect();
     const now = Date.now();
     await Promise.all(
@@ -1100,7 +912,7 @@ export const reorderBlocks = mutation({
     assertNotMarkdownBacked(draft);
     const currentBlocks = await ctx.db
       .query("insightDraftBlocks")
-      .withIndex("by_draft", (q: any) => q.eq("draftId", args.draftId))
+      .withIndex("by_draft", (q) => q.eq("draftId", args.draftId))
       .collect();
     const currentIds = new Set(currentBlocks.map((b) => String(b._id)));
     if (currentBlocks.length !== args.blockIds.length) throw new Error("All blocks must be included");
@@ -1128,7 +940,7 @@ export const publishDraft = mutation({
     if (draft.status !== "draft") throw new Error("Insight has already been published");
     const blocks = await ctx.db
       .query("insightDraftBlocks")
-      .withIndex("by_draft_order", (q: any) => q.eq("draftId", args.draftId))
+      .withIndex("by_draft_order", (q) => q.eq("draftId", args.draftId))
       .collect();
     const canonical = hasCanonicalMarkdown(draft);
     if (canonical) {
@@ -1149,8 +961,6 @@ export const publishDraft = mutation({
       summary,
       visibility,
       tags,
-      // A Markdown-backed note publishes only its current body (as one text block below); its retained draft
-      // block snapshot stays on the draft and is never copied into the publication.
       ...(canonical
         ? {
             markdownBody: draft.markdownBody,
@@ -1206,7 +1016,7 @@ export const publishDraft = mutation({
 export const getPublishedInsightsFeed = query({
   args: {},
   handler: async (ctx) => {
-    const viewerClerkId = await maybeClerkId(ctx);
+    const viewerClerkId = await getViewerClerkId(ctx);
     const rows = await ctx.db
       .query("publishedInsights")
       .withIndex("by_published_at")
@@ -1216,10 +1026,10 @@ export const getPublishedInsightsFeed = query({
     for (const row of rows) {
       const visible = await canViewInsight(ctx, row, viewerClerkId, false);
       if (!visible) continue;
-      const author = await ctx.db.query("users").withIndex("by_clerk_id", (q: any) => q.eq("clerkId", row.clerkId)).unique();
+      const author = await ctx.db.query("users").withIndex("by_clerk_id", (q) => q.eq("clerkId", row.clerkId)).unique();
       const blocks = await ctx.db
         .query("publishedInsightBlocks")
-        .withIndex("by_insight_order", (q: any) => q.eq("insightId", row._id))
+        .withIndex("by_insight_order", (q) => q.eq("insightId", row._id))
         .collect();
       out.push({
         id: row._id,
@@ -1245,23 +1055,46 @@ export const getPublishedInsightsFeed = query({
   },
 });
 
-/** Imports a saved device entry once, keeping its journal day, timestamps and reading together. */
 export const importDeviceNote = mutation({
-  args: { deviceId: v.string(), expectedOwner: v.string(), markdownBody: v.string(), journalDate: v.string(), source: v.optional(noteSourceValidator),
-    createdAt: v.number(), updatedAt: v.number(), readingAt: v.optional(v.number()) },
+  args: {
+    deviceId: v.string(),
+    expectedOwner: v.string(),
+    markdownBody: v.string(),
+    journalDate: v.string(),
+    source: v.optional(noteSourceValidator),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    readingAt: v.optional(v.number()),
+  },
   handler: async (ctx, args) => {
     const clerkId = await requireClerkId(ctx);
-    if (clerkId !== args.expectedOwner) throw new Error("The signed-in account changed before import");
-    if (requestIdProblem(args.deviceId) || !isJournalDate(args.journalDate) || args.markdownBody.length > NOTE_MARKDOWN_MAX) throw new Error("Invalid device note");
-    const receipt = await ctx.db.query("deviceStudyImports").withIndex("by_owner_device", q => q.eq("clerkId", clerkId).eq("deviceId", args.deviceId)).unique();
-    if (receipt) return { id: ctx.db.normalizeId("insightDrafts", receipt.recordId)! };
+    if (requestIdProblem(args.deviceId) || !isJournalDate(args.journalDate) || args.markdownBody.length > NOTE_MARKDOWN_MAX) {
+      if (clerkId !== args.expectedOwner) throw new Error("The signed-in account changed before import");
+      throw new Error("Invalid device note");
+    }
+    const existingRecordId = await findDeviceImportReceipt(ctx, clerkId, args.deviceId, args.expectedOwner);
+    if (existingRecordId) return { id: ctx.db.normalizeId("insightDrafts", existingRecordId)! };
     const source = args.source ? normalizeNoteSource(args.source) : undefined;
     if (args.readingAt !== undefined && !source) throw new Error("Choose what you read");
-    if (![args.createdAt, args.updatedAt, args.readingAt ?? 0].every(value => Number.isFinite(value) && value >= 0 && value <= Date.now() + 86400000)) throw new Error("Invalid device timestamps");
-    const id = await ctx.db.insert("insightDrafts", { clerkId, status: "draft", visibility: "private", tags: [],
-      title: deriveNoteTitle(args.markdownBody), markdownBody: args.markdownBody, markdownRevision: 0,
-      journalDate: args.journalDate, source, readingAt: args.readingAt, createdAt: args.createdAt, updatedAt: args.updatedAt, lastActiveAt: args.updatedAt });
-    await ctx.db.insert("deviceStudyImports", { clerkId, deviceId: args.deviceId, recordId: id });
+    if (![args.createdAt, args.updatedAt, args.readingAt ?? 0].every((value) => Number.isFinite(value) && value >= 0 && value <= Date.now() + 86400000)) {
+      throw new Error("Invalid device timestamps");
+    }
+    const id = await ctx.db.insert("insightDrafts", {
+      clerkId,
+      status: "draft",
+      visibility: "private",
+      tags: [],
+      title: deriveNoteTitle(args.markdownBody),
+      markdownBody: args.markdownBody,
+      markdownRevision: 0,
+      journalDate: args.journalDate,
+      source,
+      readingAt: args.readingAt,
+      createdAt: args.createdAt,
+      updatedAt: args.updatedAt,
+      lastActiveAt: args.updatedAt,
+    });
+    await recordDeviceImportReceipt(ctx, clerkId, args.deviceId, id);
     return { id };
   },
 });

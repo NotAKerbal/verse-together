@@ -1,5 +1,5 @@
-// @ts-nocheck
 import { v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { nextConferenceRefresh } from "./utils";
 
@@ -8,7 +8,7 @@ export const getChapterBundle = query({
   handler: async (ctx, args) => {
     const chapter = await ctx.db
       .query("chapters")
-      .withIndex("by_book_chapter", (q: any) =>
+      .withIndex("by_book_chapter", (q) =>
         q.eq("volume", args.volume).eq("book", args.book).eq("chapterNumber", args.chapter)
       )
       .unique();
@@ -16,13 +16,16 @@ export const getChapterBundle = query({
 
     const verseRows = await ctx.db
       .query("verses")
-      .withIndex("by_chapter_verse", (q: any) => q.eq("chapterId", chapter._id))
+      .withIndex("by_chapter_verse", (q) => q.eq("chapterId", chapter._id))
       .collect();
     verseRows.sort((a, b) => a.verseNumber - b.verseNumber);
 
     const verses = [];
     for (const verseRow of verseRows) {
-      const noteRows = await ctx.db.query("footnotes").withIndex("by_source", (q: any) => q.eq("sourceVerseId", verseRow._id)).collect();
+      const noteRows = await ctx.db
+        .query("footnotes")
+        .withIndex("by_source", (q) => q.eq("sourceVerseId", verseRow._id))
+        .collect();
       noteRows.sort((a, b) => a.label.localeCompare(b.label));
       const footnotes = noteRows.map((n) => ({
         footnote: n.noteText ?? "",
@@ -70,15 +73,16 @@ export const upsertChapterBundle = mutation({
   },
   handler: async (ctx, args) => {
     const now = Date.now();
-    let chapter = await ctx.db
+    const existingChapter = await ctx.db
       .query("chapters")
-      .withIndex("by_book_chapter", (q: any) =>
+      .withIndex("by_book_chapter", (q) =>
         q.eq("volume", args.volume).eq("book", args.book).eq("chapterNumber", args.chapter)
       )
       .unique();
 
-    if (!chapter) {
-      const chapterId = await ctx.db.insert("chapters", {
+    let chapterId: Id<"chapters">;
+    if (!existingChapter) {
+      chapterId = await ctx.db.insert("chapters", {
         volume: args.volume,
         book: args.book,
         chapterNumber: args.chapter,
@@ -87,9 +91,9 @@ export const upsertChapterBundle = mutation({
         fetchedAt: args.fetchedAt,
         updatedAt: now,
       });
-      chapter = await ctx.db.get(chapterId);
     } else {
-      await ctx.db.patch(chapter._id, {
+      chapterId = existingChapter._id;
+      await ctx.db.patch(chapterId, {
         reference: args.reference,
         verseCount: args.verses.length,
         fetchedAt: args.fetchedAt,
@@ -99,24 +103,28 @@ export const upsertChapterBundle = mutation({
 
     const existingVerses = await ctx.db
       .query("verses")
-      .withIndex("by_chapter_verse", (q: any) => q.eq("chapterId", chapter._id))
+      .withIndex("by_chapter_verse", (q) => q.eq("chapterId", chapterId))
       .collect();
     const verseByNum = new Map(existingVerses.map((vRow) => [vRow.verseNumber, vRow]));
 
     for (const verse of args.verses) {
       const existingVerse = verseByNum.get(verse.verse);
-      let verseId = existingVerse?._id;
+      let verseId: Id<"verses">;
       if (existingVerse) {
-        await ctx.db.patch(existingVerse._id, { text: verse.text });
+        verseId = existingVerse._id;
+        await ctx.db.patch(verseId, { text: verse.text });
       } else {
         verseId = await ctx.db.insert("verses", {
-          chapterId: chapter._id,
+          chapterId,
           verseNumber: verse.verse,
           text: verse.text,
         });
       }
 
-      const existingNotes = await ctx.db.query("footnotes").withIndex("by_source", (q: any) => q.eq("sourceVerseId", verseId)).collect();
+      const existingNotes = await ctx.db
+        .query("footnotes")
+        .withIndex("by_source", (q) => q.eq("sourceVerseId", verseId))
+        .collect();
       for (const n of existingNotes) await ctx.db.delete(n._id);
       for (let idx = 0; idx < (verse.footnotes ?? []).length; idx += 1) {
         const note = (verse.footnotes ?? [])[idx];
@@ -140,7 +148,7 @@ export const getCachedBook = query({
   handler: async (ctx, args) => {
     const row = await ctx.db
       .query("booksCache")
-      .withIndex("by_volume_book", (q: any) => q.eq("volume", args.volume).eq("book", args.book))
+      .withIndex("by_volume_book", (q) => q.eq("volume", args.volume).eq("book", args.book))
       .unique();
     if (!row) return null;
     return { payload: row.payload, fetchedAt: row.fetchedAt };
@@ -172,7 +180,7 @@ export const upsertCachedBook = mutation({
     const now = Date.now();
     const row = await ctx.db
       .query("booksCache")
-      .withIndex("by_volume_book", (q: any) => q.eq("volume", args.volume).eq("book", args.book))
+      .withIndex("by_volume_book", (q) => q.eq("volume", args.volume).eq("book", args.book))
       .unique();
     const payload = {
       volume: args.volume,
@@ -192,7 +200,7 @@ export const getCachedReferenceParse = query({
   handler: async (ctx, args) => {
     const row = await ctx.db
       .query("referenceParseCache")
-      .withIndex("by_reference_key", (q: any) => q.eq("referenceKey", args.referenceKey))
+      .withIndex("by_reference_key", (q) => q.eq("referenceKey", args.referenceKey))
       .unique();
     if (!row) return null;
     return { payload: row.payload, fetchedAt: row.fetchedAt };
@@ -232,7 +240,7 @@ export const upsertCachedReferenceParse = mutation({
     const now = Date.now();
     const row = await ctx.db
       .query("referenceParseCache")
-      .withIndex("by_reference_key", (q: any) => q.eq("referenceKey", args.referenceKey))
+      .withIndex("by_reference_key", (q) => q.eq("referenceKey", args.referenceKey))
       .unique();
     const payload = {
       referenceKey: args.referenceKey,
@@ -249,7 +257,10 @@ export const upsertCachedReferenceParse = mutation({
 export const getTalkCache = query({
   args: { talkId: v.string() },
   handler: async (ctx, args) => {
-    const row = await ctx.db.query("talkCache").withIndex("by_talk_id", (q: any) => q.eq("talkId", args.talkId)).unique();
+    const row = await ctx.db
+      .query("talkCache")
+      .withIndex("by_talk_id", (q) => q.eq("talkId", args.talkId))
+      .unique();
     if (!row) return null;
     return {
       rawHtml: row.rawHtml,
@@ -275,7 +286,10 @@ export const upsertTalkCache = mutation({
     fetchedAt: v.number(),
   },
   handler: async (ctx, args) => {
-    const row = await ctx.db.query("talkCache").withIndex("by_talk_id", (q: any) => q.eq("talkId", args.talkId)).unique();
+    const row = await ctx.db
+      .query("talkCache")
+      .withIndex("by_talk_id", (q) => q.eq("talkId", args.talkId))
+      .unique();
     const payload = {
       talkId: args.talkId,
       rawHtml: args.rawHtml,
@@ -292,7 +306,10 @@ export const upsertTalkCache = mutation({
 export const getCitationChapterListing = query({
   args: { bookByuId: v.number() },
   handler: async (ctx, args) => {
-    const row = await ctx.db.query("citationChapterCache").withIndex("by_book_id", (q: any) => q.eq("bookByuId", args.bookByuId)).unique();
+    const row = await ctx.db
+      .query("citationChapterCache")
+      .withIndex("by_book_id", (q) => q.eq("bookByuId", args.bookByuId))
+      .unique();
     if (!row) return null;
     return {
       chapterNumbers: row.chapterNumbers,
@@ -309,7 +326,10 @@ export const upsertCitationChapterListing = mutation({
     fetchedAt: v.number(),
   },
   handler: async (ctx, args) => {
-    const row = await ctx.db.query("citationChapterCache").withIndex("by_book_id", (q: any) => q.eq("bookByuId", args.bookByuId)).unique();
+    const row = await ctx.db
+      .query("citationChapterCache")
+      .withIndex("by_book_id", (q) => q.eq("bookByuId", args.bookByuId))
+      .unique();
     const payload = {
       bookByuId: args.bookByuId,
       chapterNumbers: args.chapterNumbers,
@@ -328,7 +348,7 @@ export const getCitation = query({
   handler: async (ctx, args) => {
     const row = await ctx.db
       .query("citationCache")
-      .withIndex("by_ref", (q: any) =>
+      .withIndex("by_ref", (q) =>
         q.eq("bookByuId", args.bookByuId).eq("chapter", args.chapter).eq("verseSpec", args.verseSpec)
       )
       .unique();
@@ -367,7 +387,7 @@ export const upsertCitation = mutation({
   handler: async (ctx, args) => {
     const existing = await ctx.db
       .query("citationCache")
-      .withIndex("by_ref", (q: any) =>
+      .withIndex("by_ref", (q) =>
         q.eq("bookByuId", args.bookByuId).eq("chapter", args.chapter).eq("verseSpec", args.verseSpec)
       )
       .unique();
@@ -394,7 +414,6 @@ export const sweepStaleCitations = mutation({
   handler: async (ctx) => {
     const rows = await ctx.db.query("citationCache").collect();
     const now = Date.now();
-    // Keep cache bounded by removing very old citation entries.
     for (const row of rows) {
       const ageMs = now - row.fetchedAt;
       if (ageMs > 1000 * 60 * 60 * 24 * 365 * 2) {

@@ -100,7 +100,7 @@ describe("journal persistence and authorization", () => {
     const old=(await alice.query(api.insights.getDraft,{draftId:id}))!;
     await alice.mutation(api.insights.saveJournalNote,{draftId:id,markdownBody:"# Current\nVisible body",expectedRevision:old.markdown_revision});
     const shared=(await bob.query(api.insights.getSharedDraft,{draftId:id}))!;
-    expect(shared.blocks.map((b:{text?:string})=>b.text).join("\n")).toBe("# Current\nVisible body");
+    expect(shared.blocks.map((b)=>b.text).join("\n")).toBe("# Current\nVisible body");
     await expect(alice.mutation(api.insights.updateBlock,{blockId:old.blocks[0].id,text:"edit stale block"})).rejects.toThrow();
     await alice.mutation(api.insights.publishDraft,{draftId:id});
     const published=await t.run(ctx=>ctx.db.query("publishedInsightBlocks").collect());
