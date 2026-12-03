@@ -13,7 +13,7 @@ const projectRoot = __dirname;
 const repoRoot = path.resolve(projectRoot, "..");
 const config = getDefaultConfig(projectRoot);
 
-config.watchFolders = ["public", "src", "convex", "content"].map((dir) => path.join(repoRoot, dir));
+config.watchFolders = ["public", "src", "convex", "content", "shared"].map((dir) => path.join(repoRoot, dir));
 config.resolver.nodeModulesPaths = [path.join(projectRoot, "node_modules")];
 
 const appAnchor = path.join(projectRoot, "package.json");

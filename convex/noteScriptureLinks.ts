@@ -1,6 +1,6 @@
 import { Marked } from "marked";
-import { groupVerseRuns, parseVerseSpec } from "../src/lib/passageShare";
-import { normalizeScriptureVolume } from "../src/lib/scriptureVolumes";
+import { groupVerseRuns, parseVerseSpec } from "../shared/passageShare";
+import { normalizeScriptureVolume } from "../shared/scriptureVolumes";
 import { isSafeSourceHref } from "./noteJournal";
 
 type Chapter = { volume: string; book: string; chapter: number };

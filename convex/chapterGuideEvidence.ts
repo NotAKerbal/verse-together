@@ -1,5 +1,5 @@
-import { namedVersePassages } from "../src/lib/cfm/cfmScriptures.mjs";
-import { chapterKey, passageTarget, passageTitle, type PassageTarget } from "../src/features/comeFollowMe/passagePreview.ts";
+import { namedVersePassages } from "../shared/cfmScriptures.mjs";
+import { chapterKey, passageTarget, passageTitle, type PassageTarget } from "../shared/passagePreview.ts";
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "./chapterGuideBudget";
 import { type ChapterGuideContent, guideProse } from "./chapterGuideContent";
 
