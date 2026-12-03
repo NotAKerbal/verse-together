@@ -5,7 +5,7 @@ type Ctx = QueryCtx | MutationCtx;
 
 type OwnedTableQuery = (ctx: Ctx, ownerId: string, limit: number) => Promise<Array<Id<TableNames>>>;
 
-export const SIMPLE_OWNED_TABLE_QUERIES: Record<string, OwnedTableQuery> = {
+export const SIMPLE_OWNED_TABLE_QUERIES = {
   readerPreferences: async (ctx, id, limit) =>
     (await ctx.db.query("readerPreferences").withIndex("by_clerk_id", (q) => q.eq("clerkId", id)).take(limit)).map((r) => r._id),
   feedEpisodeWatches: async (ctx, id, limit) =>
@@ -36,7 +36,9 @@ export const SIMPLE_OWNED_TABLE_QUERIES: Record<string, OwnedTableQuery> = {
     (await ctx.db.query("chapterGuideRequests").withIndex("by_clerk_created", (q) => q.eq("clerkId", id)).take(limit)).map((r) => r._id),
   deviceStudyImports: async (ctx, id, limit) =>
     (await ctx.db.query("deviceStudyImports").withIndex("by_owner_device", (q) => q.eq("clerkId", id)).take(limit)).map((r) => r._id),
-};
+} satisfies Record<string, OwnedTableQuery>;
+
+export type SimpleOwnedTable = keyof typeof SIMPLE_OWNED_TABLE_QUERIES;
 
 const OWNED_TABLE_CHECKS: Array<{ table: string; check: (ctx: Ctx, ownerId: string) => Promise<boolean> }> = [
   ...Object.entries(SIMPLE_OWNED_TABLE_QUERIES).map(([table, queryIds]) => ({

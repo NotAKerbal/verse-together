@@ -86,11 +86,7 @@ export const getChapterAnnotations = query({
     }
 
     for (const verseRows of Object.values(byVerse)) {
-      verseRows.sort((a, b) => {
-        if (a.is_mine && !b.is_mine) return -1;
-        if (!a.is_mine && b.is_mine) return 1;
-        return a.updated_at < b.updated_at ? 1 : -1;
-      });
+      verseRows.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     }
 
     return { by_verse: byVerse };

@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import type { Id, TableNames } from "./_generated/dataModel";
 import { internalMutation, query, type MutationCtx } from "./_generated/server";
-import { SIMPLE_OWNED_TABLE_QUERIES } from "./ownership";
+import { SIMPLE_OWNED_TABLE_QUERIES, type SimpleOwnedTable } from "./ownership";
 import { getAuthenticatedAuthUserId } from "./utils";
 
 export const DELETED_ACCOUNT_OWNER = "deleted-account";
@@ -19,7 +19,7 @@ async function remove(ctx: MutationCtx, budget: Budget, ids: Array<Id<TableNames
   }
 }
 
-function simpleDeletionStep(table: string): Step {
+function simpleDeletionStep(table: SimpleOwnedTable): Step {
   const queryIds = SIMPLE_OWNED_TABLE_QUERIES[table];
   return async (ctx, owner, budget) => {
     await remove(ctx, budget, await queryIds(ctx, owner, budget.left));
