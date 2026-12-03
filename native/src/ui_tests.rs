@@ -300,14 +300,14 @@ fn snapshots() {
     }
     let _ = app.update(Message::TogglePopover(Popover::Search));
     let _ = app.update(Message::SearchInput("faith".into()));
-    app.results = crate::store::Store::search(
+    app.search.results = crate::store::Store::search(
         &app.store.as_ref().unwrap().scripture_path,
         "faith",
         None,
         false,
     )
     .unwrap();
-    app.searching = false;
+    app.search.searching = false;
     shot(app, "search");
     let _ = app.update(Message::ClosePopover);
     let _ = app.update(Message::SelectVerse(21));
