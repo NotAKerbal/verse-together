@@ -6,12 +6,12 @@ import { isLdsContentPath } from "@/lib/faithTradition";
 import Link from "next/link";
 import type { PropsWithChildren } from "react";
 import { usePathname } from "next/navigation";
-import { useInsightBuilder } from "@/features/insights/InsightBuilderProvider";
+import { useNotebookShell } from "@/features/insights/NotebookShellContext";
 
 export default function AppMain({ children }: PropsWithChildren) {
   const { showLdsContent } = useFaithTradition();
   const pathname = usePathname();
-  const { canUseInsights, isPanelOpen } = useInsightBuilder();
+  const { canUseInsights, isPanelOpen } = useNotebookShell();
   // Notes starts higher, and on desktop fits its calendar and note to the window, so entries show sooner.
   const notesRoute = pathname === "/notes" || pathname.startsWith("/notes/");
   // The Notebook panel is 440px (xl 480px) wide, inset 1rem from the right edge.
