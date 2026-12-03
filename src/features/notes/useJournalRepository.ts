@@ -69,18 +69,23 @@ export function useJournalRepository({ userId, convexReady, activeDraftId }: Use
     | undefined;
   const draftRows = isSignedIn ? cloudDraftRows : device.loaded ? localNotes : undefined;
 
+  const effectiveActiveDraftId =
+    activeDraftId !== null && (draftRows === undefined || draftRows.some((draft) => draft.id === activeDraftId))
+      ? activeDraftId
+      : null;
+
   const activeDraftQuery = useMemo(() => {
     const queries: Parameters<typeof useQueries>[0] = {};
-    if (canQuery && activeDraftId && !activeDraftId.startsWith("device-")) {
-      queries.draft = { query: api.insights.getDraft, args: { draftId: activeDraftId as DraftId } };
+    if (canQuery && effectiveActiveDraftId && !effectiveActiveDraftId.startsWith("device-")) {
+      queries.draft = { query: api.insights.getDraft, args: { draftId: effectiveActiveDraftId as DraftId } };
     }
     return queries;
-  }, [canQuery, activeDraftId]);
+  }, [canQuery, effectiveActiveDraftId]);
   const activeDraftResult = useQueries(activeDraftQuery).draft as InsightDraft | null | Error | undefined;
   const activeDraft = !isSignedIn
-    ? localNotes.find((note) => note.id === activeDraftId) ?? null
+    ? localNotes.find((note) => note.id === effectiveActiveDraftId) ?? null
     : activeDraftResult instanceof Error
-      ? deletingDraft && deletingDraft.id === activeDraftId
+      ? deletingDraft && deletingDraft.id === effectiveActiveDraftId
         ? deletingDraft
         : null
       : activeDraftResult;
@@ -381,28 +386,54 @@ export function useJournalRepository({ userId, convexReady, activeDraftId }: Use
     [publishDraftMutation, tracked]
   );
 
-  return {
-    deviceLoaded: device.loaded,
-    draftRows,
-    activeDraft,
-    activeDraftResult,
-    journalOutbox,
-    saveStatus,
-    lastSavedAt,
-    createNote,
-    createEntry,
-    markDraftActive,
-    renameDraft,
-    saveDraftSettings,
-    deleteDraft,
-    appendTextBlock,
-    appendQuoteBlock,
-    appendScriptureBlock,
-    appendDictionaryBlock,
-    readStoredLocalNote,
-    updateBlock,
-    removeBlock,
-    reorderBlocks,
-    publishDraft,
-  };
+  return useMemo(
+    () => ({
+      deviceLoaded: device.loaded,
+      draftRows,
+      activeDraft,
+      activeDraftResult,
+      journalOutbox,
+      saveStatus,
+      lastSavedAt,
+      createNote,
+      createEntry,
+      markDraftActive,
+      renameDraft,
+      saveDraftSettings,
+      deleteDraft,
+      appendTextBlock,
+      appendQuoteBlock,
+      appendScriptureBlock,
+      appendDictionaryBlock,
+      readStoredLocalNote,
+      updateBlock,
+      removeBlock,
+      reorderBlocks,
+      publishDraft,
+    }),
+    [
+      device.loaded,
+      draftRows,
+      activeDraft,
+      activeDraftResult,
+      journalOutbox,
+      saveStatus,
+      lastSavedAt,
+      createNote,
+      createEntry,
+      markDraftActive,
+      renameDraft,
+      saveDraftSettings,
+      deleteDraft,
+      appendTextBlock,
+      appendQuoteBlock,
+      appendScriptureBlock,
+      appendDictionaryBlock,
+      readStoredLocalNote,
+      updateBlock,
+      removeBlock,
+      reorderBlocks,
+      publishDraft,
+    ]
+  );
 }

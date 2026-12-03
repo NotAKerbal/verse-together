@@ -183,9 +183,8 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
     if (!activeDraftStorageKey || !panelStorageKey) return;
     if (draftRows === undefined) return;
     if (restoredStorageKeyRef.current === activeDraftStorageKey) return;
-
-    restoredStorageKeyRef.current = activeDraftStorageKey;
     if (typeof window === "undefined") return;
+
     let restoredDraftId: string | null = null;
     try {
       const raw = window.localStorage.getItem(activeDraftStorageKey);
@@ -207,6 +206,7 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
+      restoredStorageKeyRef.current = activeDraftStorageKey;
       if (!activeDraftId && restoredDraftId) setActiveDraftId(restoredDraftId);
       setIsPanelOpen(nextPanelOpen);
     });
