@@ -1210,7 +1210,7 @@ impl App {
 
     fn search_view(&self) -> Element<'_, Message> {
         let p = self.p();
-        let input = text_input("Search scriptures or a reference", &self.query)
+        let input = text_input("Search scriptures or a reference", &self.search.query)
             .id("search")
             .on_input(Message::SearchInput)
             .on_submit(Message::SubmitSearch)
@@ -1236,7 +1236,7 @@ impl App {
             if scope.is_some_and(crate::faith::is_lds_volume) && !self.show_lds() {
                 continue;
             }
-            let chosen = self.scope.as_deref() == scope;
+            let chosen = self.search.scope.as_deref() == scope;
             let b = button(text(label).size(12))
                 .padding([5, 9])
                 .on_press(Message::SearchScope(scope.map(String::from)));
@@ -1265,26 +1265,26 @@ impl App {
             scopes
         ]
         .spacing(10);
-        if !self.query.trim().is_empty() {
+        if !self.search.query.trim().is_empty() {
             let mut results = column![].spacing(2);
-            if self.searching && self.results.hits.is_empty() {
+            if self.search.searching && self.search.results.hits.is_empty() {
                 results = results.push(text("Searching…").size(13).color(p.muted));
-            } else if self.results.hits.is_empty() {
+            } else if self.search.results.hits.is_empty() {
                 results = results.push(text("No passages found").size(13).color(p.muted));
             } else {
                 results = results.push(
                     container(
                         text(format!(
                             "{}{} passages",
-                            self.results.hits.len(),
-                            if self.results.more { "+" } else { "" }
+                            self.search.results.hits.len(),
+                            if self.search.results.more { "+" } else { "" }
                         ))
                         .size(11)
                         .color(p.faint),
                     )
                     .padding([2, 10]),
                 );
-                for hit in &self.results.hits {
+                for hit in &self.search.results.hits {
                     let preview = if hit.text.chars().count() > 160 {
                         format!("{}…", hit.text.chars().take(160).collect::<String>())
                     } else {
