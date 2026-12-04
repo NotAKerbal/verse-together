@@ -19,17 +19,30 @@ const COMPILER_OPTIONS = {
   allowImportingTsExtensions: true,
 };
 
-const webpackResolve = enhancedResolve.create.sync({
+const NEXT_WEBPACK_EXTENSIONS = [".js", ".mjs", ".tsx", ".ts", ".jsx", ".json", ".wasm"];
+
+const webpackClientResolve = enhancedResolve.create.sync({
   fileSystem: fs,
-  extensions: [".js", ".mjs", ".tsx", ".ts", ".mts", ".cts", ".jsx", ".cjs"],
+  extensions: NEXT_WEBPACK_EXTENSIONS,
   mainFields: ["browser", "module", "main"],
-  conditionNames: ["import", "require", "webpack", "default"],
-  extensionAlias: {
-    ".js": [".ts", ".tsx", ".js"],
-    ".mjs": [".mts", ".mjs"],
-    ".cjs": [".cts", ".cjs"],
-  },
+  conditionNames: ["import", "require", "webpack", "browser", "default"],
 });
+
+const webpackServerEsmResolve = enhancedResolve.create.sync({
+  fileSystem: fs,
+  extensions: NEXT_WEBPACK_EXTENSIONS,
+  mainFields: ["module", "main"],
+  conditionNames: ["import", "require", "webpack", "node", "default"],
+});
+
+const webpackServerCjsResolve = enhancedResolve.create.sync({
+  fileSystem: fs,
+  extensions: NEXT_WEBPACK_EXTENSIONS,
+  mainFields: ["main", "module"],
+  conditionNames: ["require", "import", "webpack", "node", "default"],
+});
+
+const WEBPACK_RESOLVERS = [webpackClientResolve, webpackServerEsmResolve, webpackServerCjsResolve];
 
 function walkSourceFiles(dir) {
   const out = [];
@@ -139,11 +152,13 @@ function resolveLocalModules(fromFile, spec) {
     addResolvedFile(null, results);
   }
 
-  try {
-    const bundlerResolved = webpackResolve(fromDir, spec);
-    if (typeof bundlerResolved === "string") addResolvedFile(bundlerResolved, results);
-  } catch {
-    addResolvedFile(null, results);
+  for (const resolver of WEBPACK_RESOLVERS) {
+    try {
+      const bundlerResolved = resolver(fromDir, spec);
+      if (typeof bundlerResolved === "string") addResolvedFile(bundlerResolved, results);
+    } catch {
+      addResolvedFile(null, results);
+    }
   }
 
   return results.size > 0 ? Array.from(results).sort() : [base];
@@ -313,6 +328,13 @@ test("cycle detector matches Node CJS, TypeScript Bundler, and Next.js Webpack r
       "shared/explicitPkg/package.json": '{"main":"./entry.js"}\n',
       "shared/explicitPkg/entry.js": "export const ok = 1;\n",
       "shared/explicitPkg/index.mjs": 'import { e } from "../explicitA.ts";\nexport const bad = e;\n',
+      "shared/serverA.ts": 'import { entry } from "./serverPkg";\nexport const sv = entry;\n',
+      "shared/serverPkg/package.json": '{"browser":"./browser.js","module":"./server.mjs"}\n',
+      "shared/serverPkg/browser.js": "export const entry = 1;\n",
+      "shared/serverPkg/server.mjs": 'import { sv } from "../serverA.ts";\nexport const entry = sv;\n',
+      "shared/viewer.ts": 'import { ok } from "./view";\nexport const v = ok;\n',
+      "shared/view.jsx": "export const ok = 1;\n",
+      "shared/view.mts": 'import { v } from "./viewer.ts";\nexport const bad = v;\n',
     },
     (dir) => {
       const cycles = findSharedCycles(path.join(dir, "shared"));
@@ -320,6 +342,7 @@ test("cycle detector matches Node CJS, TypeScript Bundler, and Next.js Webpack r
         "a.cjs -> b/runtime/index.js -> a.cjs",
         "esmA.ts -> esmPkg/esm.mjs -> esmA.ts",
         "extA.ts -> extB.mjs -> extA.ts",
+        "serverA.ts -> serverPkg/server.mjs -> serverA.ts",
         "typeA.ts -> typeB.d.mts -> typeA.ts",
       ]);
     }
