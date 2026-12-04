@@ -119,6 +119,51 @@ describe("device folders", () => {
     expect(store.folderImportBatch("alice")).toBeNull();
   });
 
+  test("a parent renamed in the account between batches still receives its child", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const store = newStore();
+    const { id: parent } = store.createFolder("Parent");
+    for (let index = 0; index < 99; index++) store.createFolder(`Folder ${String(index).padStart(2, "0")}`);
+    store.createFolder("Child", parent);
+    store.claim("alice");
+    let renamed = false;
+    await store.importFolders("alice", async (batch) => {
+      const handled = await alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "alice", ...batch });
+      if (!renamed) {
+        renamed = true;
+        const parentId = handled.resolved.find((row) => row.name === "Parent")!.folderId;
+        await alice.mutation(api.noteFolders.renameFolder, { folderId: parentId, name: "Renamed parent" });
+      }
+      return handled;
+    });
+    const workspace = await alice.query(api.noteFolders.getWorkspace, {});
+    const byName = new Map(workspace.folders.map((folder) => [folder.name, folder]));
+    expect(byName.has("Parent")).toBe(false);
+    expect(byName.get("Child")?.parent_folder_id).toBe(byName.get("Renamed parent")?.id);
+    expect(store.folderImportBatch("alice")).toBeNull();
+  });
+
+  test("an account id from another account is never used for a folder or its parent", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const bob = (await signInAs(t, "bob")).as;
+    const { id: bobsFolder } = await bob.mutation(api.noteFolders.createFolder, { name: "Bob's" });
+    const handled = await alice.mutation(api.noteFolders.importDeviceFolders, {
+      expectedOwner: "alice",
+      folders: [
+        { id: "device-a", name: "Mine", parentName: "Bob's", parentAccountId: bobsFolder },
+        { id: "device-b", name: "Bob's", accountId: bobsFolder },
+      ],
+      filings: [],
+    });
+    expect(handled.folders.sort()).toEqual(["device-a", "device-b"]);
+    expect(handled.resolved.map((row) => row.id)).toEqual(["device-a"]);
+    const mine = (await alice.query(api.noteFolders.getWorkspace, {})).folders;
+    expect(mine.map((folder) => [folder.name, folder.parent_folder_id])).toEqual([["Mine", null]]);
+    expect((await bob.query(api.noteFolders.getWorkspace, {})).folders.map((folder) => folder.name)).toEqual(["Bob's"]);
+  });
+
   test("a folder whose parent can't be created stays on the device with its parent", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;

@@ -29,7 +29,7 @@ type ScriptureSource = {
 };
 
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
-const QUOTE_PREFIX = /^(?: {0,3}>\s?)+/;
+const QUOTE_MARKER = /^ {0,3}>\s?/;
 const INLINE_CODE = /(`+)[\s\S]*?\1/g;
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(?:\|[^\[\]\n]*)?\]\]/g;
 const HASHTAG = /(^|[\s(,;])#([\p{L}\p{N}_][\p{L}\p{N}_/-]*)/gu;
@@ -37,31 +37,43 @@ const MARKDOWN_LINK = /\[([^\]\n]*)\]\(<?(\/browse\/[^)\s>]+)>?(?:\s+"[^"]*")?\)
 const BROWSE_HREF = /^(\/browse\/([^/?#]+)\/([^/?#]+)\/(\d+)(?:\?[^#]*)?)(?:#v-([1-9]\d*))?$/;
 const MAX_TAG_LENGTH = 64;
 const MAX_LINK_LENGTH = 200;
-export const WIKI_TITLE_MAX = 120;
-
 export function wikiTitleKey(title: string): string {
   return title.replace(/[*_`~]+/g, "").replace(/\s+/g, " ").trim().toLocaleLowerCase();
 }
 
-export function wikiLinkKey(title: string): string {
-  const plain = title.replace(/[*_`~]+/g, "").trim().replace(/…$/, "");
-  return plain.slice(0, WIKI_TITLE_MAX).replace(/\s+/g, " ").trim().toLocaleLowerCase();
+function quoteDepth(line: string): { depth: number; rest: string } {
+  let depth = 0;
+  let rest = line;
+  for (let match = QUOTE_MARKER.exec(rest); match; match = QUOTE_MARKER.exec(rest)) {
+    depth += 1;
+    rest = rest.slice(match[0].length);
+  }
+  return { depth, rest };
+}
+
+function stripQuotes(line: string, levels: number): string {
+  let rest = line;
+  for (let level = 0; level < levels; level++) {
+    const match = QUOTE_MARKER.exec(rest);
+    if (!match) break;
+    rest = rest.slice(match[0].length);
+  }
+  return rest;
 }
 
 export function withoutCode(markdown: string): string {
-  let fence: { char: string; length: number; quoted: boolean } | null = null;
+  let fence: { char: string; length: number; depth: number } | null = null;
   const kept = markdown.split(/\r?\n/).map((line) => {
-    const quoted = QUOTE_PREFIX.test(line);
-    if (fence && fence.quoted && !quoted) fence = null;
-    const content = quoted ? line.replace(QUOTE_PREFIX, "") : line;
+    const { depth, rest } = quoteDepth(line);
+    if (fence && depth < fence.depth) fence = null;
     if (fence) {
       const close = new RegExp(`^ {0,3}${fence.char === "`" ? "`" : "~"}{${fence.length},}\\s*$`);
-      if ((fence.quoted ? content : line).match(close)) fence = null;
+      if (close.test(stripQuotes(line, fence.depth))) fence = null;
       return "";
     }
-    const open = FENCE_OPEN.exec(content);
-    if (open && !(open[1][0] === "`" && content.slice(open[0].length).includes("`"))) {
-      fence = { char: open[1][0], length: open[1].length, quoted };
+    const open = FENCE_OPEN.exec(rest);
+    if (open && !(open[1][0] === "`" && rest.slice(open[0].length).includes("`"))) {
+      fence = { char: open[1][0], length: open[1].length, depth };
       return "";
     }
     return line;
@@ -74,7 +86,7 @@ export function noteWikiLinks(markdown: string): string[] {
   const links: string[] = [];
   for (const match of withoutCode(markdown).matchAll(WIKI_LINK)) {
     const target = match[1].trim();
-    const key = wikiLinkKey(target);
+    const key = wikiTitleKey(target);
     if (!key || target.length > MAX_LINK_LENGTH || seen.has(key)) continue;
     seen.add(key);
     links.push(target);

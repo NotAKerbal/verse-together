@@ -30,11 +30,15 @@ import { journalGoalsProblem, type JournalGoals } from "../../lib/journalGoals";
 export const DEVICE_STUDY_KEY = "vt_device_study_v1";
 type Owned = { owner: string | null };
 export type DeviceNote = InsightDraft & Owned & { entry_snapshot?: string; folder_id?: string | null };
-export type DeviceFolder = Owned & { id: string; name: string; parent_id: string | null };
+export type DeviceFolder = Owned & { id: string; name: string; parent_id: string | null; account_id?: string };
 export type DeviceFolderImport = { owner: string; draft_id: string; folder: string; account_folder_id?: string };
-export type DeviceFolderImportResult = { folders: string[]; filings: string[]; resolved?: { name: string; folderId: string }[] };
+export type DeviceFolderImportResult = {
+  folders: string[];
+  filings: string[];
+  resolved?: { id: string; name: string; folderId: string }[];
+};
 export type DeviceFolderImportBatch = {
-  folders: { id: string; name: string; parentName?: string }[];
+  folders: { id: string; name: string; accountId?: string; parentName?: string; parentAccountId?: string }[];
   filings: { draftId: string; folderName: string; folderId?: string }[];
 };
 const FOLDER_IMPORT_BATCH = 100;
@@ -457,7 +461,13 @@ export class DeviceStudyStore {
     const batch = {
       folders: ordered.slice(skip.folders, skip.folders + FOLDER_IMPORT_BATCH).map((folder) => {
         const parent = folder.parent_id ? byId.get(folder.parent_id) : undefined;
-        return parent ? { id: folder.id, name: folder.name, parentName: parent.name } : { id: folder.id, name: folder.name };
+        return {
+          id: folder.id,
+          name: folder.name,
+          ...(folder.account_id ? { accountId: folder.account_id } : {}),
+          ...(parent ? { parentName: parent.name } : {}),
+          ...(parent?.account_id ? { parentAccountId: parent.account_id } : {}),
+        };
       }),
       filings: imports
         .slice(skip.filings, skip.filings + FILING_IMPORT_BATCH)
@@ -491,6 +501,7 @@ export class DeviceStudyStore {
     const folderIds = new Set(handled.folders);
     const draftIds = new Set(handled.filings);
     const accountFolderOf = new Map((handled.resolved ?? []).map((row) => [row.name.trim().replace(/\s+/g, " ").toLocaleLowerCase(), row.folderId]));
+    const accountIdOf = new Map((handled.resolved ?? []).map((row) => [row.id, row.folderId]));
     let removed = { folders: 0, filings: 0 };
     this.write((data) => {
       const owned = (data.folders ?? []).filter((row) => row.owner === owner);
@@ -498,7 +509,12 @@ export class DeviceStudyStore {
         ...data.notes.filter((note) => note.owner === owner).map((note) => note.folder_id),
         ...owned.filter((row) => !folderIds.has(row.id)).map((row) => row.parent_id),
       ]);
-      const folders = (data.folders ?? []).filter((row) => row.owner !== owner || !folderIds.has(row.id) || needed.has(row.id));
+      const folders = (data.folders ?? [])
+        .filter((row) => row.owner !== owner || !folderIds.has(row.id) || needed.has(row.id))
+        .map((row) => {
+          const accountId = row.owner === owner && !row.account_id ? accountIdOf.get(row.id) : undefined;
+          return accountId ? { ...row, account_id: accountId } : row;
+        });
       const folderImports = (data.folder_imports ?? [])
         .filter((row) => row.owner !== owner || !draftIds.has(row.draft_id))
         .map((row) => {

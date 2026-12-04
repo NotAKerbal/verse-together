@@ -146,6 +146,13 @@ describe("links between notes", () => {
     expect(resolveWikiLink(notes, saved.title)?.id).toBe("long");
   });
 
+  test("a missing long title doesn't open another note that starts the same way", () => {
+    const start = "word ".repeat(30);
+    const saved = note("one", `${`${start}one`.slice(0, 120).trimEnd()}…`, { titleKey: wikiTitleKey(`${start}one`) });
+    expect(resolveWikiLink([saved], `${start}two`)).toBeNull();
+    expect(resolveWikiLink([saved], saved.title)?.id).toBe("one");
+  });
+
   test("a backlink belongs only to the note its link opens", () => {
     const older = note("old", "Hope", { updatedAt: "2026-11-01T00:00:00.000Z" });
     const newer = note("new", "Hope", { updatedAt: "2026-12-05T00:00:00.000Z" });

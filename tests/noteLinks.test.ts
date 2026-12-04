@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { noteHashtags, noteLinkIndex, noteVerseRefs, noteWikiLinks, wikiLinkKey } from "../shared/noteLinks";
+import { noteHashtags, noteLinkIndex, noteVerseRefs, noteWikiLinks, wikiTitleKey } from "../shared/noteLinks";
 
 describe("note wiki links", () => {
   test("reads [[targets]] once each, ignoring aliases, case and code", () => {
@@ -16,12 +16,13 @@ describe("note wiki links", () => {
   });
 
   test("keys compare titles the way note titles are saved", () => {
-    expect(wikiLinkKey("  Light   of CHRIST ")).toBe("light of christ");
-    expect(wikiLinkKey("Study_2026")).toBe(wikiLinkKey("Study2026"));
-    const long = "word ".repeat(40).trim();
-    expect(wikiLinkKey(long)).toBe(wikiLinkKey(`${long.slice(0, 120).trimEnd()}…`));
-    const spaced = "word  ".repeat(25).trim();
-    expect(wikiLinkKey(spaced)).toBe(wikiLinkKey(`${spaced.slice(0, 120).trimEnd()}…`));
+    expect(wikiTitleKey("  Light   of CHRIST ")).toBe("light of christ");
+    expect(wikiTitleKey("Study_2026")).toBe(wikiTitleKey("Study2026"));
+  });
+
+  test("links that share their first 120 characters stay separate", () => {
+    const start = "word ".repeat(30);
+    expect(noteWikiLinks(`[[${start}one]] [[${start}two]]`)).toEqual([`${start}one`, `${start}two`]);
   });
 
   test("skips multi-line fenced code and keeps the prose after it", () => {
@@ -33,6 +34,12 @@ describe("note wiki links", () => {
   test("a quote ends its fence, and the fence after it is its own", () => {
     const body = ["> ~~~", "> [[Hidden]] #hidden", "", "[[Shown]] #shown", "~~~", "[[Code]]", "~~~", "[[After]]"].join("\n");
     expect(noteWikiLinks(body)).toEqual(["Shown", "After"]);
+    expect(noteHashtags(body)).toEqual(["shown"]);
+  });
+
+  test("a fence in a nested quote ends where that quote ends", () => {
+    const body = ["> > ~~~", "> > [[Hidden]]", "> [[Shown]] #shown", "> > ~~~", "> > [[Code]]"].join("\n");
+    expect(noteWikiLinks(body)).toEqual(["Shown"]);
     expect(noteHashtags(body)).toEqual(["shown"]);
   });
 

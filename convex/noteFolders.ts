@@ -328,7 +328,9 @@ export const importDeviceFolders = mutation({
       v.object({
         id: v.string(),
         name: v.string(),
+        accountId: v.optional(v.string()),
         parentName: v.optional(v.string()),
+        parentAccountId: v.optional(v.string()),
       })
     ),
     filings: v.array(
@@ -347,28 +349,43 @@ export const importDeviceFolders = mutation({
     }
     const now = Date.now();
     const folderByKey = new Map<string, Doc<"noteFolders">>();
-    for (const folder of await listUserFolders(ctx, clerkId)) folderByKey.set(folder.name.toLowerCase(), folder);
+    const folderById = new Map<string, Doc<"noteFolders">>();
+    for (const folder of await listUserFolders(ctx, clerkId)) {
+      folderByKey.set(folder.name.toLowerCase(), folder);
+      folderById.set(folder._id, folder);
+    }
     const parentById = new Map<Id<"noteFolders">, Id<"noteFolders"> | undefined>();
-    folderByKey.forEach((folder) => parentById.set(folder._id, folder.parentFolderId));
-    const findFolder = (raw: string) => folderByKey.get(normalizeName(raw).toLowerCase());
+    folderById.forEach((folder) => parentById.set(folder._id, folder.parentFolderId));
     const usable = (raw: string) => {
       const name = normalizeName(raw);
       return name.length > 0 && name.length <= MAX_FOLDER_NAME_LENGTH;
     };
+    const byName = (raw: string) => (usable(raw) ? folderByKey.get(normalizeName(raw).toLowerCase()) : undefined);
+    const locate = (name: string, accountId: string | undefined) =>
+      accountId === undefined ? byName(name) : folderById.get(accountId);
+    const parentOf = (folder: (typeof args.folders)[number]) =>
+      folder.parentAccountId !== undefined
+        ? folderById.get(folder.parentAccountId)
+        : folder.parentName !== undefined
+          ? byName(folder.parentName)
+          : undefined;
+    const wantsParent = (folder: (typeof args.folders)[number]) =>
+      folder.parentAccountId === undefined && folder.parentName !== undefined && usable(folder.parentName);
 
     for (const folder of args.folders) {
       const name = normalizeName(folder.name);
-      if (!usable(name) || findFolder(name) || folderByKey.size >= MAX_IMPORTED_FOLDERS) continue;
+      if (folder.accountId !== undefined || !usable(name) || byName(name) || folderByKey.size >= MAX_IMPORTED_FOLDERS) continue;
       const row = { clerkId, name, parentFolderId: undefined, createdAt: now, updatedAt: now };
       const id = await ctx.db.insert("noteFolders", row);
-      folderByKey.set(name.toLowerCase(), { _id: id, _creationTime: now, ...row });
+      const doc = { _id: id, _creationTime: now, ...row };
+      folderByKey.set(name.toLowerCase(), doc);
+      folderById.set(id, doc);
       parentById.set(id, undefined);
     }
 
     for (const folder of args.folders) {
-      if (!folder.parentName || !usable(folder.name) || !usable(folder.parentName)) continue;
-      const child = findFolder(folder.name);
-      const parent = findFolder(folder.parentName);
+      const child = locate(folder.name, folder.accountId);
+      const parent = parentOf(folder);
       if (!child || !parent || child._id === parent._id || parentById.get(child._id)) continue;
       let cycle = false;
       const seen = new Set<Id<"noteFolders">>();
@@ -386,14 +403,15 @@ export const importDeviceFolders = mutation({
 
     const folders = args.folders
       .filter((folder) => {
-        if (!usable(folder.name)) return true;
-        if (!findFolder(folder.name)) return false;
-        return !folder.parentName || !usable(folder.parentName) || !!findFolder(folder.parentName);
+        if (folder.accountId !== undefined && !folderById.has(folder.accountId)) return true;
+        if (folder.accountId === undefined && !usable(folder.name)) return true;
+        if (!locate(folder.name, folder.accountId)) return false;
+        return !wantsParent(folder) || !!parentOf(folder);
       })
       .map((folder) => folder.id);
     const resolved = args.folders.flatMap((folder) => {
-      const found = usable(folder.name) ? findFolder(folder.name) : undefined;
-      return found ? [{ name: folder.name, folderId: found._id }] : [];
+      const found = locate(folder.name, folder.accountId);
+      return found ? [{ id: folder.id, name: folder.name, folderId: found._id }] : [];
     });
 
     const filings: string[] = [];
@@ -404,19 +422,11 @@ export const importDeviceFolders = mutation({
         filings.push(filing.draftId);
         continue;
       }
-      let folder: Doc<"noteFolders"> | null | undefined;
-      if (filing.folderId) {
-        const accountFolderId = ctx.db.normalizeId("noteFolders", filing.folderId);
-        const accountFolder = accountFolderId ? await ctx.db.get(accountFolderId) : null;
-        if (!accountFolder || accountFolder.clerkId !== clerkId) {
-          filings.push(filing.draftId);
-          continue;
-        }
-        folder = accountFolder;
-      } else {
-        folder = findFolder(filing.folderName);
+      const folder = filing.folderId !== undefined ? folderById.get(filing.folderId) : byName(filing.folderName);
+      if (!folder) {
+        if (filing.folderId !== undefined) filings.push(filing.draftId);
+        continue;
       }
-      if (!folder) continue;
       const current = await ctx.db
         .query("noteFolderAssignments")
         .withIndex("by_clerk_draft", (q) => q.eq("clerkId", clerkId).eq("draftId", draftId))

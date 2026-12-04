@@ -1,4 +1,4 @@
-import { normalizeTag, wikiLinkKey, wikiTitleKey, type NoteVerseRef } from "../../../shared/noteLinks";
+import { normalizeTag, wikiTitleKey, type NoteVerseRef } from "../../../shared/noteLinks";
 
 export type LibraryFolder = { id: string; name: string; parentId: string | null };
 
@@ -148,16 +148,16 @@ export function verseLabel(ref: NoteVerseRef): string {
 
 export function wikiResolver(notes: LibraryNote[]): (title: string) => LibraryNote | null {
   const byFull = new Map<string, LibraryNote>();
-  const byShort = new Map<string, LibraryNote>();
+  const byShown = new Map<string, LibraryNote>();
   for (const note of [...notes].sort(byRecent).reverse()) {
     if (note.titleKey) byFull.set(note.titleKey, note);
-    const short = wikiLinkKey(note.title);
-    if (short) byShort.set(short, note);
+    const shown = wikiTitleKey(note.title);
+    if (shown) byShown.set(shown, note);
   }
   return (title) => {
-    const full = wikiTitleKey(title);
-    if (!full) return null;
-    return byFull.get(full) ?? byShort.get(wikiLinkKey(title)) ?? null;
+    const key = wikiTitleKey(title);
+    if (!key) return null;
+    return byFull.get(key) ?? byShown.get(key) ?? null;
   };
 }
 
