@@ -29,3 +29,23 @@ test("alignInlineDiffSlices handles insertions and deletions without dropping pr
   assert.equal(slices[0].primary, "");
   assert.equal(slices[0].compare, "And");
 });
+
+test("alignInlineDiffSlices preserves non-Latin Unicode letters and distinct punctuation tokens", () => {
+  const primary = "Бог есть свет";
+  const compare = "Господь дарит жизнь";
+  const slices = alignInlineDiffSlices(primary, compare);
+  assert.equal(slices.map((slice) => slice.primary).join(""), primary);
+  assert.equal(slices.some((slice) => slice.kind === "change" && slice.compare === compare), true);
+
+  const punctSlices = alignInlineDiffSlices("alpha — beta", "alpha ... beta");
+  assert.equal(punctSlices.map((slice) => slice.primary).join(""), "alpha — beta");
+  assert.equal(punctSlices.some((slice) => slice.kind === "change" && slice.compare === "..."), true);
+});
+
+test("alignInlineDiffSlices preserves exact primary UTF-16 slices with supplementary-plane characters", () => {
+  const primary = "𐐀  light\tand truth";
+  const compare = "𐐀 bright and truth";
+  const slices = alignInlineDiffSlices(primary, compare);
+  assert.equal(slices.map((slice) => slice.primary).join(""), primary);
+  assert.equal(slices.some((slice) => slice.kind === "change" && slice.compare === "bright"), true);
+});

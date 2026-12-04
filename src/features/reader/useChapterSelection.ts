@@ -397,7 +397,8 @@ export function useChapterSelection({
       updateCustomSelectionFromTouch(touch);
     }
 
-    function finishCustomTouchInteraction() {
+    function finishCustomTouchInteraction(event: TouchEvent) {
+      if (longPressTouchIdRef.current != null && !findTrackedTouch(event)) return;
       if (activeHandleRef.current) activeHandleRef.current = null;
       if (customSelectionActiveRef.current) customSelectionActiveRef.current = false;
       setIsCustomTouchSelecting(false);
@@ -640,25 +641,36 @@ export function useChapterSelection({
 
   const onTouchMove = useCallback(
     (e: ReactTouchEvent): boolean => {
-      const activeTouch =
+      const trackedTouch =
         longPressTouchIdRef.current == null
-          ? e.changedTouches[0]
-          : Array.from(e.changedTouches).find((touch) => touch.identifier === longPressTouchIdRef.current) ?? e.changedTouches[0];
+          ? null
+          : Array.from(e.changedTouches).find((touch) => touch.identifier === longPressTouchIdRef.current) ?? null;
 
       if (activeHandleRef.current || customSelectionActiveRef.current) {
-        e.preventDefault();
-        updateCustomSelectionFromTouch(activeTouch);
+        if (trackedTouch) {
+          e.preventDefault();
+          updateCustomSelectionFromTouch(trackedTouch);
+        }
         return true;
       }
 
-      if (customMobileSelectionEnabled && longPressTimerRef.current !== null && longPressOriginRef.current && activeTouch) {
-        const dx = activeTouch.clientX - longPressOriginRef.current.x;
-        const dy = activeTouch.clientY - longPressOriginRef.current.y;
-        if (Math.hypot(dx, dy) > 10) {
+      if (customMobileSelectionEnabled && longPressTimerRef.current !== null) {
+        if (e.touches.length > 1) {
           window.clearTimeout(longPressTimerRef.current);
           longPressTimerRef.current = null;
           longPressOriginRef.current = null;
           longPressTouchIdRef.current = null;
+          return false;
+        }
+        if (longPressOriginRef.current && trackedTouch) {
+          const dx = trackedTouch.clientX - longPressOriginRef.current.x;
+          const dy = trackedTouch.clientY - longPressOriginRef.current.y;
+          if (Math.hypot(dx, dy) > 10) {
+            window.clearTimeout(longPressTimerRef.current);
+            longPressTimerRef.current = null;
+            longPressOriginRef.current = null;
+            longPressTouchIdRef.current = null;
+          }
         }
       }
       return false;
@@ -666,7 +678,15 @@ export function useChapterSelection({
     [customMobileSelectionEnabled, updateCustomSelectionFromTouch]
   );
 
-  const onTouchEnd = useCallback((): boolean => {
+  const onTouchEnd = useCallback((e?: ReactTouchEvent): boolean => {
+    if (
+      e &&
+      longPressTouchIdRef.current != null &&
+      !Array.from(e.changedTouches).some((touch) => touch.identifier === longPressTouchIdRef.current)
+    ) {
+      return Boolean(activeHandleRef.current || customSelectionActiveRef.current);
+    }
+
     if (longPressTimerRef.current !== null) {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
@@ -691,12 +711,24 @@ export function useChapterSelection({
     return false;
   }, []);
 
-  const onTouchCancel = useCallback(() => {
+  const onTouchCancel = useCallback((e?: ReactTouchEvent) => {
+    if (
+      e &&
+      longPressTouchIdRef.current != null &&
+      !Array.from(e.changedTouches).some((touch) => touch.identifier === longPressTouchIdRef.current)
+    ) {
+      return;
+    }
     if (longPressTimerRef.current !== null) {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
     longPressOriginRef.current = null;
+    if (activeHandleRef.current || customSelectionActiveRef.current) {
+      activeHandleRef.current = null;
+      customSelectionActiveRef.current = false;
+      setIsCustomTouchSelecting(false);
+    }
     longPressTouchIdRef.current = null;
   }, []);
 

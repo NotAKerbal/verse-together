@@ -573,16 +573,16 @@ export default function ChapterReader({
   }
 
   function onTouchEnd(e: ReactTouchEvent) {
-    if (selection.touch.onTouchEnd()) {
+    if (selection.touch.onTouchEnd(e)) {
       swipe.cancelTouch();
       return;
     }
     swipe.onTouchEnd(e);
   }
 
-  function onTouchCancel() {
-    selection.touch.onTouchCancel();
-    swipe.onTouchCancel();
+  function onTouchCancel(e: ReactTouchEvent) {
+    selection.touch.onTouchCancel(e);
+    swipe.onTouchCancel(e);
   }
 
   function onOpenExplore() {

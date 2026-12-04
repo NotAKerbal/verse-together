@@ -38,9 +38,11 @@ type UseChapterSwipeNavOptions = {
 };
 
 export function useChapterSwipeNav({ prevHref, nextHref, onNavigate }: UseChapterSwipeNavOptions) {
+  const touchIdRef = useRef<number | null>(null);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
   const touchStartTime = useRef<number | null>(null);
+  const dragDxRef = useRef(0);
   const navHrefRef = useRef<string | null>(null);
   const leavingRef = useRef(false);
 
@@ -52,48 +54,91 @@ export function useChapterSwipeNav({ prevHref, nextHref, onNavigate }: UseChapte
   const nextPreview = useMemo(() => describeBrowseHref(nextHref), [nextHref]);
 
   const cancelTouch = useCallback(() => {
+    touchIdRef.current = null;
     touchStartX.current = null;
     touchStartY.current = null;
     touchStartTime.current = null;
   }, []);
 
-  const onTouchCancel = useCallback(() => {
-    cancelTouch();
+  const resetSwipeMotion = useCallback(() => {
     if (!leavingRef.current) {
+      dragDxRef.current = 0;
+      setAnimTargetX(null);
       setIsDragging(false);
       setDragDx(0);
     }
-  }, [cancelTouch]);
-
-  const onTouchStart = useCallback((e: ReactTouchEvent) => {
-    const t = e.changedTouches[0];
-    touchStartX.current = t.clientX;
-    touchStartY.current = t.clientY;
-    touchStartTime.current = Date.now();
   }, []);
+
+  const onTouchCancel = useCallback(
+    (e?: ReactTouchEvent) => {
+      if (
+        e &&
+        touchIdRef.current !== null &&
+        !Array.from(e.changedTouches).some((touch) => touch.identifier === touchIdRef.current)
+      ) {
+        return;
+      }
+      cancelTouch();
+      resetSwipeMotion();
+    },
+    [cancelTouch, resetSwipeMotion]
+  );
+
+  const onTouchStart = useCallback(
+    (e: ReactTouchEvent) => {
+      if (e.touches.length !== 1 || touchIdRef.current !== null) {
+        cancelTouch();
+        resetSwipeMotion();
+        return;
+      }
+      const t = e.changedTouches[0];
+      if (!t) return;
+      touchIdRef.current = t.identifier;
+      touchStartX.current = t.clientX;
+      touchStartY.current = t.clientY;
+      touchStartTime.current = Date.now();
+    },
+    [cancelTouch, resetSwipeMotion]
+  );
 
   const onTouchMove = useCallback(
     (e: ReactTouchEvent) => {
-      if (touchStartX.current == null || touchStartY.current == null) return;
-      const t = e.changedTouches[0];
+      if (touchIdRef.current === null || touchStartX.current == null || touchStartY.current == null) return;
+      if (e.touches.length > 1) {
+        cancelTouch();
+        resetSwipeMotion();
+        return;
+      }
+      const t = Array.from(e.changedTouches).find((touch) => touch.identifier === touchIdRef.current);
+      if (!t) return;
       const dx = t.clientX - touchStartX.current;
       const dy = t.clientY - touchStartY.current;
       const horizontalEnough = Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy) * 1.2;
       if (!horizontalEnough) return;
-      setIsDragging(true);
       const direction = dx < 0 ? -1 : 1;
       const allowed = (direction < 0 && !!nextHref) || (direction > 0 && !!prevHref);
       const maxDrag = typeof window !== "undefined" ? Math.max(120, Math.floor(window.innerWidth * 0.92)) : 120;
       const clamp = allowed ? maxDrag : 24;
-      setDragDx(Math.max(-clamp, Math.min(clamp, dx)));
+      const clamped = Math.max(-clamp, Math.min(clamp, dx));
+      dragDxRef.current = clamped;
+      setIsDragging(true);
+      setDragDx(clamped);
     },
-    [nextHref, prevHref]
+    [cancelTouch, nextHref, prevHref, resetSwipeMotion]
   );
 
   const onTouchEnd = useCallback(
     (e: ReactTouchEvent) => {
-      if (touchStartX.current == null || touchStartY.current == null || touchStartTime.current == null) return;
-      const t = e.changedTouches[0];
+      if (
+        touchIdRef.current === null ||
+        touchStartX.current == null ||
+        touchStartY.current == null ||
+        touchStartTime.current == null
+      ) {
+        return;
+      }
+      const t = Array.from(e.changedTouches).find((touch) => touch.identifier === touchIdRef.current);
+      if (!t) return;
       const dx = t.clientX - touchStartX.current;
       const dy = t.clientY - touchStartY.current;
       const dt = Date.now() - touchStartTime.current;
@@ -115,12 +160,14 @@ export function useChapterSwipeNav({ prevHref, nextHref, onNavigate }: UseChapte
         navHrefRef.current = targetHref;
         leavingRef.current = true;
         setAnimTargetX(slideX);
-      } else {
+      } else if (dragDxRef.current !== 0) {
         setAnimTargetX(0);
+      } else {
+        resetSwipeMotion();
       }
       cancelTouch();
     },
-    [cancelTouch, nextHref, prevHref]
+    [cancelTouch, nextHref, prevHref, resetSwipeMotion]
   );
 
   const onTransitionEnd = useCallback(() => {
@@ -131,6 +178,7 @@ export function useChapterSwipeNav({ prevHref, nextHref, onNavigate }: UseChapte
       onNavigate(href);
       return;
     }
+    dragDxRef.current = 0;
     setAnimTargetX(null);
     setIsDragging(false);
     setDragDx(0);

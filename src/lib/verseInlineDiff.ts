@@ -15,10 +15,8 @@ function tokenizeWords(value: string): string[] {
 }
 
 function normalizeWord(word: string): string {
-  return word
-    .toLowerCase()
-    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "")
-    .replace(/[^a-z0-9]/g, "");
+  const normalized = word.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+  return normalized || word;
 }
 
 function buildLcsTable(sourceWords: string[], targetWords: string[]): number[][] {
