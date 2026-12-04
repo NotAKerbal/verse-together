@@ -30,8 +30,8 @@ export default function LibraryLinksPanel({
           <h2 className={styles.group}>Verses</h2>
           {note.verses.map((ref) => {
             const href = safeNoteUrl(ref.href);
-            const book = scriptureCatalog.getBook(ref.volume, ref.book)?.title ?? ref.label;
-            const text = `${book} ${verseLabel(ref)}`;
+            const book = scriptureCatalog.getBook(ref.volume, ref.book)?.title;
+            const text = book ? `${book} ${verseLabel(ref)}` : ref.label || ref.href;
             return href ? (
               <Link key={`${ref.href}|${ref.verseStart}|${ref.verseEnd}`} href={href} className={styles.linkItem}>
                 {text}
