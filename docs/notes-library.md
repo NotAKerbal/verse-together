@@ -75,8 +75,11 @@ Code spans and fenced code blocks, including fences inside quotes, are skipped f
     left shows the usual "still saved on this device" message with Try sync again.
   - The device keeps each folder's account id, and filings keep their folder's account id, so later batches find
     them even if the account folder was renamed meanwhile. The server also records which account folder each
-    device folder became, in the same transaction, as a `deviceStudyImports` receipt keyed `folder:<device id>`,
-    so a retry after a lost response finds the same folder rather than matching by name. Filings name their
+    device folder became, in the same transaction, as a `deviceStudyImports` receipt with `kind: "folder"`,
+    so a retry after a lost response finds the same folder rather than matching by name. Applied nesting and
+    filings get `"nesting"` and `"filing"` receipts, so a retry never undoes a later move to the top level. Note,
+    annotation and highlight imports keep using receipts without a `kind`, and the two never stand in for each
+    other. Filings name their
     device folder and wait for it instead of matching another folder by name; only filings saved before this
     match by name. An account id that isn't the caller's own folder is never used; a filing whose account folder
     was deleted is dropped.

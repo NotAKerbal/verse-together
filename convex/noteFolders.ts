@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getViewerClerkId, requireClerkId } from "./utils";
-import { DEVICE_IMPORT_ID_MAX, recordDeviceImportReceipt } from "./deviceImports";
+import { findKindedImportReceipt, recordDeviceImportReceipt, type DeviceImportKind } from "./deviceImports";
 
 const MAX_FOLDER_NAME_LENGTH = 120;
 const MAX_IMPORTED_FOLDERS = 200;
@@ -364,25 +364,23 @@ export const importDeviceFolders = mutation({
       return name.length > 0 && name.length <= MAX_FOLDER_NAME_LENGTH;
     };
     const byName = (raw: string) => (usable(raw) ? folderByKey.get(normalizeName(raw).toLowerCase()) : undefined);
-    const receipts = new Map<string, string>();
-    const receiptKey = (deviceId: string) => `folder:${deviceId}`;
-    const receiptOf = async (deviceId: string | undefined) => {
-      if (deviceId === undefined || receiptKey(deviceId).length > DEVICE_IMPORT_ID_MAX) return undefined;
-      const key = receiptKey(deviceId);
-      if (!receipts.has(key)) {
-        const row = await ctx.db
-          .query("deviceStudyImports")
-          .withIndex("by_owner_device", (q) => q.eq("clerkId", clerkId).eq("deviceId", key))
-          .unique();
-        receipts.set(key, row?.recordId ?? "");
-      }
-      return receipts.get(key) || undefined;
+    const receipts = new Map<string, string | null>();
+    const receiptOf = async (kind: DeviceImportKind, deviceId: string | undefined) => {
+      if (deviceId === undefined) return undefined;
+      const key = `${kind}|${deviceId}`;
+      if (!receipts.has(key)) receipts.set(key, await findKindedImportReceipt(ctx, clerkId, kind, deviceId));
+      return receipts.get(key) ?? undefined;
+    };
+    const remember = async (kind: DeviceImportKind, deviceId: string, recordId: string) => {
+      if ((await receiptOf(kind, deviceId)) !== undefined) return;
+      await recordDeviceImportReceipt(ctx, clerkId, deviceId, recordId, kind);
+      receipts.set(`${kind}|${deviceId}`, recordId);
     };
     const accountIdOf = new Map<string, string | undefined>();
     const parentAccountIdOf = new Map<string, string | undefined>();
     for (const folder of args.folders) {
-      accountIdOf.set(folder.id, folder.accountId ?? (await receiptOf(folder.id)));
-      parentAccountIdOf.set(folder.id, folder.parentAccountId ?? (await receiptOf(folder.parentDeviceId)));
+      accountIdOf.set(folder.id, folder.accountId ?? (await receiptOf("folder", folder.id)));
+      parentAccountIdOf.set(folder.id, folder.parentAccountId ?? (await receiptOf("folder", folder.parentDeviceId)));
     }
     const locate = (folder: (typeof args.folders)[number]) => {
       const accountId = accountIdOf.get(folder.id);
@@ -407,10 +405,18 @@ export const importDeviceFolders = mutation({
       parentById.set(id, undefined);
     }
 
+    const nested = new Set<string>();
     for (const folder of args.folders) {
+      if ((await receiptOf("nesting", folder.id)) !== undefined) {
+        nested.add(folder.id);
+        continue;
+      }
       const child = locate(folder);
       const parent = parentOf(folder);
-      if (!child || !parent || child._id === parent._id || parentById.get(child._id)) continue;
+      if (!child || !parent) continue;
+      nested.add(folder.id);
+      await remember("nesting", folder.id, parent._id);
+      if (child._id === parent._id || parentById.get(child._id)) continue;
       let cycle = false;
       const seen = new Set<Id<"noteFolders">>();
       for (let current: Id<"noteFolders"> | undefined = parent._id; current; current = parentById.get(current)) {
@@ -431,18 +437,14 @@ export const importDeviceFolders = mutation({
         if (accountId !== undefined && !folderById.has(accountId)) return true;
         if (accountId === undefined && !usable(folder.name)) return true;
         if (!locate(folder)) return false;
-        return !wantsParent(folder) || !!parentOf(folder);
+        return !wantsParent(folder) || nested.has(folder.id);
       })
       .map((folder) => folder.id);
     const resolved = args.folders.flatMap((folder) => {
       const found = locate(folder);
       return found ? [{ id: folder.id, name: folder.name, folderId: found._id }] : [];
     });
-    for (const row of resolved) {
-      if (receiptKey(row.id).length > DEVICE_IMPORT_ID_MAX || (await receiptOf(row.id)) !== undefined) continue;
-      await recordDeviceImportReceipt(ctx, clerkId, receiptKey(row.id), row.folderId);
-      receipts.set(receiptKey(row.id), row.folderId);
-    }
+    for (const row of resolved) await remember("folder", row.id, row.folderId);
 
     const filings: string[] = [];
     for (const filing of args.filings) {
@@ -452,7 +454,11 @@ export const importDeviceFolders = mutation({
         filings.push(filing.draftId);
         continue;
       }
-      const knownId = filing.folderId ?? (await receiptOf(filing.folderDeviceId));
+      if ((await receiptOf("filing", filing.draftId)) !== undefined) {
+        filings.push(filing.draftId);
+        continue;
+      }
+      const knownId = filing.folderId ?? (await receiptOf("folder", filing.folderDeviceId));
       if (knownId === undefined && filing.folderDeviceId !== undefined) continue;
       const folder = knownId !== undefined ? folderById.get(knownId) : byName(filing.folderName);
       if (!folder) {
@@ -464,6 +470,7 @@ export const importDeviceFolders = mutation({
         .withIndex("by_clerk_draft", (q) => q.eq("clerkId", clerkId).eq("draftId", draftId))
         .unique();
       if (!current) await ctx.db.insert("noteFolderAssignments", { clerkId, draftId, folderId: folder._id, updatedAt: now });
+      await remember("filing", filing.draftId, folder._id);
       filings.push(filing.draftId);
     }
 

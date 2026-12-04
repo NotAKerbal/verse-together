@@ -248,6 +248,55 @@ describe("device folders", () => {
     expect(assignments.some((row) => row.folder_id === replacement)).toBe(false);
   });
 
+  test("a retry after a lost response doesn't undo moving a note or folder to the top level", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const { id: draftId } = await alice.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
+    const batch = {
+      expectedOwner: "alice",
+      folders: [
+        { id: "device-folder-parent", name: "Parent" },
+        { id: "device-folder-child", name: "Child", parentName: "Parent", parentDeviceId: "device-folder-parent" },
+      ],
+      filings: [{ draftId, folderName: "Child", folderDeviceId: "device-folder-child" }],
+    };
+    const first = await alice.mutation(api.noteFolders.importDeviceFolders, batch);
+    const child = first.resolved.find((row) => row.name === "Child")!.folderId;
+    await alice.mutation(api.noteFolders.assignDraftFolder, { draftId });
+    await alice.mutation(api.noteFolders.moveFolder, { folderId: child });
+
+    const retry = await alice.mutation(api.noteFolders.importDeviceFolders, batch);
+    expect(retry.folders.sort()).toEqual(["device-folder-child", "device-folder-parent"]);
+    expect(retry.filings).toEqual([draftId]);
+    const workspace = await alice.query(api.noteFolders.getWorkspace, {});
+    expect(workspace.assignments).toEqual([]);
+    expect(workspace.folders.find((folder) => folder.id === child)?.parent_folder_id).toBeNull();
+  });
+
+  test("a note import id never stands in for a folder with the same id, or the other way round", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const note = (id: string) => ({
+      deviceId: id,
+      expectedOwner: "alice",
+      markdownBody: "# Note",
+      journalDate: "2026-12-01",
+      createdAt: 1700000000000,
+      updatedAt: 1700000000000,
+    });
+    const { id: draftId } = await alice.mutation(api.insights.importDeviceNote, note("device-folder-colliding"));
+    const handled = await alice.mutation(api.noteFolders.importDeviceFolders, {
+      expectedOwner: "alice",
+      folders: [{ id: "device-folder-colliding", name: "Study" }, { id: "device-folder-later", name: "Later" }],
+      filings: [{ draftId, folderName: "Study", folderDeviceId: "device-folder-colliding" }],
+    });
+    const study = handled.resolved.find((row) => row.name === "Study")!.folderId;
+    expect((await alice.query(api.noteFolders.getWorkspace, {})).assignments).toEqual([{ draft_id: draftId, folder_id: study }]);
+    const { id: laterNote } = await alice.mutation(api.insights.importDeviceNote, note("device-folder-later"));
+    expect(laterNote).not.toBe(handled.resolved.find((row) => row.name === "Later")!.folderId);
+    expect((await alice.query(api.insights.getDraft, { draftId: laterNote }))?.markdown_body).toBe("# Note");
+  });
+
   test("a filing waits for its own folder rather than matching another by name", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;
