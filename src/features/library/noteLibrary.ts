@@ -1,10 +1,11 @@
-import { normalizeTag, wikiLinkKey, type NoteVerseRef } from "../../../shared/noteLinks";
+import { normalizeTag, wikiLinkKey, wikiTitleKey, type NoteVerseRef } from "../../../shared/noteLinks";
 
 export type LibraryFolder = { id: string; name: string; parentId: string | null };
 
 export type LibraryNote = {
   id: string;
   title: string;
+  titleKey: string;
   excerpt: string | null;
   updatedAt: string;
   journalDate: string;
@@ -145,26 +146,35 @@ export function verseLabel(ref: NoteVerseRef): string {
   return `${ref.chapter}:${ref.verseStart}–${ref.verseEnd}`;
 }
 
+export function wikiResolver(notes: LibraryNote[]): (title: string) => LibraryNote | null {
+  const byFull = new Map<string, LibraryNote>();
+  const byShort = new Map<string, LibraryNote>();
+  for (const note of [...notes].sort(byRecent).reverse()) {
+    if (note.titleKey) byFull.set(note.titleKey, note);
+    const short = wikiLinkKey(note.title);
+    if (short) byShort.set(short, note);
+  }
+  return (title) => {
+    const full = wikiTitleKey(title);
+    if (!full) return null;
+    return byFull.get(full) ?? byShort.get(wikiLinkKey(title)) ?? null;
+  };
+}
+
 export function resolveWikiLink(notes: LibraryNote[], title: string): LibraryNote | null {
-  const key = wikiLinkKey(title);
-  if (!key) return null;
-  return notes.filter((note) => wikiLinkKey(note.title) === key).sort(byRecent)[0] ?? null;
+  return wikiResolver(notes)(title);
 }
 
 export function backlinks(notes: LibraryNote[], target: LibraryNote): LibraryNote[] {
-  const key = wikiLinkKey(target.title);
-  if (!key) return [];
+  const resolve = wikiResolver(notes);
   return notes
-    .filter(
-      (note) =>
-        note.id !== target.id &&
-        note.links.some((link) => wikiLinkKey(link) === key && resolveWikiLink(notes, link)?.id === target.id)
-    )
+    .filter((note) => note.id !== target.id && note.links.some((link) => resolve(link)?.id === target.id))
     .sort(byRecent);
 }
 
 export function outgoingLinks(notes: LibraryNote[], source: LibraryNote): { title: string; note: LibraryNote | null }[] {
-  return source.links.map((title) => ({ title, note: resolveWikiLink(notes, title) }));
+  const resolve = wikiResolver(notes);
+  return source.links.map((title) => ({ title, note: resolve(title) }));
 }
 
 export function searchNotes(

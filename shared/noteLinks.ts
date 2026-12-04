@@ -39,23 +39,29 @@ const MAX_TAG_LENGTH = 64;
 const MAX_LINK_LENGTH = 200;
 export const WIKI_TITLE_MAX = 120;
 
+export function wikiTitleKey(title: string): string {
+  return title.replace(/[*_`~]+/g, "").replace(/\s+/g, " ").trim().toLocaleLowerCase();
+}
+
 export function wikiLinkKey(title: string): string {
   const plain = title.replace(/[*_`~]+/g, "").trim().replace(/…$/, "");
   return plain.slice(0, WIKI_TITLE_MAX).replace(/\s+/g, " ").trim().toLocaleLowerCase();
 }
 
 export function withoutCode(markdown: string): string {
-  const lines = markdown.split(/\r?\n/);
-  let fence: { char: string; length: number } | null = null;
-  const kept = lines.map((line) => {
+  let fence: { char: string; length: number; quoted: boolean } | null = null;
+  const kept = markdown.split(/\r?\n/).map((line) => {
+    const quoted = QUOTE_PREFIX.test(line);
+    if (fence && fence.quoted && !quoted) fence = null;
+    const content = quoted ? line.replace(QUOTE_PREFIX, "") : line;
     if (fence) {
       const close = new RegExp(`^ {0,3}${fence.char === "`" ? "`" : "~"}{${fence.length},}\\s*$`);
-      if (close.test(line.replace(QUOTE_PREFIX, ""))) fence = null;
+      if ((fence.quoted ? content : line).match(close)) fence = null;
       return "";
     }
-    const open = FENCE_OPEN.exec(line.replace(QUOTE_PREFIX, ""));
-    if (open && !(open[1][0] === "`" && line.replace(QUOTE_PREFIX, "").slice(open[0].length).includes("`"))) {
-      fence = { char: open[1][0], length: open[1].length };
+    const open = FENCE_OPEN.exec(content);
+    if (open && !(open[1][0] === "`" && content.slice(open[0].length).includes("`"))) {
+      fence = { char: open[1][0], length: open[1].length, quoted };
       return "";
     }
     return line;

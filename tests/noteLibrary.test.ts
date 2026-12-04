@@ -15,7 +15,7 @@ import {
   type LibraryFolder,
   type LibraryNote,
 } from "../src/features/library/noteLibrary";
-import type { NoteVerseRef } from "../shared/noteLinks";
+import { wikiTitleKey, type NoteVerseRef } from "../shared/noteLinks";
 
 function ref(volume: string, book: string, chapter: number, verseStart: number | null, verseEnd = verseStart): NoteVerseRef {
   return { volume, book, chapter, verseStart, verseEnd, label: "", href: `/browse/${volume}/${book}/${chapter}` };
@@ -25,6 +25,7 @@ function note(id: string, title: string, extra: Partial<LibraryNote> = {}): Libr
   return {
     id,
     title,
+    titleKey: wikiTitleKey(title),
     excerpt: null,
     updatedAt: "2026-12-01T00:00:00.000Z",
     journalDate: "2026-12-01",
@@ -135,6 +136,15 @@ describe("links between notes", () => {
     note("b", "Covenants", { links: ["light of christ"], updatedAt: "2026-12-02T00:00:00.000Z" }),
     note("c", "Lesson", { links: ["Light of Christ"], updatedAt: "2026-12-03T00:00:00.000Z" }),
   ];
+
+  test("a long title matches however its spaces were typed, and by its shortened title too", () => {
+    const heading = "word  ".repeat(40).trim();
+    const saved = note("long", `${heading.slice(0, 120).trimEnd()}…`, { titleKey: wikiTitleKey(heading) });
+    const notes = [saved, note("other", "Other")];
+    expect(resolveWikiLink(notes, heading)?.id).toBe("long");
+    expect(resolveWikiLink(notes, heading.replace(/\s+/g, " "))?.id).toBe("long");
+    expect(resolveWikiLink(notes, saved.title)?.id).toBe("long");
+  });
 
   test("a backlink belongs only to the note its link opens", () => {
     const older = note("old", "Hope", { updatedAt: "2026-11-01T00:00:00.000Z" });

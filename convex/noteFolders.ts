@@ -335,6 +335,7 @@ export const importDeviceFolders = mutation({
       v.object({
         draftId: v.string(),
         folderName: v.string(),
+        folderId: v.optional(v.string()),
       })
     ),
   },
@@ -390,6 +391,10 @@ export const importDeviceFolders = mutation({
         return !folder.parentName || !usable(folder.parentName) || !!findFolder(folder.parentName);
       })
       .map((folder) => folder.id);
+    const resolved = args.folders.flatMap((folder) => {
+      const found = usable(folder.name) ? findFolder(folder.name) : undefined;
+      return found ? [{ name: folder.name, folderId: found._id }] : [];
+    });
 
     const filings: string[] = [];
     for (const filing of args.filings) {
@@ -399,7 +404,18 @@ export const importDeviceFolders = mutation({
         filings.push(filing.draftId);
         continue;
       }
-      const folder = findFolder(filing.folderName);
+      let folder: Doc<"noteFolders"> | null | undefined;
+      if (filing.folderId) {
+        const accountFolderId = ctx.db.normalizeId("noteFolders", filing.folderId);
+        const accountFolder = accountFolderId ? await ctx.db.get(accountFolderId) : null;
+        if (!accountFolder || accountFolder.clerkId !== clerkId) {
+          filings.push(filing.draftId);
+          continue;
+        }
+        folder = accountFolder;
+      } else {
+        folder = findFolder(filing.folderName);
+      }
       if (!folder) continue;
       const current = await ctx.db
         .query("noteFolderAssignments")
@@ -409,6 +425,6 @@ export const importDeviceFolders = mutation({
       filings.push(filing.draftId);
     }
 
-    return { folders, filings };
+    return { folders, filings, resolved };
   },
 });

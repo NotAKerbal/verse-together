@@ -30,6 +30,12 @@ describe("note wiki links", () => {
     expect(noteHashtags(body)).toEqual(["real"]);
   });
 
+  test("a quote ends its fence, and the fence after it is its own", () => {
+    const body = ["> ~~~", "> [[Hidden]] #hidden", "", "[[Shown]] #shown", "~~~", "[[Code]]", "~~~", "[[After]]"].join("\n");
+    expect(noteWikiLinks(body)).toEqual(["Shown", "After"]);
+    expect(noteHashtags(body)).toEqual(["shown"]);
+  });
+
   test("skips fences inside a quote", () => {
     const body = ["> ~~~", "> [[Hidden]] #hidden", "> ~~~", "[[Shown]]"].join("\n");
     expect(noteWikiLinks(body)).toEqual(["Shown"]);

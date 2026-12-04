@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueries, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { DEFAULT_NOTE_TITLE, markdownExcerpt } from "../../../convex/noteJournal";
-import { noteLinkIndex, type NoteLinkIndex } from "../../../shared/noteLinks";
+import { DEFAULT_NOTE_TITLE, markdownExcerpt, noteTitleLine } from "../../../convex/noteJournal";
+import { noteLinkIndex, wikiTitleKey, type NoteLinkIndex } from "../../../shared/noteLinks";
 import { useInsightBuilder } from "../insights/InsightBuilderProvider";
 import { searchTerms } from "../../../convex/noteSearch";
 import { deviceStudy, type DeviceNote } from "../notes/deviceStudy";
@@ -20,7 +20,7 @@ type CloudWorkspace = {
   folders: { id: string; name: string; parent_folder_id: string | null }[];
   assignments: { draft_id: string; folder_id: string }[];
 };
-type CloudIndexRow = NoteLinkIndex & { id: string; has_text?: boolean };
+type CloudIndexRow = NoteLinkIndex & { id: string; has_text?: boolean; title_key?: string };
 
 const EMPTY_INDEX: NoteLinkIndex = { verses: [], links: [], tags: [] };
 
@@ -86,6 +86,9 @@ export function useNoteLibrary() {
         return [{
           id: draft.id,
           title: draft.title || DEFAULT_NOTE_TITLE,
+          titleKey: local
+            ? wikiTitleKey(noteTitleLine(local.markdown_body ?? "") ?? draft.title)
+            : cloudRow?.title_key ?? wikiTitleKey(draft.title),
           excerpt,
           updatedAt: draft.updated_at,
           journalDate: draft.journal_date ?? draft.created_at.slice(0, 10),

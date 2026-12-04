@@ -138,6 +138,52 @@ describe("device folders", () => {
     expect(store.getSnapshot().folders).toHaveLength(2);
   });
 
+  test("a filing keeps its account folder after that folder is renamed", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const store = newStore();
+    const { id: folderId } = store.createFolder("Study");
+    const { id: noteId } = store.createNote({ markdownBody: "# Filed", journalDate: "2026-12-01" });
+    store.assignNoteFolder(noteId, folderId);
+    store.claim("alice");
+    const row = store.getSnapshot().notes[0];
+    const { id: draftId } = await alice.mutation(api.insights.importDeviceNote, {
+      deviceId: row.id,
+      expectedOwner: "alice",
+      markdownBody: row.markdown_body ?? "",
+      journalDate: row.journal_date!,
+      createdAt: Date.parse(row.created_at),
+      updatedAt: Date.parse(row.updated_at),
+    });
+    store.acknowledgeNote(row.id, "alice", String(draftId));
+    const batch = store.folderImportBatch("alice")!;
+    const handled = await alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "alice", ...batch, filings: [] });
+    store.acknowledgeFolderImport("alice", handled);
+    expect(store.getSnapshot().folders).toEqual([]);
+    const accountFolder = handled.resolved[0].folderId;
+    await alice.mutation(api.noteFolders.renameFolder, { folderId: accountFolder, name: "Renamed" });
+
+    await store.importFolders("alice", (next) => alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "alice", ...next }));
+    expect((await alice.query(api.noteFolders.getWorkspace, {})).assignments).toEqual([{ draft_id: draftId, folder_id: accountFolder }]);
+    expect(store.folderImportBatch("alice")).toBeNull();
+  });
+
+  test("a filing whose account folder was deleted is dropped, and another account's folder is never used", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const bob = (await signInAs(t, "bob")).as;
+    const { id: draftId } = await alice.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
+    const { id: bobsFolder } = await bob.mutation(api.noteFolders.createFolder, { name: "Bob's" });
+    const handled = await alice.mutation(api.noteFolders.importDeviceFolders, {
+      expectedOwner: "alice",
+      folders: [],
+      filings: [{ draftId, folderName: "Bob's", folderId: bobsFolder }],
+    });
+    expect(handled.filings).toEqual([draftId]);
+    expect((await alice.query(api.noteFolders.getWorkspace, {})).assignments).toEqual([]);
+    expect((await bob.query(api.noteFolders.getWorkspace, {})).assignments).toEqual([]);
+  });
+
   test("only the records the account confirms leave the device", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;

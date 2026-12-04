@@ -1,7 +1,7 @@
 import { query } from "./_generated/server";
-import { blocksToMarkdown, inferSourceFromBlocks } from "./noteJournal";
+import { blocksToMarkdown, inferSourceFromBlocks, noteTitleLine } from "./noteJournal";
 import { getViewerClerkId } from "./utils";
-import { noteLinkIndex } from "../shared/noteLinks";
+import { noteLinkIndex, wikiTitleKey } from "../shared/noteLinks";
 
 export const listMyNoteIndex = query({
   args: {},
@@ -24,7 +24,12 @@ export const listMyNoteIndex = query({
         if (typeof markdown !== "string") markdown = blocksToMarkdown(draft.title, blocks);
         source = source ?? inferSourceFromBlocks(blocks);
       }
-      rows.push({ id: draft._id, has_text: markdown.trim() !== "", ...noteLinkIndex(markdown, source, draft.tags ?? []) });
+      rows.push({
+        id: draft._id,
+        has_text: markdown.trim() !== "",
+        title_key: wikiTitleKey(noteTitleLine(markdown) ?? draft.title),
+        ...noteLinkIndex(markdown, source, draft.tags ?? []),
+      });
     }
     return rows;
   },

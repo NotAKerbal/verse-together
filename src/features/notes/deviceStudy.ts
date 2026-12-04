@@ -31,10 +31,11 @@ export const DEVICE_STUDY_KEY = "vt_device_study_v1";
 type Owned = { owner: string | null };
 export type DeviceNote = InsightDraft & Owned & { entry_snapshot?: string; folder_id?: string | null };
 export type DeviceFolder = Owned & { id: string; name: string; parent_id: string | null };
-export type DeviceFolderImport = { owner: string; draft_id: string; folder: string };
+export type DeviceFolderImport = { owner: string; draft_id: string; folder: string; account_folder_id?: string };
+export type DeviceFolderImportResult = { folders: string[]; filings: string[]; resolved?: { name: string; folderId: string }[] };
 export type DeviceFolderImportBatch = {
   folders: { id: string; name: string; parentName?: string }[];
-  filings: { draftId: string; folderName: string }[];
+  filings: { draftId: string; folderName: string; folderId?: string }[];
 };
 const FOLDER_IMPORT_BATCH = 100;
 const FILING_IMPORT_BATCH = 200;
@@ -460,13 +461,17 @@ export class DeviceStudyStore {
       }),
       filings: imports
         .slice(skip.filings, skip.filings + FILING_IMPORT_BATCH)
-        .map((row) => ({ draftId: row.draft_id, folderName: row.folder })),
+        .map((row) =>
+          row.account_folder_id
+            ? { draftId: row.draft_id, folderName: row.folder, folderId: row.account_folder_id }
+            : { draftId: row.draft_id, folderName: row.folder }
+        ),
     };
     return batch.folders.length || batch.filings.length ? batch : null;
   }
   async importFolders(
     owner: string,
-    send: (batch: DeviceFolderImportBatch) => Promise<{ folders: string[]; filings: string[] }>,
+    send: (batch: DeviceFolderImportBatch) => Promise<DeviceFolderImportResult>,
     stillCurrent: () => boolean = () => true
   ) {
     for (let progress = true; progress; ) {
@@ -482,9 +487,10 @@ export class DeviceStudyStore {
     }
     if (this.folderImportBatch(owner)) throw new Error("Some folders haven't reached the account yet.");
   }
-  acknowledgeFolderImport(owner: string, handled: { folders: string[]; filings: string[] }) {
+  acknowledgeFolderImport(owner: string, handled: DeviceFolderImportResult) {
     const folderIds = new Set(handled.folders);
     const draftIds = new Set(handled.filings);
+    const accountFolderOf = new Map((handled.resolved ?? []).map((row) => [row.name.trim().replace(/\s+/g, " ").toLocaleLowerCase(), row.folderId]));
     let removed = { folders: 0, filings: 0 };
     this.write((data) => {
       const owned = (data.folders ?? []).filter((row) => row.owner === owner);
@@ -493,7 +499,12 @@ export class DeviceStudyStore {
         ...owned.filter((row) => !folderIds.has(row.id)).map((row) => row.parent_id),
       ]);
       const folders = (data.folders ?? []).filter((row) => row.owner !== owner || !folderIds.has(row.id) || needed.has(row.id));
-      const folderImports = (data.folder_imports ?? []).filter((row) => row.owner !== owner || !draftIds.has(row.draft_id));
+      const folderImports = (data.folder_imports ?? [])
+        .filter((row) => row.owner !== owner || !draftIds.has(row.draft_id))
+        .map((row) => {
+          const accountFolderId = row.owner === owner && !row.account_folder_id ? accountFolderOf.get(row.folder.toLocaleLowerCase()) : undefined;
+          return accountFolderId ? { ...row, account_folder_id: accountFolderId } : row;
+        });
       removed = {
         folders: (data.folders ?? []).length - folders.length,
         filings: (data.folder_imports ?? []).length - folderImports.length,
