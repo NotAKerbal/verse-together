@@ -297,6 +297,23 @@ describe("device folders", () => {
     expect((await alice.query(api.insights.getDraft, { draftId: laterNote }))?.markdown_body).toBe("# Note");
   });
 
+  test("ids too long to look up again are refused before anything changes", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const long = `device-folder-${"x".repeat(120)}`;
+    await expect(
+      alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "alice", folders: [{ id: long, name: "Long" }], filings: [] })
+    ).rejects.toThrow("Invalid import id");
+    await expect(
+      alice.mutation(api.noteFolders.importDeviceFolders, {
+        expectedOwner: "alice",
+        folders: [{ id: "device-folder-ok", name: "Ok", parentName: "Long", parentDeviceId: long }],
+        filings: [],
+      })
+    ).rejects.toThrow("Invalid import id");
+    expect((await alice.query(api.noteFolders.getWorkspace, {})).folders).toEqual([]);
+  });
+
   test("a filing waits for its own folder rather than matching another by name", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;

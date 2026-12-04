@@ -7,7 +7,7 @@ import { syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 
 export type WikiLinkHandlers = {
-  titles: () => string[];
+  titles: () => { label: string; target: string }[];
   open: (title: string) => void;
 };
 
@@ -112,17 +112,20 @@ export function wikiLinkExtensions(handlers: () => WikiLinkHandlers | null): Ext
     const after = context.state.sliceDoc(context.pos, context.pos + 2);
     const closing = after === "]]" ? "" : "]]";
     const seen = new Set<string>();
+    const starts = (entry: { label: string; target: string }) =>
+      entry.label.toLocaleLowerCase().startsWith(typed) || entry.target.toLocaleLowerCase().startsWith(typed);
     const options = current
       .titles()
-      .filter((title) => {
-        const key = title.toLocaleLowerCase();
-        if (seen.has(key) || !key.includes(typed)) return false;
+      .filter((entry) => {
+        const key = entry.target.toLocaleLowerCase();
+        const matches = entry.label.toLocaleLowerCase().includes(typed) || key.includes(typed);
+        if (seen.has(key) || !matches) return false;
         seen.add(key);
         return true;
       })
-      .sort((a, b) => Number(!a.toLocaleLowerCase().startsWith(typed)) - Number(!b.toLocaleLowerCase().startsWith(typed)) || a.localeCompare(b))
+      .sort((a, b) => Number(!starts(a)) - Number(!starts(b)) || a.label.localeCompare(b.label))
       .slice(0, MAX_COMPLETIONS)
-      .map((title) => ({ label: title, apply: `${title}${closing}`, type: "text" }));
+      .map((entry) => ({ label: entry.label, apply: `${entry.target}${closing}`, type: "text" }));
     if (!options.length) return null;
     return { from: before.from + 2, options, filter: false };
   };

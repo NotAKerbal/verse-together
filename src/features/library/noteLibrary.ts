@@ -5,6 +5,7 @@ export type LibraryFolder = { id: string; name: string; parentId: string | null 
 export type LibraryNote = {
   id: string;
   title: string;
+  titleText: string;
   titleKey: string;
   excerpt: string | null;
   updatedAt: string;
@@ -217,4 +218,9 @@ export function switcherMatches(
 ): LibraryNote[] {
   const found = searchNotes(notes, query, limit, bodyMatches);
   return exact ? [exact, ...found.filter((note) => note.id !== exact.id)].slice(0, limit) : found;
+}
+
+export function wikiCompletion(note: LibraryNote): { label: string; target: string } {
+  const linkable = note.titleText && !/[\[\]|\n]/.test(note.titleText);
+  return { label: note.title, target: linkable ? note.titleText : note.title };
 }

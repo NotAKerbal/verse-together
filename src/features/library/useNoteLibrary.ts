@@ -20,7 +20,7 @@ type CloudWorkspace = {
   folders: { id: string; name: string; parent_folder_id: string | null }[];
   assignments: { draft_id: string; folder_id: string }[];
 };
-type CloudIndexRow = NoteLinkIndex & { id: string; has_text?: boolean; title_key?: string };
+type CloudIndexRow = NoteLinkIndex & { id: string; has_text?: boolean; title_key?: string; title_text?: string };
 
 const EMPTY_INDEX: NoteLinkIndex = { verses: [], links: [], tags: [] };
 
@@ -86,6 +86,7 @@ export function useNoteLibrary() {
         return [{
           id: draft.id,
           title: draft.title || DEFAULT_NOTE_TITLE,
+          titleText: local ? noteTitleLine(local.markdown_body ?? "") ?? draft.title : cloudRow?.title_text ?? draft.title,
           titleKey: local
             ? wikiTitleKey(noteTitleLine(local.markdown_body ?? "") ?? draft.title)
             : cloudRow?.title_key ?? wikiTitleKey(draft.title),

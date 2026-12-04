@@ -27,6 +27,7 @@ export const listMyNoteIndex = query({
       rows.push({
         id: draft._id,
         has_text: markdown.trim() !== "",
+        title_text: noteTitleLine(markdown) ?? draft.title,
         title_key: wikiTitleKey(noteTitleLine(markdown) ?? draft.title),
         ...noteLinkIndex(markdown, source, draft.tags ?? []),
       });

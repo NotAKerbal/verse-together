@@ -20,6 +20,11 @@ describe("note wiki links", () => {
     expect(wikiTitleKey("Study_2026")).toBe(wikiTitleKey("Study2026"));
   });
 
+  test("long link targets are kept", () => {
+    const target = "long ".repeat(60).trim();
+    expect(noteWikiLinks(`[[${target}]]`)).toEqual([target]);
+  });
+
   test("links that share their first 120 characters stay separate", () => {
     const start = "word ".repeat(30);
     expect(noteWikiLinks(`[[${start}one]] [[${start}two]]`)).toEqual([`${start}one`, `${start}two`]);

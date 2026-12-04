@@ -13,6 +13,7 @@ import {
   switcherMatches,
   tagCounts,
   verseLabel,
+  wikiCompletion,
   type LibraryFolder,
   type LibraryNote,
 } from "../src/features/library/noteLibrary";
@@ -26,6 +27,7 @@ function note(id: string, title: string, extra: Partial<LibraryNote> = {}): Libr
   return {
     id,
     title,
+    titleText: title,
     titleKey: wikiTitleKey(title),
     excerpt: null,
     updatedAt: "2026-12-01T00:00:00.000Z",
@@ -203,5 +205,27 @@ describe("quick switcher", () => {
     expect(listed[0].id).toBe("exact");
     expect(listed).toHaveLength(20);
     expect(new Set(listed.map((row) => row.id)).size).toBe(20);
+  });
+});
+
+describe("link completion", () => {
+  test("inserts each note's full title, so notes that share their first 120 characters stay apart", () => {
+    const start = "word ".repeat(30);
+    const make = (id: string, text: string) =>
+      note(id, `${text.slice(0, 120).trimEnd()}…`, { titleText: text, titleKey: wikiTitleKey(text) });
+    const one = make("one", `${start}one`);
+    const two = make("two", `${start}two`);
+    const notes = [one, two];
+    expect(one.title).toBe(two.title);
+    expect(resolveWikiLink(notes, wikiCompletion(one).target)?.id).toBe("one");
+    expect(resolveWikiLink(notes, wikiCompletion(two).target)?.id).toBe("two");
+    expect(wikiCompletion(note("x", "Shown", { titleText: "A [bracketed] title" })).target).toBe("Shown");
+  });
+
+  test("a title longer than 200 characters is linked and backlinked like any other", () => {
+    const text = "long ".repeat(60).trim();
+    const target = note("target", `${text.slice(0, 120).trimEnd()}…`, { titleText: text, titleKey: wikiTitleKey(text) });
+    const source = note("source", "Source", { links: [text] });
+    expect(backlinks([target, source], target).map((row) => row.id)).toEqual(["source"]);
   });
 });

@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getViewerClerkId, requireClerkId } from "./utils";
-import { findKindedImportReceipt, recordDeviceImportReceipt, type DeviceImportKind } from "./deviceImports";
+import { DEVICE_IMPORT_ID_MAX, findKindedImportReceipt, recordDeviceImportReceipt, type DeviceImportKind } from "./deviceImports";
 
 const MAX_FOLDER_NAME_LENGTH = 120;
 const MAX_IMPORTED_FOLDERS = 200;
@@ -350,6 +350,11 @@ export const importDeviceFolders = mutation({
     if (args.folders.length > MAX_DEVICE_FOLDER_BATCH || args.filings.length > MAX_DEVICE_FILING_BATCH) {
       throw new Error("Too many folders to import at once");
     }
+    const ids = [
+      ...args.folders.flatMap((folder) => [folder.id, folder.parentDeviceId]),
+      ...args.filings.flatMap((filing) => [filing.draftId, filing.folderDeviceId]),
+    ];
+    if (ids.some((id) => id !== undefined && (!id || id.length > DEVICE_IMPORT_ID_MAX))) throw new Error("Invalid import id");
     const now = Date.now();
     const folderByKey = new Map<string, Doc<"noteFolders">>();
     const folderById = new Map<string, Doc<"noteFolders">>();
