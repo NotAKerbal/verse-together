@@ -10,6 +10,7 @@ import {
   resolveWikiLink,
   scriptureCounts,
   searchNotes,
+  switcherMatches,
   tagCounts,
   verseLabel,
   type LibraryFolder,
@@ -188,5 +189,19 @@ describe("search", () => {
     expect(searchNotes(notes, "faith").map((row) => row.id)).toEqual(["a", "b", "c"]);
     expect(searchNotes(notes, "hope faith").map((row) => row.id)).toEqual(["b", "a"]);
     expect(searchNotes(notes, "zzz")).toEqual([]);
+  });
+});
+
+describe("quick switcher", () => {
+  test("lists the note a title names first, even when other notes rank higher", () => {
+    const title = "light ".repeat(30).trim();
+    const exact = note("exact", `${title.slice(0, 120).trimEnd()}…`, { titleKey: wikiTitleKey(title), updatedAt: "2026-01-01T00:00:00.000Z" });
+    const others = Array.from({ length: 25 }, (_, index) => note(`n${index}`, `light ${index}`));
+    const all = [...others, exact];
+    expect(searchNotes(all, title, 20).some((row) => row.id === "exact")).toBe(false);
+    const listed = switcherMatches(all, title, resolveWikiLink(all, title), 20);
+    expect(listed[0].id).toBe("exact");
+    expect(listed).toHaveLength(20);
+    expect(new Set(listed.map((row) => row.id)).size).toBe(20);
   });
 });

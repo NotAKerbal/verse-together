@@ -207,3 +207,14 @@ export function searchNotes(
     .slice(0, limit)
     .map((row) => row.note);
 }
+
+export function switcherMatches(
+  notes: LibraryNote[],
+  query: string,
+  exact: LibraryNote | null,
+  limit: number,
+  bodyMatches: ReadonlySet<string> = new Set()
+): LibraryNote[] {
+  const found = searchNotes(notes, query, limit, bodyMatches);
+  return exact ? [exact, ...found.filter((note) => note.id !== exact.id)].slice(0, limit) : found;
+}

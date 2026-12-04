@@ -31,7 +31,13 @@ export const DEVICE_STUDY_KEY = "vt_device_study_v1";
 type Owned = { owner: string | null };
 export type DeviceNote = InsightDraft & Owned & { entry_snapshot?: string; folder_id?: string | null };
 export type DeviceFolder = Owned & { id: string; name: string; parent_id: string | null; account_id?: string };
-export type DeviceFolderImport = { owner: string; draft_id: string; folder: string; account_folder_id?: string };
+export type DeviceFolderImport = {
+  owner: string;
+  draft_id: string;
+  folder: string;
+  folder_device_id?: string;
+  account_folder_id?: string;
+};
 export type DeviceFolderImportResult = {
   folders: string[];
   filings: string[];
@@ -437,7 +443,20 @@ export class DeviceStudyStore {
       return {
         ...data,
         notes: data.notes.filter((row) => row.id !== id || row.owner !== owner),
-        ...(folder ? { folder_imports: [...(data.folder_imports ?? []), { owner, draft_id: draftId, folder: folder.name }] } : {}),
+        ...(folder
+          ? {
+              folder_imports: [
+                ...(data.folder_imports ?? []),
+                {
+                  owner,
+                  draft_id: draftId,
+                  folder: folder.name,
+                  folder_device_id: folder.id,
+                  ...(folder.account_id ? { account_folder_id: folder.account_id } : {}),
+                },
+              ],
+            }
+          : {}),
       };
     });
   }
@@ -518,7 +537,12 @@ export class DeviceStudyStore {
       const folderImports = (data.folder_imports ?? [])
         .filter((row) => row.owner !== owner || !draftIds.has(row.draft_id))
         .map((row) => {
-          const accountFolderId = row.owner === owner && !row.account_folder_id ? accountFolderOf.get(row.folder.toLocaleLowerCase()) : undefined;
+          const accountFolderId =
+            row.owner !== owner || row.account_folder_id
+              ? undefined
+              : row.folder_device_id
+                ? accountIdOf.get(row.folder_device_id)
+                : accountFolderOf.get(row.folder.toLocaleLowerCase());
           return accountFolderId ? { ...row, account_folder_id: accountFolderId } : row;
         });
       removed = {

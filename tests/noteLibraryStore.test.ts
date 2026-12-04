@@ -213,6 +213,19 @@ describe("device folders", () => {
     expect(store.folderImportBatch("alice")).toBeNull();
   });
 
+  test("a filing follows its own device folder, not another folder with the same name", () => {
+    const store = newStore();
+    const { id: folderId } = store.createFolder("Study");
+    const { id: noteId } = store.createNote({ markdownBody: "# Filed" });
+    store.assignNoteFolder(noteId, folderId);
+    store.claim("alice");
+    store.acknowledgeNote(noteId, "alice", "draft-1");
+    store.acknowledgeFolderImport("alice", { folders: [], filings: [], resolved: [{ id: "other-folder", name: "Study", folderId: "wrong" }] });
+    expect(store.getSnapshot().folder_imports?.[0].account_folder_id).toBeUndefined();
+    store.acknowledgeFolderImport("alice", { folders: [], filings: [], resolved: [{ id: folderId, name: "Study", folderId: "right" }] });
+    expect(store.getSnapshot().folder_imports?.[0].account_folder_id).toBe("right");
+  });
+
   test("a filing whose account folder was deleted is dropped, and another account's folder is never used", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;

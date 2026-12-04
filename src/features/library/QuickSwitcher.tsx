@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { resolveWikiLink, searchNotes, type LibraryNote } from "./noteLibrary";
+import { resolveWikiLink, switcherMatches, type LibraryNote } from "./noteLibrary";
 import { useLibraryBodySearch } from "./useNoteLibrary";
 import styles from "./NoteLibrary.module.css";
 
@@ -23,9 +23,10 @@ export default function QuickSwitcher({
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const bodySearch = useLibraryBodySearch(query);
-  const matches = useMemo(() => searchNotes(notes, query, LIMIT, bodySearch.matches), [notes, query, bodySearch.matches]);
   const title = query.trim().replace(/\s+/g, " ");
-  const canCreate = !!title && !bodySearch.pending && !resolveWikiLink(notes, title);
+  const exact = useMemo(() => (title ? resolveWikiLink(notes, title) : null), [notes, title]);
+  const matches = useMemo(() => switcherMatches(notes, query, exact, LIMIT, bodySearch.matches), [notes, query, exact, bodySearch.matches]);
+  const canCreate = !!title && !bodySearch.pending && !exact;
   const count = matches.length + (canCreate ? 1 : 0);
   const selected = Math.min(active, Math.max(0, count - 1));
 
