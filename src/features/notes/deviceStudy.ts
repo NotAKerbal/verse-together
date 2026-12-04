@@ -44,8 +44,8 @@ export type DeviceFolderImportResult = {
   resolved?: { id: string; name: string; folderId: string }[];
 };
 export type DeviceFolderImportBatch = {
-  folders: { id: string; name: string; accountId?: string; parentName?: string; parentAccountId?: string }[];
-  filings: { draftId: string; folderName: string; folderId?: string }[];
+  folders: { id: string; name: string; accountId?: string; parentName?: string; parentAccountId?: string; parentDeviceId?: string }[];
+  filings: { draftId: string; folderName: string; folderId?: string; folderDeviceId?: string }[];
 };
 const FOLDER_IMPORT_BATCH = 100;
 const FILING_IMPORT_BATCH = 200;
@@ -484,17 +484,18 @@ export class DeviceStudyStore {
           id: folder.id,
           name: folder.name,
           ...(folder.account_id ? { accountId: folder.account_id } : {}),
-          ...(parent ? { parentName: parent.name } : {}),
+          ...(parent ? { parentName: parent.name, parentDeviceId: parent.id } : {}),
           ...(parent?.account_id ? { parentAccountId: parent.account_id } : {}),
         };
       }),
       filings: imports
         .slice(skip.filings, skip.filings + FILING_IMPORT_BATCH)
-        .map((row) =>
-          row.account_folder_id
-            ? { draftId: row.draft_id, folderName: row.folder, folderId: row.account_folder_id }
-            : { draftId: row.draft_id, folderName: row.folder }
-        ),
+        .map((row) => ({
+          draftId: row.draft_id,
+          folderName: row.folder,
+          ...(row.account_folder_id ? { folderId: row.account_folder_id } : {}),
+          ...(row.folder_device_id ? { folderDeviceId: row.folder_device_id } : {}),
+        })),
     };
     return batch.folders.length || batch.filings.length ? batch : null;
   }

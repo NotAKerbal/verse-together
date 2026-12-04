@@ -74,8 +74,12 @@ Code spans and fenced code blocks, including fences inside quotes, are skipped f
     account's 200-folder limit. A folder or filing that can't be placed yet doesn't hold up the rest; anything
     left shows the usual "still saved on this device" message with Try sync again.
   - The device keeps each folder's account id, and filings keep their folder's account id, so later batches find
-    them even if the account folder was renamed meanwhile. An account id that isn't the caller's own folder is
-    never used; a filing whose account folder was deleted is dropped.
+    them even if the account folder was renamed meanwhile. The server also records which account folder each
+    device folder became, in the same transaction, as a `deviceStudyImports` receipt keyed `folder:<device id>`,
+    so a retry after a lost response finds the same folder rather than matching by name. Filings name their
+    device folder and wait for it instead of matching another folder by name; only filings saved before this
+    match by name. An account id that isn't the caller's own folder is never used; a filing whose account folder
+    was deleted is dropped.
 
 Creating a note in the Library doesn't open the reader's notes panel (`createJournalNote`'s `revealPanel: false`).
 

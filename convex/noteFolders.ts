@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getViewerClerkId, requireClerkId } from "./utils";
+import { DEVICE_IMPORT_ID_MAX, recordDeviceImportReceipt } from "./deviceImports";
 
 const MAX_FOLDER_NAME_LENGTH = 120;
 const MAX_IMPORTED_FOLDERS = 200;
@@ -331,6 +332,7 @@ export const importDeviceFolders = mutation({
         accountId: v.optional(v.string()),
         parentName: v.optional(v.string()),
         parentAccountId: v.optional(v.string()),
+        parentDeviceId: v.optional(v.string()),
       })
     ),
     filings: v.array(
@@ -338,6 +340,7 @@ export const importDeviceFolders = mutation({
         draftId: v.string(),
         folderName: v.string(),
         folderId: v.optional(v.string()),
+        folderDeviceId: v.optional(v.string()),
       })
     ),
   },
@@ -361,20 +364,41 @@ export const importDeviceFolders = mutation({
       return name.length > 0 && name.length <= MAX_FOLDER_NAME_LENGTH;
     };
     const byName = (raw: string) => (usable(raw) ? folderByKey.get(normalizeName(raw).toLowerCase()) : undefined);
-    const locate = (name: string, accountId: string | undefined) =>
-      accountId === undefined ? byName(name) : folderById.get(accountId);
-    const parentOf = (folder: (typeof args.folders)[number]) =>
-      folder.parentAccountId !== undefined
-        ? folderById.get(folder.parentAccountId)
-        : folder.parentName !== undefined
-          ? byName(folder.parentName)
-          : undefined;
+    const receipts = new Map<string, string>();
+    const receiptKey = (deviceId: string) => `folder:${deviceId}`;
+    const receiptOf = async (deviceId: string | undefined) => {
+      if (deviceId === undefined || receiptKey(deviceId).length > DEVICE_IMPORT_ID_MAX) return undefined;
+      const key = receiptKey(deviceId);
+      if (!receipts.has(key)) {
+        const row = await ctx.db
+          .query("deviceStudyImports")
+          .withIndex("by_owner_device", (q) => q.eq("clerkId", clerkId).eq("deviceId", key))
+          .unique();
+        receipts.set(key, row?.recordId ?? "");
+      }
+      return receipts.get(key) || undefined;
+    };
+    const accountIdOf = new Map<string, string | undefined>();
+    const parentAccountIdOf = new Map<string, string | undefined>();
+    for (const folder of args.folders) {
+      accountIdOf.set(folder.id, folder.accountId ?? (await receiptOf(folder.id)));
+      parentAccountIdOf.set(folder.id, folder.parentAccountId ?? (await receiptOf(folder.parentDeviceId)));
+    }
+    const locate = (folder: (typeof args.folders)[number]) => {
+      const accountId = accountIdOf.get(folder.id);
+      return accountId === undefined ? byName(folder.name) : folderById.get(accountId);
+    };
+    const parentOf = (folder: (typeof args.folders)[number]) => {
+      const accountId = parentAccountIdOf.get(folder.id);
+      if (accountId !== undefined) return folderById.get(accountId);
+      return folder.parentName !== undefined ? byName(folder.parentName) : undefined;
+    };
     const wantsParent = (folder: (typeof args.folders)[number]) =>
-      folder.parentAccountId === undefined && folder.parentName !== undefined && usable(folder.parentName);
+      parentAccountIdOf.get(folder.id) === undefined && folder.parentName !== undefined && usable(folder.parentName);
 
     for (const folder of args.folders) {
       const name = normalizeName(folder.name);
-      if (folder.accountId !== undefined || !usable(name) || byName(name) || folderByKey.size >= MAX_IMPORTED_FOLDERS) continue;
+      if (accountIdOf.get(folder.id) !== undefined || !usable(name) || byName(name) || folderByKey.size >= MAX_IMPORTED_FOLDERS) continue;
       const row = { clerkId, name, parentFolderId: undefined, createdAt: now, updatedAt: now };
       const id = await ctx.db.insert("noteFolders", row);
       const doc = { _id: id, _creationTime: now, ...row };
@@ -384,7 +408,7 @@ export const importDeviceFolders = mutation({
     }
 
     for (const folder of args.folders) {
-      const child = locate(folder.name, folder.accountId);
+      const child = locate(folder);
       const parent = parentOf(folder);
       if (!child || !parent || child._id === parent._id || parentById.get(child._id)) continue;
       let cycle = false;
@@ -403,16 +427,22 @@ export const importDeviceFolders = mutation({
 
     const folders = args.folders
       .filter((folder) => {
-        if (folder.accountId !== undefined && !folderById.has(folder.accountId)) return true;
-        if (folder.accountId === undefined && !usable(folder.name)) return true;
-        if (!locate(folder.name, folder.accountId)) return false;
+        const accountId = accountIdOf.get(folder.id);
+        if (accountId !== undefined && !folderById.has(accountId)) return true;
+        if (accountId === undefined && !usable(folder.name)) return true;
+        if (!locate(folder)) return false;
         return !wantsParent(folder) || !!parentOf(folder);
       })
       .map((folder) => folder.id);
     const resolved = args.folders.flatMap((folder) => {
-      const found = locate(folder.name, folder.accountId);
+      const found = locate(folder);
       return found ? [{ id: folder.id, name: folder.name, folderId: found._id }] : [];
     });
+    for (const row of resolved) {
+      if (receiptKey(row.id).length > DEVICE_IMPORT_ID_MAX || (await receiptOf(row.id)) !== undefined) continue;
+      await recordDeviceImportReceipt(ctx, clerkId, receiptKey(row.id), row.folderId);
+      receipts.set(receiptKey(row.id), row.folderId);
+    }
 
     const filings: string[] = [];
     for (const filing of args.filings) {
@@ -422,9 +452,11 @@ export const importDeviceFolders = mutation({
         filings.push(filing.draftId);
         continue;
       }
-      const folder = filing.folderId !== undefined ? folderById.get(filing.folderId) : byName(filing.folderName);
+      const knownId = filing.folderId ?? (await receiptOf(filing.folderDeviceId));
+      if (knownId === undefined && filing.folderDeviceId !== undefined) continue;
+      const folder = knownId !== undefined ? folderById.get(knownId) : byName(filing.folderName);
       if (!folder) {
-        if (filing.folderId !== undefined) filings.push(filing.draftId);
+        if (knownId !== undefined) filings.push(filing.draftId);
         continue;
       }
       const current = await ctx.db

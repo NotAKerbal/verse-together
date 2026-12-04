@@ -80,7 +80,7 @@ describe("device folders", () => {
       ["__proto__", "$Budget"],
       ["Empty", null],
     ]);
-    expect(batch.filings).toEqual([{ draftId: ids.get(filed), folderName: "__proto__" }]);
+    expect(batch.filings).toEqual([{ draftId: ids.get(filed), folderName: "__proto__", folderDeviceId: proto }]);
 
     await expect(alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "bob", ...batch })).rejects.toThrow(
       "account changed"
@@ -224,6 +224,42 @@ describe("device folders", () => {
     expect(store.getSnapshot().folder_imports?.[0].account_folder_id).toBeUndefined();
     store.acknowledgeFolderImport("alice", { folders: [], filings: [], resolved: [{ id: folderId, name: "Study", folderId: "right" }] });
     expect(store.getSnapshot().folder_imports?.[0].account_folder_id).toBe("right");
+  });
+
+  test("a lost response can't send a retried filing to a new folder with the old name", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const { id: draftId } = await alice.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
+    const batch = {
+      expectedOwner: "alice",
+      folders: [{ id: "device-folder-study", name: "Study" }],
+      filings: [{ draftId, folderName: "Study", folderDeviceId: "device-folder-study" }],
+    };
+    const first = await alice.mutation(api.noteFolders.importDeviceFolders, { ...batch, filings: [] });
+    const original = first.resolved[0].folderId;
+    await alice.mutation(api.noteFolders.renameFolder, { folderId: original, name: "Renamed" });
+    const replacement = (await alice.mutation(api.noteFolders.createFolder, { name: "Study" })).id;
+
+    const retry = await alice.mutation(api.noteFolders.importDeviceFolders, batch);
+    expect(retry.resolved).toEqual([{ id: "device-folder-study", name: "Study", folderId: original }]);
+    expect(retry.filings).toEqual([draftId]);
+    const assignments = (await alice.query(api.noteFolders.getWorkspace, {})).assignments;
+    expect(assignments).toEqual([{ draft_id: draftId, folder_id: original }]);
+    expect(assignments.some((row) => row.folder_id === replacement)).toBe(false);
+  });
+
+  test("a filing waits for its own folder rather than matching another by name", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const { id: draftId } = await alice.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
+    await alice.mutation(api.noteFolders.createFolder, { name: "Study" });
+    const handled = await alice.mutation(api.noteFolders.importDeviceFolders, {
+      expectedOwner: "alice",
+      folders: [],
+      filings: [{ draftId, folderName: "Study", folderDeviceId: "device-folder-not-yet" }],
+    });
+    expect(handled.filings).toEqual([]);
+    expect((await alice.query(api.noteFolders.getWorkspace, {})).assignments).toEqual([]);
   });
 
   test("a filing whose account folder was deleted is dropped, and another account's folder is never used", async () => {
