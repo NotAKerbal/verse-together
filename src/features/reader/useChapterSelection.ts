@@ -747,6 +747,14 @@ export function useChapterSelection({
   const beginHandleDrag = useCallback((kind: HandleKind, event: ReactTouchEvent) => {
     event.stopPropagation();
     event.preventDefault();
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+      longPressOriginRef.current = null;
+      if (!activeHandleRef.current && !customSelectionActiveRef.current) {
+        longPressTouchIdRef.current = null;
+      }
+    }
     if (activeHandleRef.current || customSelectionActiveRef.current) return;
     if (event.touches.length > 1) return;
     const touch = event.changedTouches[0];

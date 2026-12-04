@@ -157,8 +157,8 @@ describe("chapter reader touch navigation and selection handles", () => {
       matchMedia: () => ({ matches: true }),
       addEventListener: windowBus.addEventListener,
       removeEventListener: windowBus.removeEventListener,
-      setTimeout,
-      clearTimeout,
+      setTimeout: (...args: Parameters<typeof setTimeout>) => globalThis.setTimeout(...args),
+      clearTimeout: (id: ReturnType<typeof setTimeout> | undefined) => globalThis.clearTimeout(id),
       getSelection: () => null,
       scrollBy: () => {},
     });
@@ -308,7 +308,7 @@ describe("chapter reader touch navigation and selection handles", () => {
     expect(selection.isCustomTouchSelecting).toBe(false);
   });
 
-  test("a second finger landing inside the reader cancels a pending long press", () => {
+  test("a second finger landing inside the reader or on a handle cancels an armed long-press timer", () => {
     vi.useFakeTimers();
     try {
       (globalThis.window as unknown as { innerWidth: number }).innerWidth = 390;
@@ -331,16 +331,30 @@ describe("chapter reader touch navigation and selection handles", () => {
       const fingerA = { identifier: 41, clientX: 100, clientY: 200 };
       const fingerB = { identifier: 42, clientX: 200, clientY: 200 };
 
+      renderSelection();
       let selection = renderSelection();
+      expect(selection.customMobileSelectionEnabled).toBe(true);
+
       const firstStart = makeTouchEvent([fingerA], [fingerA]).event;
       (firstStart as unknown as { target: unknown }).target = verseTarget;
       selection.touch.onTouchStart(firstStart, () => {});
-      selection = renderSelection();
+      expect(vi.getTimerCount()).toBe(1);
 
       const secondStart = makeTouchEvent([fingerB], [fingerA, fingerB]).event;
       (secondStart as unknown as { target: unknown }).target = verseTarget;
       selection.touch.onTouchStart(secondStart, () => {});
+      expect(vi.getTimerCount()).toBe(0);
       selection.touch.onTouchEnd(makeTouchEvent([fingerB], [fingerA]).event);
+
+      const rearmStart = makeTouchEvent([fingerA], [fingerA]).event;
+      (rearmStart as unknown as { target: unknown }).target = verseTarget;
+      selection.touch.onTouchStart(rearmStart, () => {});
+      expect(vi.getTimerCount()).toBe(1);
+
+      const secondOnHandle = makeTouchEvent([fingerB], [fingerA, fingerB]);
+      selection.beginHandleDrag("end", secondOnHandle.event);
+      expect(secondOnHandle.wasStopped()).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
 
       vi.advanceTimersByTime(400);
       selection = renderSelection();
