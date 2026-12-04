@@ -151,11 +151,9 @@ export function useJournalRepository({ userId, convexReady, activeDraftId }: Use
               source: options.source,
             })
       );
-      const id = String(created.id);
-      if (isSignedIn) await setActiveDraftMutation({ draftId: created.id as DraftId });
-      return id;
+      return String(created.id);
     },
-    [isSignedIn, createJournalNoteMutation, setActiveDraftMutation, tracked]
+    [isSignedIn, createJournalNoteMutation, tracked]
   );
 
   const createEntry = useCallback<CreateJournalEntry>(

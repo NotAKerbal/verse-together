@@ -151,10 +151,20 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
   );
   const panelStorageKey = useMemo(() => `${PANEL_OPEN_STORAGE_PREFIX}:${userId ?? "device"}`, [userId]);
 
+  const activeDraftStorageKeyRef = useRef(activeDraftStorageKey);
+  useEffect(() => {
+    activeDraftStorageKeyRef.current = activeDraftStorageKey;
+  }, [activeDraftStorageKey]);
+
   const rawActiveDraftId = activeDraftState.key === activeDraftStorageKey ? activeDraftState.id : null;
   const setActiveDraftId = useCallback(
     (next: string | null | ((current: string | null) => string | null)) => {
+      if (activeDraftStorageKeyRef.current !== activeDraftStorageKey) return;
       setActiveDraftState((prev) => {
+        if (activeDraftStorageKeyRef.current !== activeDraftStorageKey) return prev;
+        if (typeof next === "function" && prev.key !== null && prev.key !== activeDraftStorageKey) {
+          return prev;
+        }
         const current = prev.key === activeDraftStorageKey ? prev.id : null;
         return {
           key: activeDraftStorageKey,
@@ -166,7 +176,38 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
   );
 
   const repo = useJournalRepository({ userId, convexReady, activeDraftId: rawActiveDraftId });
-  const { draftRows, activeDraft, activeDraftResult, journalOutbox } = repo;
+  const {
+    deviceLoaded,
+    draftRows,
+    activeDraft,
+    activeDraftResult,
+    journalOutbox,
+    createNote,
+    createEntry,
+    markDraftActive,
+    deleteDraft: deleteDraftInRepo,
+    appendTextBlock: appendTextBlockInRepo,
+    appendQuoteBlock: appendQuoteBlockInRepo,
+    appendScriptureBlock: appendScriptureBlockInRepo,
+    appendDictionaryBlock: appendDictionaryBlockInRepo,
+    readStoredLocalNote,
+    reorderBlocks: reorderBlocksInRepo,
+    publishDraft: publishDraftInRepo,
+  } = repo;
+
+  const { captureCurrentSource } = pageSource;
+  const {
+    panelView,
+    openBuilder,
+    setIsMobileOpen,
+    setIsPanelOpen,
+    setPanelViewRaw,
+    setSheetOpen,
+    requestEditorFocus,
+    markNavigation,
+    navigationEpoch,
+    hasLiveDraftEditors,
+  } = shell;
 
   const activeDraftId =
     rawActiveDraftId !== null && (draftRows === undefined || draftRows.some((d) => d.id === rawActiveDraftId))
@@ -178,7 +219,6 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
   const drafts = draftRows ?? NO_DRAFTS;
   const isLoading = draftRows === undefined || (activeDraftId !== null && activeDraft === undefined);
 
-  const setIsPanelOpen = shell.setIsPanelOpen;
   useEffect(() => {
     if (!activeDraftStorageKey || !panelStorageKey) return;
     if (draftRows === undefined) return;
@@ -258,29 +298,39 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
 
   const createJournalNote = useCallback(
     async (options?: { journalDate?: string; source?: NoteSource | null }) => {
-      const source = options?.source === undefined ? pageSource.captureCurrentSource() : options.source;
-      const id = await repo.createNote({ journalDate: options?.journalDate, source: source ?? undefined });
+      const source = options?.source === undefined ? captureCurrentSource() : options.source;
+      const id = await createNote({ journalDate: options?.journalDate, source: source ?? undefined });
+      if (activeDraftStorageKeyRef.current !== activeDraftStorageKey) return id;
       setActiveDraftId(id);
-      shell.setPanelViewRaw("notes");
-      shell.setIsPanelOpen(true);
+      setPanelViewRaw("notes");
+      setIsPanelOpen(true);
+      await markDraftActive(id);
       return id;
     },
-    [pageSource, repo, setActiveDraftId, shell]
+    [
+      activeDraftStorageKey,
+      captureCurrentSource,
+      createNote,
+      markDraftActive,
+      setActiveDraftId,
+      setIsPanelOpen,
+      setPanelViewRaw,
+    ]
   );
 
   const activateEntry = useCallback(
     (id: string) => {
       setActiveDraftId(id);
-      void repo.markDraftActive(id).catch(() => {});
+      void markDraftActive(id).catch(() => {});
     },
-    [repo, setActiveDraftId]
+    [markDraftActive, setActiveDraftId]
   );
 
   const editorKeyFor = useCallback((noteId: string) => entryKeys.get(noteId) ?? noteId, [entryKeys]);
 
   const draftStillShown = useCallback(
-    (since: number) => shell.hasLiveDraftEditors() && shell.navigationEpoch() === since,
-    [shell]
+    (since: number) => hasLiveDraftEditors() && navigationEpoch() === since,
+    [hasLiveDraftEditors, navigationEpoch]
   );
 
   const activateShownEntry = useCallback(
@@ -309,11 +359,11 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
         updated_at: now,
       });
       setEntryKeys((keys) => new Map(keys).set(entry.id, entry.requestId));
-      shell.setPanelViewRaw("notes");
+      setPanelViewRaw("notes");
       activateEntry(entry.id);
       return true;
     },
-    [journalOutbox, activateEntry, draftStillShown, shell]
+    [journalOutbox, activateEntry, draftStillShown, setPanelViewRaw]
   );
 
   const {
@@ -327,11 +377,11 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
     openSavedEntry,
   } = useEntryDraftStore({
     ownerId: userId,
-    create: repo.createEntry,
+    create: createEntry,
     activate: activateShownEntry,
     promote: promoteEntry,
-    navigation: shell.navigationEpoch,
-    autosaveReady: !authLoading && (!user ? repo.deviceLoaded : convexReady),
+    navigation: navigationEpoch,
+    autosaveReady: !authLoading && (!user ? deviceLoaded : convexReady),
   });
 
   useEffect(() => {
@@ -348,29 +398,39 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
 
   const startEntry = useCallback(
     (defaults: EntryDefaults) => {
-      shell.markNavigation();
+      markNavigation();
       updateEntryDraft((draft) => restartEntryDraft(draft, defaults));
-      shell.setPanelViewRaw("log");
+      setPanelViewRaw("log");
     },
-    [updateEntryDraft, shell]
+    [markNavigation, setPanelViewRaw, updateEntryDraft]
   );
 
   const openLog = useCallback(
     (source: NoteSource | null, surface: "sheet" | "panel") => {
-      shell.markNavigation();
+      markNavigation();
       const today = isPristineEntry(getEntryDraft()) && source ? latestEntryForPage(drafts, source, localDateKey()) : null;
       if (today) {
         activateEntry(today.id);
-        shell.setPanelViewRaw("notes");
-        if (surface === "panel") shell.requestEditorFocus(today.id);
+        setPanelViewRaw("notes");
+        if (surface === "panel") requestEditorFocus(today.id);
       } else {
         updateEntryDraft((draft) => restartEntryDraft(draft, { source, logReading: !!source }));
-        shell.setPanelViewRaw("log");
+        setPanelViewRaw("log");
       }
-      if (surface === "sheet") shell.setSheetOpen(true);
-      else shell.setIsPanelOpen(true);
+      if (surface === "sheet") setSheetOpen(true);
+      else setIsPanelOpen(true);
     },
-    [updateEntryDraft, getEntryDraft, drafts, activateEntry, shell]
+    [
+      activateEntry,
+      drafts,
+      getEntryDraft,
+      markNavigation,
+      requestEditorFocus,
+      setIsPanelOpen,
+      setPanelViewRaw,
+      setSheetOpen,
+      updateEntryDraft,
+    ]
   );
 
   const createDraft = useCallback(async () => createJournalNote(), [createJournalNote]);
@@ -382,11 +442,11 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
 
   const switchDraft = useCallback(
     async (draftId: string) => {
-      shell.markNavigation();
+      markNavigation();
       setActiveDraftId(draftId);
-      await repo.markDraftActive(draftId);
+      await markDraftActive(draftId);
     },
-    [repo, setActiveDraftId, shell]
+    [markDraftActive, markNavigation, setActiveDraftId]
   );
 
   const clearActiveDraft = useCallback(() => {
@@ -395,40 +455,40 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
 
   const deleteDraft = useCallback(
     async (draftId: string) => {
-      await repo.deleteDraft(draftId);
+      await deleteDraftInRepo(draftId);
       setActiveDraftId((current) => (current === draftId ? null : current));
     },
-    [repo, setActiveDraftId]
+    [deleteDraftInRepo, setActiveDraftId]
   );
 
   const addTextBlock = useCallback(
     async (text?: string) => {
       const draftId = await ensureActiveDraftId();
       if (!draftId) return;
-      await repo.appendTextBlock(draftId, text);
-      shell.openBuilder();
+      await appendTextBlockInRepo(draftId, text);
+      openBuilder();
     },
-    [ensureActiveDraftId, repo, shell]
+    [appendTextBlockInRepo, ensureActiveDraftId, openBuilder]
   );
 
   const addQuoteBlock = useCallback(
     async (text?: string, linkUrl?: string, options?: { highlightText?: string; highlightWordIndices?: number[] }) => {
       const draftId = await ensureActiveDraftId();
       if (!draftId) return;
-      await repo.appendQuoteBlock(draftId, text, linkUrl, options);
-      shell.openBuilder();
+      await appendQuoteBlockInRepo(draftId, text, linkUrl, options);
+      openBuilder();
     },
-    [ensureActiveDraftId, repo, shell]
+    [appendQuoteBlockInRepo, ensureActiveDraftId, openBuilder]
   );
 
   const appendScriptureBlock = useCallback(
     async (payload: ScriptureBlockPayload) => {
       const draftId = await ensureActiveDraftId();
       if (!draftId) return;
-      await repo.appendScriptureBlock(draftId, payload);
-      shell.openBuilder();
+      await appendScriptureBlockInRepo(draftId, payload);
+      openBuilder();
     },
-    [ensureActiveDraftId, repo, shell]
+    [appendScriptureBlockInRepo, ensureActiveDraftId, openBuilder]
   );
 
   const addExcerptToNote = useCallback(
@@ -436,17 +496,17 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
       const excerpt = markdown.trim();
       if (!excerpt) throw new Error("Select some text to add.");
       let noteId = activeDraftId;
-      if (shell.panelView === "log" || activeDraftId === null) {
-        const startsEntry = !shell.hasLiveDraftEditors();
+      if (panelView === "log" || activeDraftId === null) {
+        const startsEntry = !hasLiveDraftEditors();
         noteId = await addExcerptToEntry(
           `${excerpt}\n\n`,
-          startsEntry ? { source: pageSource.captureCurrentSource(), journalDate: localDateKey() } : undefined
+          startsEntry ? { source: captureCurrentSource(), journalDate: localDateKey() } : undefined
         );
         if (!noteId) {
-          shell.setPanelViewRaw("log");
-          shell.setIsPanelOpen(true);
-          shell.setIsMobileOpen(true);
-          shell.requestEditorFocus(DRAFT_FOCUS_TARGET);
+          setPanelViewRaw("log");
+          setIsPanelOpen(true);
+          setIsMobileOpen(true);
+          requestEditorFocus(DRAFT_FOCUS_TARGET);
           return;
         }
       }
@@ -457,29 +517,45 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
         throw new Error("That note is published or archived, so it can't be changed. Open another note to add this.");
       }
       const stored =
-        repo.readStoredLocalNote(noteId) ??
+        readStoredLocalNote(noteId) ??
         (target ? { body: target.markdown_body, revision: target.markdown_revision } : null);
       if (!queueExcerpt(journalOutbox, noteId, `${excerpt}\n\n`, stored)) {
         try {
-          await repo.appendTextBlock(noteId, excerpt, { blankLineAfter: true });
+          await appendTextBlockInRepo(noteId, excerpt, { blankLineAfter: true });
         } catch {
           throw new Error("Couldn't add that to your note. Try again.");
         }
       }
-      shell.openBuilder();
-      shell.requestEditorFocus(noteId);
+      openBuilder();
+      requestEditorFocus(noteId);
     },
-    [activeDraftId, activeNote, drafts, shell, addExcerptToEntry, pageSource, repo, journalOutbox]
+    [
+      activeDraftId,
+      activeNote,
+      addExcerptToEntry,
+      appendTextBlockInRepo,
+      captureCurrentSource,
+      drafts,
+      hasLiveDraftEditors,
+      journalOutbox,
+      openBuilder,
+      panelView,
+      readStoredLocalNote,
+      requestEditorFocus,
+      setIsMobileOpen,
+      setIsPanelOpen,
+      setPanelViewRaw,
+    ]
   );
 
   const addDictionaryBlock = useCallback(
     async (payload: DictionaryPayload) => {
       const draftId = await ensureActiveDraftId();
       if (!draftId) return;
-      await repo.appendDictionaryBlock(draftId, payload);
-      shell.openBuilder();
+      await appendDictionaryBlockInRepo(draftId, payload);
+      openBuilder();
     },
-    [ensureActiveDraftId, repo, shell]
+    [appendDictionaryBlockInRepo, ensureActiveDraftId, openBuilder]
   );
 
   const reorderBlocks = useCallback(
@@ -489,22 +565,24 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
       if (fromIndex >= ordered.length || toIndex >= ordered.length) return;
       const [moved] = ordered.splice(fromIndex, 1);
       ordered.splice(toIndex, 0, moved);
-      await repo.reorderBlocks(
+      await reorderBlocksInRepo(
         activeDraft.id,
         ordered.map((b) => b.id)
       );
     },
-    [activeDraft, repo]
+    [activeDraft, reorderBlocksInRepo]
   );
 
   const publishDraft = useCallback(
     async (title?: string, summary?: string) => {
       if (!activeDraftId) return;
-      await repo.publishDraft(activeDraftId, title, summary);
-      setActiveDraftId(null);
-      shell.setIsMobileOpen(false);
+      await publishDraftInRepo(activeDraftId, title, summary);
+      setActiveDraftId((current) => (current === activeDraftId ? null : current));
+      if (activeDraftStorageKeyRef.current === activeDraftStorageKey) {
+        setIsMobileOpen(false);
+      }
     },
-    [activeDraftId, repo, setActiveDraftId, shell]
+    [activeDraftId, activeDraftStorageKey, publishDraftInRepo, setActiveDraftId, setIsMobileOpen]
   );
 
   const value = useMemo<InsightBuilderContextValue>(
