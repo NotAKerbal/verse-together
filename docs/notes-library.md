@@ -39,8 +39,9 @@ Forward move between them and a link to one opens it.
 
 `shared/noteLinks.ts` reads them from a note's Markdown; the backend and the device use the same code.
 
-- `[[Title]]` or `[[Title|shown text]]` names another note. Titles match without regard to case or extra spaces;
-  when two notes share a title, the most recently changed one is used. In the Library's editor a `[[link]]` is
+- `[[Title]]` or `[[Title|shown text]]` names another note. A link matches a note's whole first line (its title
+  before it is shortened to 120 characters), without regard to case, spacing or `*_\`~`, or else exactly the
+  shortened title shown in lists; when two notes match, the most recently changed one is used. In the Library's editor a `[[link]]` is
   styled as a link (its brackets hidden away from the caret), Ctrl-click or ⌘-click opens it, and typing `[[`
   suggests note titles. Opening a title that matches no note creates one with that title as its heading, in the
   same folder as the note it was opened from. The Journal's editor leaves `[[ ]]` as plain text.
@@ -51,7 +52,7 @@ Forward move between them and a link to one opens it.
   the reader inserts when a passage is added to a note; the label's verse list (`John 1:4–5`, `D&C 88:6, 8–9`)
   gives the range. A scripture reading source counts as a link to its chapter or verses.
 
-Code spans and fenced code blocks are skipped for all three.
+Code spans and fenced code blocks, including fences inside quotes, are skipped for all three.
 
 ## Data
 
@@ -67,9 +68,14 @@ Code spans and fenced code blocks are skipped for all three.
   highlights, the device's folders (parents before children, up to 100 at a time) and those filings (up to 200)
   go to `noteFolders:importDeviceFolders`. It refuses the batch if the signed-in account isn't the one the device
   records were claimed for, reuses an account folder with the same name, never overwrites a filing the account
-  already has, and returns the folder and filing ids it handled. Only those leave the device, so a folder past
-  the account's 200-folder limit, or one another tab added meanwhile, stays until a later sync. Retrying a batch
-  changes nothing twice.
+  already has, and returns the folders and filings it handled with the account folder each device folder became.
+  - Only what it handled leaves the device. A folder stays while one of its child folders is still waiting, and
+    a folder is confirmed only once its parent exists in the account, so nesting survives batches and the
+    account's 200-folder limit. A folder or filing that can't be placed yet doesn't hold up the rest; anything
+    left shows the usual "still saved on this device" message with Try sync again.
+  - The device keeps each folder's account id, and filings keep their folder's account id, so later batches find
+    them even if the account folder was renamed meanwhile. An account id that isn't the caller's own folder is
+    never used; a filing whose account folder was deleted is dropped.
 
 Creating a note in the Library doesn't open the reader's notes panel (`createJournalNote`'s `revealPanel: false`).
 
