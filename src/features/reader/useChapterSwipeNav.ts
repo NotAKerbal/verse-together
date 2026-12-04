@@ -139,6 +139,15 @@ export function useChapterSwipeNav({ prevHref, nextHref, onNavigate }: UseChapte
       }
       const t = Array.from(e.changedTouches).find((touch) => touch.identifier === touchIdRef.current);
       if (!t) return;
+      if (e.touches.length > 0) {
+        if (dragDxRef.current !== 0) {
+          setAnimTargetX(0);
+        } else {
+          resetSwipeMotion();
+        }
+        cancelTouch();
+        return;
+      }
       const dx = t.clientX - touchStartX.current;
       const dy = t.clientY - touchStartY.current;
       const dt = Date.now() - touchStartTime.current;

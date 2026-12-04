@@ -607,7 +607,19 @@ export function useChapterSelection({
 
   const onTouchStart = useCallback(
     (e: ReactTouchEvent, onLongPressActivated: () => void) => {
-      if (!customMobileSelectionEnabled || e.touches.length !== 1) return;
+      if (e.touches.length !== 1) {
+        if (longPressTimerRef.current !== null) {
+          window.clearTimeout(longPressTimerRef.current);
+          longPressTimerRef.current = null;
+        }
+        longPressOriginRef.current = null;
+        if (!activeHandleRef.current && !customSelectionActiveRef.current) {
+          longPressTouchIdRef.current = null;
+        }
+        return;
+      }
+      if (!customMobileSelectionEnabled) return;
+      if (activeHandleRef.current || customSelectionActiveRef.current) return;
       const target = e.target as HTMLElement | null;
       if (!target?.closest("[data-verse-selectable='true']")) return;
       if (target.closest("[data-selection-handle='true']")) return;
@@ -733,14 +745,17 @@ export function useChapterSelection({
   }, []);
 
   const beginHandleDrag = useCallback((kind: HandleKind, event: ReactTouchEvent) => {
+    event.stopPropagation();
+    event.preventDefault();
+    if (activeHandleRef.current || customSelectionActiveRef.current) return;
+    if (event.touches.length > 1) return;
     const touch = event.changedTouches[0];
+    if (!touch) return;
     activeHandleRef.current = kind;
     longPressTouchIdRef.current = touch.identifier;
     setIsCustomTouchSelecting(true);
     triggerSelectionHaptic(10);
     lastEdgeScrollAtRef.current = 0;
-    event.stopPropagation();
-    event.preventDefault();
   }, []);
 
   const onVerseListPointerDown = useCallback(

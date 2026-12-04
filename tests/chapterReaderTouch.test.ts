@@ -269,4 +269,117 @@ describe("chapter reader touch navigation and selection handles", () => {
     selection = renderSelection();
     expect(selection.isCustomTouchSelecting).toBe(false);
   });
+
+  test("a second finger landing on the opposite selection handle does not hijack an active handle drag", () => {
+    (globalThis.window as unknown as { innerWidth: number }).innerWidth = 390;
+    const verseListRef = { current: null };
+    const renderSelection = () =>
+      hooks.render(() =>
+        useChapterSelection({
+          verseListRef,
+          verses: [{ verse: 1, text: "In the beginning" }],
+          overlayOpen: false,
+          restoreKey: null,
+          onLongPressStart: () => {},
+        })
+      );
+
+    const fingerA = { identifier: 31, clientX: 200, clientY: 200 };
+    const fingerB = { identifier: 32, clientX: 100, clientY: 200 };
+
+    let selection = renderSelection();
+    selection.beginHandleDrag("end", makeTouchEvent([fingerA], [fingerA]).event);
+    selection = renderSelection();
+    expect(selection.isCustomTouchSelecting).toBe(true);
+
+    const secondHandleTouch = makeTouchEvent([fingerB], [fingerA, fingerB]);
+    selection.beginHandleDrag("start", secondHandleTouch.event);
+    expect(secondHandleTouch.wasStopped()).toBe(true);
+    expect(secondHandleTouch.wasPrevented()).toBe(true);
+    selection = renderSelection();
+
+    selection.touch.onTouchEnd(makeTouchEvent([fingerB], [fingerA]).event);
+    windowBus.fire("touchend", makeTouchEvent([fingerB], [fingerA]).event);
+    selection = renderSelection();
+    expect(selection.isCustomTouchSelecting).toBe(true);
+
+    selection.touch.onTouchEnd(makeTouchEvent([fingerA], []).event);
+    selection = renderSelection();
+    expect(selection.isCustomTouchSelecting).toBe(false);
+  });
+
+  test("a second finger landing inside the reader cancels a pending long press", () => {
+    vi.useFakeTimers();
+    try {
+      (globalThis.window as unknown as { innerWidth: number }).innerWidth = 390;
+      const verseListRef = { current: null };
+      const onLongPressStart = vi.fn();
+      const renderSelection = () =>
+        hooks.render(() =>
+          useChapterSelection({
+            verseListRef,
+            verses: [{ verse: 1, text: "In the beginning" }],
+            overlayOpen: false,
+            restoreKey: null,
+            onLongPressStart,
+          })
+        );
+
+      const verseTarget = {
+        closest: (selector: string) => (selector === "[data-verse-selectable='true']" ? {} : null),
+      };
+      const fingerA = { identifier: 41, clientX: 100, clientY: 200 };
+      const fingerB = { identifier: 42, clientX: 200, clientY: 200 };
+
+      let selection = renderSelection();
+      const firstStart = makeTouchEvent([fingerA], [fingerA]).event;
+      (firstStart as unknown as { target: unknown }).target = verseTarget;
+      selection.touch.onTouchStart(firstStart, () => {});
+      selection = renderSelection();
+
+      const secondStart = makeTouchEvent([fingerB], [fingerA, fingerB]).event;
+      (secondStart as unknown as { target: unknown }).target = verseTarget;
+      selection.touch.onTouchStart(secondStart, () => {});
+      selection.touch.onTouchEnd(makeTouchEvent([fingerB], [fingerA]).event);
+
+      vi.advanceTimersByTime(400);
+      selection = renderSelection();
+      expect(selection.isCustomTouchSelecting).toBe(false);
+      expect(onLongPressStart).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("releasing a swiped finger while another finger remains down outside the reader cancels navigation", () => {
+    const onNavigate = vi.fn();
+    const renderSwipe = () =>
+      hooks.render(() =>
+        useChapterSwipeNav({
+          prevHref: "/browse/bookofmormon/alma/31",
+          nextHref: "/browse/bookofmormon/alma/33",
+          onNavigate,
+        })
+      );
+
+    const fingerAStart = { identifier: 51, clientX: 300, clientY: 200 };
+    const fingerAMove = { identifier: 51, clientX: 180, clientY: 200 };
+    const fingerBOutside = { identifier: 52, clientX: 40, clientY: 40 };
+
+    let swipe = renderSwipe();
+    swipe.onTouchStart(makeTouchEvent([fingerAStart], [fingerAStart]).event);
+    swipe = renderSwipe();
+    swipe.onTouchMove(makeTouchEvent([fingerAMove], [fingerAMove]).event);
+    swipe = renderSwipe();
+    expect(swipe.isDragging).toBe(true);
+
+    swipe.onTouchEnd(makeTouchEvent([fingerAMove], [fingerBOutside]).event);
+    swipe = renderSwipe();
+    expect(swipe.animTargetX).toBe(0);
+    swipe.onTransitionEnd();
+    swipe = renderSwipe();
+    expect(swipe.isDragging).toBe(false);
+    expect(swipe.animTargetX).toBeNull();
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
 });
