@@ -19,7 +19,7 @@ import LibraryLinksPanel, { hasLinks } from "./LibraryLinksPanel";
 import LibrarySidebar, { type LibrarySelection, type LibraryTab } from "./LibrarySidebar";
 import QuickSwitcher from "./QuickSwitcher";
 import { bookIndex, byRecent, folderOptions, notesWithTag, resolveWikiLink, verseLabel, type LibraryNote } from "./noteLibrary";
-import { useNoteLibrary } from "./useNoteLibrary";
+import { useLibraryBodySearch, useNoteLibrary } from "./useNoteLibrary";
 import styles from "./NoteLibrary.module.css";
 
 const TAB_KEY = "vt_library_tab_v1";
@@ -57,12 +57,13 @@ export default function NoteLibrary() {
   const params = useSearchParams();
   const selection = useMemo(() => readSelection(new URLSearchParams(params.toString())), [params]);
   const belowLg = useBelowLg();
-  const { notes, folders, actions, loading, storageError } = useNoteLibrary();
+  const { notes, folders, actions, loading, disconnected, storageError } = useNoteLibrary();
   const { activeDraftId, activeNote, switchDraft, createJournalNote, journalOutbox } = useInsightBuilder();
   const [tab, setTabState] = useState<LibraryTab>(storedTab);
   const [query, setQuery] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [switcher, setSwitcher] = useState(false);
+  const bodyMatches = useLibraryBodySearch(query);
 
   useEffect(() => {
     void preloadMarkdownEditor().catch(() => {});
@@ -109,9 +110,13 @@ export default function NoteLibrary() {
       try {
         const id = await createJournalNote({ journalDate: localDateKey(), source: null, revealPanel: false });
         if (!id) return;
-        if (folderId) await actions.fileNote(id, folderId);
         if (body) journalOutbox.edit(id, body, 0);
         go({ note: id });
+        if (folderId) {
+          await actions.fileNote(id, folderId).catch((error: unknown) => {
+            setProblem(problemText(error, "The note was created, but it couldn't be put in that folder."));
+          });
+        }
       } catch (error) {
         setProblem(problemText(error, "The note couldn't be created."));
       }
@@ -153,8 +158,15 @@ export default function NoteLibrary() {
   ) : null;
 
   let main: ReactNode;
-  if (loading || !notes || !folders) {
-    main = <p role="status" className={styles.status}>Loading notes…</p>;
+  if (disconnected) {
+    main = back ? <div className={styles.mainHeader}>{back}</div> : null;
+  } else if (loading || !notes || !folders) {
+    main = (
+      <>
+        {back ? <div className={styles.mainHeader}>{back}</div> : null}
+        <p role="status" className={styles.status}>Loading notes…</p>
+      </>
+    );
   } else if (selection.note) {
     const document = activeNote && activeNote.id === selection.note ? activeNote : null;
     main = !current ? (
@@ -199,7 +211,10 @@ export default function NoteLibrary() {
         />
       </WikiLinkContext.Provider>
     ) : (
-      <p role="status" className={styles.status}>Loading note…</p>
+      <>
+        {back ? <div className={styles.mainHeader}>{back}</div> : null}
+        <p role="status" className={styles.status}>Loading note…</p>
+      </>
     );
   } else if (selection.book) {
     const { volume, book } = selection.book;
@@ -282,6 +297,11 @@ export default function NoteLibrary() {
       <DeviceSyncStatus />
       {storageError ? <p role="alert" className={styles.problem}>{storageError}</p> : null}
       {problem ? <p role="alert" className={styles.problem}>{problem}</p> : null}
+      {disconnected ? (
+        <p role="alert" className={styles.problem}>
+          You&apos;re signed in, but your notes couldn&apos;t be reached. Check your connection and reload, or sign out and back in.
+        </p>
+      ) : null}
       <div
         className={styles.library}
         data-links={showLinks && belowLg === false ? "" : undefined}
@@ -297,6 +317,7 @@ export default function NoteLibrary() {
             onTab={setTab}
             query={query}
             onQuery={setQuery}
+            bodyMatches={bodyMatches}
             onOpenNote={openNote}
             onOpenBook={(volume, book) => go({ book: { volume, book } })}
             onOpenTag={(tag) => go({ tag })}
@@ -306,7 +327,7 @@ export default function NoteLibrary() {
           />
         ) : (
           <div className={`panel-card ${styles.sidebar}`}>
-            <p role="status" className={styles.status}>Loading notes…</p>
+            {disconnected ? null : <p role="status" className={styles.status}>Loading notes…</p>}
           </div>
         )}
         <section className={`panel-card ${styles.main}`} aria-label={current ? current.title : "Notes"}>

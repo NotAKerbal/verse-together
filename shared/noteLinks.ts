@@ -28,21 +28,42 @@ type ScriptureSource = {
   verseEnd?: number;
 };
 
-const FENCED_CODE = /^ {0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:\n {0,3}\1[^\n]*|$)/gm;
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
 const INLINE_CODE = /(`+)[\s\S]*?\1/g;
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(?:\|[^\[\]\n]*)?\]\]/g;
 const HASHTAG = /(^|[\s(,;])#([\p{L}\p{N}_][\p{L}\p{N}_/-]*)/gu;
 const MARKDOWN_LINK = /\[([^\]\n]*)\]\(<?(\/browse\/[^)\s>]+)>?(?:\s+"[^"]*")?\)/g;
-const BROWSE_HREF = /^\/browse\/([^/?#]+)\/([^/?#]+)\/(\d+)(?:\?[^#]*)?(?:#v-([1-9]\d*))?$/;
+const BROWSE_HREF = /^(\/browse\/([^/?#]+)\/([^/?#]+)\/(\d+)(?:\?[^#]*)?)(?:#v-([1-9]\d*))?$/;
 const MAX_TAG_LENGTH = 64;
 const MAX_LINK_LENGTH = 200;
+export const WIKI_TITLE_MAX = 120;
 
 export function wikiLinkKey(title: string): string {
-  return title.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+  const plain = title
+    .replace(/[*_`~]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/…$/, "");
+  return plain.slice(0, WIKI_TITLE_MAX).trimEnd().toLocaleLowerCase();
 }
 
-function withoutCode(markdown: string): string {
-  return markdown.replace(FENCED_CODE, "\n").replace(INLINE_CODE, " ");
+export function withoutCode(markdown: string): string {
+  const lines = markdown.split(/\r?\n/);
+  let fence: { char: string; length: number } | null = null;
+  const kept = lines.map((line) => {
+    if (fence) {
+      const close = new RegExp(`^ {0,3}${fence.char === "`" ? "`" : "~"}{${fence.length},}\\s*$`);
+      if (close.test(line)) fence = null;
+      return "";
+    }
+    const open = FENCE_OPEN.exec(line);
+    if (open && !(open[1][0] === "`" && line.slice(open[0].length).includes("`"))) {
+      fence = { char: open[1][0], length: open[1].length };
+      return "";
+    }
+    return line;
+  });
+  return kept.join("\n").replace(INLINE_CODE, " ");
 }
 
 export function noteWikiLinks(markdown: string): string[] {
@@ -78,20 +99,33 @@ function verseRefKey(ref: NoteVerseRef): string {
   return [ref.volume, ref.book, ref.chapter, ref.verseStart ?? "", ref.verseEnd ?? ""].join("|");
 }
 
+function decoded(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment).toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 function refsFromBrowseLink(href: string, label: string): NoteVerseRef[] {
   const match = BROWSE_HREF.exec(href);
   if (!match) return [];
-  const chapter = Number(match[3]);
-  if (!Number.isSafeInteger(chapter) || chapter < 1) return [];
-  const volume = normalizeScriptureVolume(decodeURIComponent(match[1]).toLowerCase());
-  const book = decodeURIComponent(match[2]).toLowerCase();
-  const base = { volume, book, chapter, label: label.trim(), href };
-  if (!match[4]) return [{ ...base, verseStart: null, verseEnd: null }];
-  const first = Number(match[4]);
+  const chapter = Number(match[4]);
+  const volume = decoded(match[2]);
+  const book = decoded(match[3]);
+  if (!Number.isSafeInteger(chapter) || chapter < 1 || !volume || !book) return [];
+  const base = { volume: normalizeScriptureVolume(volume), book, chapter, label: label.trim() };
+  if (!match[5]) return [{ ...base, href, verseStart: null, verseEnd: null }];
+  const first = Number(match[5]);
   const spec = /(\d+):([\d\s,–—-]+)$/.exec(label.trim());
   const verses = spec && Number(spec[1]) === chapter ? parseVerseSpec(spec[2], 999) : null;
-  if (verses?.[0] !== first) return [{ ...base, verseStart: first, verseEnd: first }];
-  return groupVerseRuns(verses).map(({ start, end }) => ({ ...base, verseStart: start, verseEnd: end }));
+  if (verses?.[0] !== first) return [{ ...base, href, verseStart: first, verseEnd: first }];
+  return groupVerseRuns(verses).map(({ start, end }) => ({
+    ...base,
+    href: `${match[1]}#v-${start}`,
+    verseStart: start,
+    verseEnd: end,
+  }));
 }
 
 function refFromSource(source: ScriptureSource | null | undefined): NoteVerseRef | null {

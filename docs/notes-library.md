@@ -3,14 +3,16 @@
 The Library at `/notes/library` is a second view of the Journal's notes, for organizing them. The Journal at
 `/notes` stays the front door: a Journal | Library switch sits at the top of the Journal's calendar panel (on
 phones, in the top row) and at the top of the Library's sidebar. The main navigation's Journal link opens
-whichever of the two was used last (`src/lib/notesNavigation.ts`, stored in `vt_notes_view_v1`).
+whichever of the two was shown last (`src/lib/notesNavigation.ts`, stored in `vt_notes_view_v1`).
 
 Notes in the Library are the same journal entries the Journal shows. Entries that only log a reading, with no
 text, stay in the Journal and are left out of the Library.
 
 ## Layout
 
-- **Sidebar**: a search box, then three tabs.
+- **Sidebar**: a search box, then three tabs. Search matches titles, tags and the start of each note at once, and
+  the whole text of each note a moment later (the Journal's search when signed in, the device's notes when signed
+  out).
   - **Folders**: a tree of folders with their notes, and the notes not in a folder below it. New note and New
     folder sit beside the heading; each folder's options button offers New note here, New folder inside, Rename,
     Move to… and Delete. Notes and folders can also be dragged onto a folder, or onto the notes below the tree to
@@ -61,9 +63,13 @@ Code spans and fenced code blocks are skipped for all three.
   has a `folder_id`. Folder names are unique, without regard to case, as on the backend. Links, tags and verses
   are worked out on the device.
 - **Signing in** imports device notes as before (`docs/device-study.md`). As each note is acknowledged, its folder's
-  name is kept with the note's account id (`folder_imports`); after the notes, the device's folders, their nesting
-  and those filings go to `noteFolders:importLocalFolders`, which reuses an account folder with the same name and
-  never overwrites a filing the account already has. The device copies are removed only after that succeeds.
+  name is kept with the note's account id (`folder_imports`). After the notes, verse annotations and guide
+  highlights, the device's folders (parents before children, up to 100 at a time) and those filings (up to 200)
+  go to `noteFolders:importDeviceFolders`. It refuses the batch if the signed-in account isn't the one the device
+  records were claimed for, reuses an account folder with the same name, never overwrites a filing the account
+  already has, and returns the folder and filing ids it handled. Only those leave the device, so a folder past
+  the account's 200-folder limit, or one another tab added meanwhile, stays until a later sync. Retrying a batch
+  changes nothing twice.
 
 Creating a note in the Library doesn't open the reader's notes panel (`createJournalNote`'s `revealPanel: false`).
 

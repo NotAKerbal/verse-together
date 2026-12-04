@@ -46,19 +46,20 @@ describe("device folders", () => {
     expect(store.getSnapshot().notes[0].folder_id).toBeNull();
   });
 
-  test("signing in carries folders and filings into the account", async () => {
+  test("signing in carries folders, nesting and filings into the account, with any folder name", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;
     const store = newStore();
-    const { id: lessons } = store.createFolder("Lesson prep");
-    const { id: sunday } = store.createFolder("Sunday School", lessons);
+    const { id: lessons } = store.createFolder("Éther");
+    const { id: budget } = store.createFolder("$Budget", lessons);
+    const { id: proto } = store.createFolder("__proto__", budget);
     store.createFolder("Empty");
     const { id: filed } = store.createNote({ markdownBody: "# Filed", journalDate: "2026-12-01" });
     const { id: loose } = store.createNote({ markdownBody: "# Loose", journalDate: "2026-12-01" });
-    store.assignNoteFolder(filed, sunday);
+    store.assignNoteFolder(filed, proto);
 
     store.claim("alice");
-    expect(store.folderImportPlan("bob")).toBeNull();
+    expect(store.folderImportBatch("bob")).toBeNull();
     const ids = new Map<string, string>();
     for (const row of store.getSnapshot().notes) {
       const { id } = await alice.mutation(api.insights.importDeviceNote, {
@@ -72,22 +73,51 @@ describe("device folders", () => {
       ids.set(row.id, String(id));
       store.acknowledgeNote(row.id, "alice", String(id));
     }
-    const plan = store.folderImportPlan("alice");
-    expect(plan).toEqual({
-      folderNames: ["Lesson prep", "Sunday School", "Empty"],
-      parentMap: { "Sunday School": "Lesson prep" },
-      noteFolderMap: { [ids.get(filed)!]: "Sunday School" },
-    });
-    await alice.mutation(api.noteFolders.importLocalFolders, plan!);
-    store.acknowledgeFolders("alice");
-    expect(store.folderImportPlan("alice")).toBeNull();
+    const batch = store.folderImportBatch("alice")!;
+    expect(batch.folders.map((folder) => [folder.name, folder.parentName ?? null])).toEqual([
+      ["Éther", null],
+      ["$Budget", "Éther"],
+      ["__proto__", "$Budget"],
+      ["Empty", null],
+    ]);
+    expect(batch.filings).toEqual([{ draftId: ids.get(filed), folderName: "__proto__" }]);
+
+    await expect(alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "bob", ...batch })).rejects.toThrow(
+      "account changed"
+    );
+    const handled = await alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "alice", ...batch });
+    expect(await alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "alice", ...batch })).toEqual(handled);
+    store.acknowledgeFolderImport("alice", handled);
+    expect(store.folderImportBatch("alice")).toBeNull();
     expect(store.getSnapshot().folders).toEqual([]);
 
     const workspace = await alice.query(api.noteFolders.getWorkspace, {});
     const byName = new Map(workspace.folders.map((folder) => [folder.name, folder]));
-    expect(byName.get("Sunday School")?.parent_folder_id).toBe(byName.get("Lesson prep")?.id);
-    expect(workspace.assignments).toEqual([{ draft_id: ids.get(filed), folder_id: byName.get("Sunday School")?.id }]);
+    expect(byName.get("$Budget")?.parent_folder_id).toBe(byName.get("Éther")?.id);
+    expect(byName.get("__proto__")?.parent_folder_id).toBe(byName.get("$Budget")?.id);
+    expect(workspace.assignments).toEqual([{ draft_id: ids.get(filed), folder_id: byName.get("__proto__")?.id }]);
     expect(ids.has(loose)).toBe(true);
+  });
+
+  test("only the records the account confirms leave the device", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    for (let index = 0; index < 199; index++) await alice.mutation(api.noteFolders.createFolder, { name: `Account ${index}` });
+    const port = storage();
+    const store = new DeviceStudyStore(() => port);
+    const otherTab = new DeviceStudyStore(() => port);
+    store.createFolder("Fits");
+    store.createFolder("Over the limit");
+    store.claim("alice");
+    const batch = store.folderImportBatch("alice")!;
+
+    otherTab.createFolder("Made meanwhile");
+    otherTab.claim("alice");
+    const handled = await alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "alice", ...batch });
+    store.acknowledgeFolderImport("alice", handled);
+
+    expect(store.getSnapshot().folders?.map((folder) => folder.name).sort()).toEqual(["Made meanwhile", "Over the limit"]);
+    expect((await alice.query(api.noteFolders.getWorkspace, {})).folders).toHaveLength(200);
   });
 });
 
@@ -118,6 +148,17 @@ describe("note link index query", () => {
       ["moroni", 7, 16],
     ]);
     expect(await bob.query(api.noteLibrary.listMyNoteIndex, {})).toHaveLength(1);
+  });
+
+  test("says whether each note has text, as the Journal does", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const { id: empty } = await alice.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
+    const { id: heading } = await alice.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
+    await alice.mutation(api.insights.saveJournalNote, { draftId: heading, markdownBody: "# Untitled note", expectedRevision: 0 });
+    const rows = new Map((await alice.query(api.noteLibrary.listMyNoteIndex, {})).map((row) => [row.id, row.has_text]));
+    expect(rows.get(empty)).toBe(false);
+    expect(rows.get(heading)).toBe(true);
   });
 
   test("indexes older block notes through their Markdown projection", async () => {

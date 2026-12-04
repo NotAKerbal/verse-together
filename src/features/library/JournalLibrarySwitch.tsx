@@ -11,9 +11,7 @@ const VIEWS: { view: NotesView; label: string; href: string }[] = [
 ];
 
 export default function JournalLibrarySwitch({ current }: { current: NotesView }) {
-  useEffect(() => {
-    if (current === "library") rememberNotesView("library");
-  }, [current]);
+  useEffect(() => rememberNotesView(current), [current]);
   return (
     <nav aria-label="Notes view" className={styles.switch}>
       {VIEWS.map(({ view, label, href }) => (

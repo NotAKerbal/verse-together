@@ -53,6 +53,7 @@ type SidebarProps = {
   onTab: (tab: LibraryTab) => void;
   query: string;
   onQuery: (query: string) => void;
+  bodyMatches: ReadonlySet<string>;
   onOpenNote: (id: string) => void;
   onOpenBook: (volume: string, book: string) => void;
   onOpenTag: (tag: string) => void;
@@ -73,10 +74,23 @@ function dragKind(event: DragEvent): "note" | "folder" | null {
 }
 
 export default function LibrarySidebar(props: SidebarProps) {
-  const { notes, tab, onTab, query, onQuery, top } = props;
+  const { notes, tab, onTab, query, onQuery, bodyMatches, top } = props;
   const searchId = useId();
   const tabsId = useId();
-  const results = useMemo(() => (query.trim() ? searchNotes(notes, query) : null), [notes, query]);
+  const results = useMemo(() => (query.trim() ? searchNotes(notes, query, 50, bodyMatches) : null), [notes, query, bodyMatches]);
+  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const index = TABS.findIndex((entry) => entry.tab === tab);
+    const next =
+      event.key === "ArrowRight" ? (index + 1) % TABS.length
+      : event.key === "ArrowLeft" ? (index + TABS.length - 1) % TABS.length
+      : event.key === "Home" ? 0
+      : event.key === "End" ? TABS.length - 1
+      : null;
+    if (next === null) return;
+    event.preventDefault();
+    onTab(TABS[next].tab);
+    document.getElementById(`${tabsId}-${TABS[next].tab}`)?.focus();
+  };
   return (
     <aside className={`panel-card ${styles.sidebar}`} aria-label="Library">
       {top}
@@ -124,8 +138,10 @@ export default function LibrarySidebar(props: SidebarProps) {
                 id={`${tabsId}-${value}`}
                 aria-selected={tab === value}
                 aria-controls={`${tabsId}-panel`}
+                tabIndex={tab === value ? 0 : -1}
                 className={styles.tab}
                 onClick={() => onTab(value)}
+                onKeyDown={onTabKey}
               >
                 {label}
               </button>
@@ -328,8 +344,12 @@ function FolderItem(props: FolderItemProps) {
   const [mode, setMode] = useState<FolderMode>(null);
   const [dropping, setDropping] = useState(false);
   const menuId = useId();
+  const menuToggle = useRef<HTMLButtonElement>(null);
   const indent = { paddingLeft: `${0.5 + depth * 0.9}rem` };
-  const closeMenu = () => setMode(null);
+  const closeMenu = () => {
+    setMode(null);
+    menuToggle.current?.focus();
+  };
   const onMenuKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
       event.stopPropagation();
@@ -373,6 +393,7 @@ function FolderItem(props: FolderItemProps) {
           <span className={styles.count}>{node.count || null}</span>
         </button>
         <button
+          ref={menuToggle}
           type="button"
           className={`${styles.iconButton} ${styles.menuToggle}`}
           aria-label={`${folder.name} options`}
@@ -437,10 +458,11 @@ function FolderItem(props: FolderItemProps) {
             />
           ) : (
             <div className="flex flex-col gap-2 p-2">
-              <p className="text-sm">Delete {folder.name}? Its notes and folders move up a level.</p>
+              <p className="text-sm">Delete {folder.name}? Its notes and folders move to the top level.</p>
               <div className="flex gap-2">
                 <button
                   type="button"
+                  autoFocus
                   className={styles.primaryButton}
                   onClick={async () => {
                     if (await run(() => actions.deleteFolder(folder.id), "The folder couldn't be deleted.")) closeMenu();

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { resolveWikiLink, searchNotes, type LibraryNote } from "./noteLibrary";
+import { useLibraryBodySearch } from "./useNoteLibrary";
 import styles from "./NoteLibrary.module.css";
 
 const LIMIT = 20;
@@ -21,11 +22,16 @@ export default function QuickSwitcher({
   const listId = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const matches = useMemo(() => searchNotes(notes, query, LIMIT), [notes, query]);
+  const bodyMatches = useLibraryBodySearch(query);
+  const matches = useMemo(() => searchNotes(notes, query, LIMIT, bodyMatches), [notes, query, bodyMatches]);
   const title = query.trim().replace(/\s+/g, " ");
   const canCreate = !!title && !resolveWikiLink(notes, title);
   const count = matches.length + (canCreate ? 1 : 0);
   const selected = Math.min(active, Math.max(0, count - 1));
+
+  useEffect(() => {
+    document.getElementById(`${listId}-${selected}`)?.scrollIntoView({ block: "nearest" });
+  }, [listId, selected, count]);
 
   useEffect(() => {
     const element = dialog.current;

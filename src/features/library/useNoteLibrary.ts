@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMutation, useQueries, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { DEFAULT_NOTE_TITLE, markdownExcerpt } from "../../../convex/noteJournal";
 import { noteLinkIndex, type NoteLinkIndex } from "../../../shared/noteLinks";
 import { useInsightBuilder } from "../insights/InsightBuilderProvider";
+import { searchTerms } from "../../../convex/noteSearch";
 import { deviceStudy, type DeviceNote } from "../notes/deviceStudy";
 import { useConvexSignedIn } from "../notes/useConvexSignedIn";
 import { useDeviceStudy } from "../notes/useDeviceStudy";
@@ -19,7 +20,7 @@ type CloudWorkspace = {
   folders: { id: string; name: string; parent_folder_id: string | null }[];
   assignments: { draft_id: string; folder_id: string }[];
 };
-type CloudIndexRow = NoteLinkIndex & { id: string };
+type CloudIndexRow = NoteLinkIndex & { id: string; has_text?: boolean };
 
 const EMPTY_INDEX: NoteLinkIndex = { verses: [], links: [], tags: [] };
 
@@ -27,8 +28,8 @@ function plainWikiLinks(text: string): string {
   return text.replace(/\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]*))?\]\]/g, (_, target: string, shown?: string) => (shown?.trim() || target).trim());
 }
 
-function isReadingOnly(draft: InsightDraftSummary, excerpt: string | null): boolean {
-  return !!draft.reading_at && !excerpt && draft.title === DEFAULT_NOTE_TITLE;
+function isReadingOnly(draft: InsightDraftSummary, hasText: boolean): boolean {
+  return !!draft.reading_at && !hasText;
 }
 
 export type NoteFolderActions = {
@@ -67,7 +68,7 @@ export function useNoteLibrary() {
     if (!draftsLoaded) return undefined;
     if (signedIn && (workspace === undefined || cloudIndex === undefined)) return undefined;
     const folderOf = new Map<string, string>();
-    const indexOf = new Map<string, NoteLinkIndex>();
+    const indexOf = new Map<string, CloudIndexRow>();
     if (signedIn) {
       workspace?.assignments.forEach((row) => folderOf.set(row.draft_id, row.folder_id));
       cloudIndex?.forEach((row) => indexOf.set(row.id, row));
@@ -76,10 +77,12 @@ export function useNoteLibrary() {
         const local = signedIn ? null : (draft as DeviceNote);
         const rawExcerpt = local ? markdownExcerpt(local.markdown_body ?? "") : draft.excerpt ?? null;
         const excerpt = rawExcerpt && plainWikiLinks(rawExcerpt);
-        if (isReadingOnly(draft, excerpt)) return [];
-        const index = local
+        const cloudRow = local ? undefined : indexOf.get(draft.id);
+        const hasText = local ? !!local.markdown_body?.trim() : cloudRow?.has_text ?? true;
+        if (isReadingOnly(draft, hasText)) return [];
+        const { verses, links, tags } = local
           ? noteLinkIndex(local.markdown_body ?? "", local.source, local.tags)
-          : indexOf.get(draft.id) ?? { ...EMPTY_INDEX, tags: draft.tags };
+          : cloudRow ?? { ...EMPTY_INDEX, tags: draft.tags };
         return [{
           id: draft.id,
           title: draft.title || DEFAULT_NOTE_TITLE,
@@ -87,7 +90,9 @@ export function useNoteLibrary() {
           updatedAt: draft.updated_at,
           journalDate: draft.journal_date ?? draft.created_at.slice(0, 10),
           folderId: local ? local.folder_id ?? null : folderOf.get(draft.id) ?? null,
-          ...index,
+          verses,
+          links,
+          tags,
         }];
       });
   }, [draftsLoaded, signedIn, workspace, cloudIndex, drafts]);
@@ -139,6 +144,38 @@ export function useNoteLibrary() {
     folders,
     actions,
     loading: loading || notes === undefined || folders === undefined,
+    disconnected: signedIn && !loading && !ready,
     storageError: signedIn ? null : device.error,
   };
+}
+
+const SEARCH_DELAY_MS = 250;
+
+export function useLibraryBodySearch(query: string): ReadonlySet<string> {
+  const { user, ready } = useConvexSignedIn();
+  const { drafts } = useInsightBuilder();
+  const [settled, setSettled] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(query.trim()), SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const terms = useMemo(() => searchTerms(settled), [settled]);
+  const queries = useMemo(() => {
+    const request: Parameters<typeof useQueries>[0] = {};
+    if (user && ready && terms.length) request.search = { query: api.insights.searchMyJournal, args: { query: settled } };
+    return request;
+  }, [user, ready, terms, settled]);
+  const result = useQueries(queries).search as { results: { id: string }[] } | Error | undefined;
+  return useMemo(() => {
+    if (!terms.length) return new Set<string>();
+    if (user) return new Set(result && !(result instanceof Error) ? result.results.map((row) => row.id) : []);
+    return new Set(
+      drafts
+        .filter((draft) => {
+          const body = ((draft as DeviceNote).markdown_body ?? "").toLocaleLowerCase();
+          return terms.every((term) => body.includes(term));
+        })
+        .map((draft) => draft.id)
+    );
+  }, [terms, user, result, drafts]);
 }

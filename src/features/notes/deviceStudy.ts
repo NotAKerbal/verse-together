@@ -32,11 +32,12 @@ type Owned = { owner: string | null };
 export type DeviceNote = InsightDraft & Owned & { entry_snapshot?: string; folder_id?: string | null };
 export type DeviceFolder = Owned & { id: string; name: string; parent_id: string | null };
 export type DeviceFolderImport = { owner: string; draft_id: string; folder: string };
-export type DeviceFolderImportPlan = {
-  folderNames: string[];
-  parentMap: Record<string, string>;
-  noteFolderMap: Record<string, string>;
+export type DeviceFolderImportBatch = {
+  folders: { id: string; name: string; parentName?: string }[];
+  filings: { draftId: string; folderName: string }[];
 };
+const FOLDER_IMPORT_BATCH = 100;
+const FILING_IMPORT_BATCH = 200;
 const MAX_FOLDER_NAME_LENGTH = 120;
 function entryFingerprint(note: DeviceNote): string {
   return JSON.stringify([note.markdown_body, note.markdown_revision, note.journal_date, note.source, note.reading_at]);
@@ -424,7 +425,6 @@ export class DeviceStudyStore {
   acknowledge(kind: "notes" | "annotations" | "highlights", id: string, owner: string) {
     this.write((data) => ({ ...data, [kind]: data[kind].filter((row) => row.id !== id || row.owner !== owner) }));
   }
-  /** Removes an imported note, keeping its folder by name until the folders themselves are imported. */
   acknowledgeNote(id: string, owner: string, draftId: string) {
     this.write((data) => {
       const note = data.notes.find((row) => row.id === id && row.owner === owner);
@@ -436,27 +436,42 @@ export class DeviceStudyStore {
       };
     });
   }
-  folderImportPlan(owner: string): DeviceFolderImportPlan | null {
+  folderImportBatch(owner: string): DeviceFolderImportBatch | null {
     this.refresh();
     const folders = (this.snapshot.folders ?? []).filter((row) => row.owner === owner);
     const imports = (this.snapshot.folder_imports ?? []).filter((row) => row.owner === owner);
     if (!folders.length && !imports.length) return null;
-    const nameOf = new Map(folders.map((folder) => [folder.id, folder.name]));
-    const parentMap: Record<string, string> = {};
-    for (const folder of folders) {
-      const parent = folder.parent_id ? nameOf.get(folder.parent_id) : undefined;
-      if (parent) parentMap[folder.name] = parent;
-    }
-    const noteFolderMap: Record<string, string> = {};
-    for (const row of imports) noteFolderMap[row.draft_id] = row.folder;
-    return { folderNames: folders.map((folder) => folder.name), parentMap, noteFolderMap };
+    const byId = new Map(folders.map((folder) => [folder.id, folder]));
+    const ordered: DeviceFolder[] = [];
+    const placed = new Set<string>();
+    const place = (folder: DeviceFolder, trail: Set<string>) => {
+      if (placed.has(folder.id) || trail.has(folder.id)) return;
+      trail.add(folder.id);
+      const parent = folder.parent_id ? byId.get(folder.parent_id) : undefined;
+      if (parent) place(parent, trail);
+      placed.add(folder.id);
+      ordered.push(folder);
+    };
+    folders.forEach((folder) => place(folder, new Set()));
+    return {
+      folders: ordered.slice(0, FOLDER_IMPORT_BATCH).map((folder) => {
+        const parent = folder.parent_id ? byId.get(folder.parent_id) : undefined;
+        return parent ? { id: folder.id, name: folder.name, parentName: parent.name } : { id: folder.id, name: folder.name };
+      }),
+      filings: imports.slice(0, FILING_IMPORT_BATCH).map((row) => ({ draftId: row.draft_id, folderName: row.folder })),
+    };
   }
-  acknowledgeFolders(owner: string) {
-    this.write((data) => ({
-      ...data,
-      folders: (data.folders ?? []).filter((row) => row.owner !== owner),
-      folder_imports: (data.folder_imports ?? []).filter((row) => row.owner !== owner),
-    }));
+  acknowledgeFolderImport(owner: string, handled: { folders: string[]; filings: string[] }) {
+    const folderIds = new Set(handled.folders);
+    const draftIds = new Set(handled.filings);
+    this.write((data) => {
+      const stillFiled = new Set(data.notes.filter((note) => note.owner === owner && note.folder_id).map((note) => note.folder_id));
+      return {
+        ...data,
+        folders: (data.folders ?? []).filter((row) => row.owner !== owner || !folderIds.has(row.id) || stillFiled.has(row.id)),
+        folder_imports: (data.folder_imports ?? []).filter((row) => row.owner !== owner || !draftIds.has(row.draft_id)),
+      };
+    });
   }
 }
 

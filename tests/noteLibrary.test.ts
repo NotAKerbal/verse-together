@@ -136,6 +136,20 @@ describe("links between notes", () => {
     note("c", "Lesson", { links: ["Light of Christ"], updatedAt: "2026-12-03T00:00:00.000Z" }),
   ];
 
+  test("a backlink belongs only to the note its link opens", () => {
+    const older = note("old", "Hope", { updatedAt: "2026-11-01T00:00:00.000Z" });
+    const newer = note("new", "Hope", { updatedAt: "2026-12-05T00:00:00.000Z" });
+    const source = note("src", "Faith", { links: ["hope"] });
+    const all = [older, newer, source];
+    expect(backlinks(all, newer).map((row) => row.id)).toEqual(["src"]);
+    expect(backlinks(all, older)).toEqual([]);
+  });
+
+  test("matches notes by their text when a body search found them", () => {
+    const notes2 = [note("a", "Alpha"), note("b", "Beta")];
+    expect(searchNotes(notes2, "deep word", 50, new Set(["b"])).map((row) => row.id)).toEqual(["b"]);
+  });
+
   test("resolves a title without case and lists what links to a note", () => {
     expect(resolveWikiLink(notes, "covenants")?.id).toBe("b");
     expect(resolveWikiLink(notes, " ")).toBeNull();

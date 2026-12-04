@@ -16,15 +16,15 @@ export const listMyNoteIndex = query({
     for (const draft of drafts) {
       let markdown = draft.markdownBody;
       let source = draft.source ?? null;
-      if (typeof markdown !== "string" || !source) {
+      if (typeof markdown !== "string") {
         const blocks = await ctx.db
           .query("insightDraftBlocks")
           .withIndex("by_draft_order", (q) => q.eq("draftId", draft._id))
           .collect();
-        if (typeof markdown !== "string") markdown = blocksToMarkdown(draft.title, blocks);
+        markdown = blocksToMarkdown(draft.title, blocks);
         source = source ?? inferSourceFromBlocks(blocks);
       }
-      rows.push({ id: draft._id, ...noteLinkIndex(markdown, source, draft.tags ?? []) });
+      rows.push({ id: draft._id, has_text: markdown.trim() !== "", ...noteLinkIndex(markdown, source, draft.tags ?? []) });
     }
     return rows;
   },

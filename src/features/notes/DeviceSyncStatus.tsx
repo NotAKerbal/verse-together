@@ -16,7 +16,7 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
   const importNote = useMutation(api.insights.importDeviceNote);
   const importAnnotation = useMutation(api.annotations.upsertVerseAnnotation);
   const importHighlight = useMutation(api.annotations.saveGuideHighlight);
-  const importFolders = useMutation(api.noteFolders.importLocalFolders);
+  const importFolders = useMutation(api.noteFolders.importDeviceFolders);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -50,12 +50,6 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
           });
           deviceStudy.acknowledgeNote(note.id, owner, String(imported.id));
         }
-        const folderPlan = deviceStudy.folderImportPlan(owner);
-        if (folderPlan) {
-          if (cancelled || ownerRef.current !== owner) return;
-          await importFolders(folderPlan);
-          deviceStudy.acknowledgeFolders(owner);
-        }
         for (const row of data.annotations.filter((row) => row.owner === owner)) {
           if (cancelled || ownerRef.current !== owner) return;
           await importAnnotation(annotationImport(row, owner));
@@ -65,6 +59,12 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
           if (cancelled || ownerRef.current !== owner) return;
           await importHighlight(guideHighlightImport(row, owner));
           deviceStudy.acknowledge("highlights", row.id, owner);
+        }
+        let sentBatch = "";
+        for (let batch = deviceStudy.folderImportBatch(owner); batch; batch = deviceStudy.folderImportBatch(owner)) {
+          if (cancelled || ownerRef.current !== owner || JSON.stringify(batch) === sentBatch) return;
+          sentBatch = JSON.stringify(batch);
+          deviceStudy.acknowledgeFolderImport(owner, await importFolders({ expectedOwner: owner, ...batch }));
         }
       } catch {
         if (!cancelled) setError("Some study is still saved on this device and hasn't synced yet.");

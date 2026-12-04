@@ -317,3 +317,100 @@ export const importLocalFolders = mutation({
     return { createdFolders, linkedParents, assignedNotes };
   },
 });
+
+const MAX_DEVICE_FOLDER_BATCH = 100;
+const MAX_DEVICE_FILING_BATCH = 200;
+
+export const importDeviceFolders = mutation({
+  args: {
+    expectedOwner: v.string(),
+    folders: v.array(
+      v.object({
+        id: v.string(),
+        name: v.string(),
+        parentName: v.optional(v.string()),
+      })
+    ),
+    filings: v.array(
+      v.object({
+        draftId: v.string(),
+        folderName: v.string(),
+      })
+    ),
+  },
+  handler: async (ctx, args) => {
+    const clerkId = await requireClerkId(ctx);
+    if (clerkId !== args.expectedOwner) throw new Error("The signed-in account changed before import");
+    if (args.folders.length > MAX_DEVICE_FOLDER_BATCH || args.filings.length > MAX_DEVICE_FILING_BATCH) {
+      throw new Error("Too many folders to import at once");
+    }
+    const now = Date.now();
+    const folderByKey = new Map<string, Doc<"noteFolders">>();
+    for (const folder of await listUserFolders(ctx, clerkId)) folderByKey.set(folder.name.toLowerCase(), folder);
+    const parentById = new Map<Id<"noteFolders">, Id<"noteFolders"> | undefined>();
+    folderByKey.forEach((folder) => parentById.set(folder._id, folder.parentFolderId));
+    const findFolder = (raw: string) => folderByKey.get(normalizeName(raw).toLowerCase());
+    const usable = (raw: string) => {
+      const name = normalizeName(raw);
+      return name.length > 0 && name.length <= MAX_FOLDER_NAME_LENGTH;
+    };
+
+    const folders: string[] = [];
+    for (const folder of args.folders) {
+      const name = normalizeName(folder.name);
+      if (!usable(name)) {
+        folders.push(folder.id);
+        continue;
+      }
+      if (findFolder(name)) {
+        folders.push(folder.id);
+        continue;
+      }
+      if (folderByKey.size >= MAX_IMPORTED_FOLDERS) continue;
+      const row = { clerkId, name, parentFolderId: undefined, createdAt: now, updatedAt: now };
+      const id = await ctx.db.insert("noteFolders", row);
+      folderByKey.set(name.toLowerCase(), { _id: id, _creationTime: now, ...row });
+      parentById.set(id, undefined);
+      folders.push(folder.id);
+    }
+
+    for (const folder of args.folders) {
+      if (!folder.parentName || !usable(folder.name) || !usable(folder.parentName)) continue;
+      const child = findFolder(folder.name);
+      const parent = findFolder(folder.parentName);
+      if (!child || !parent || child._id === parent._id || parentById.get(child._id)) continue;
+      let cycle = false;
+      const seen = new Set<Id<"noteFolders">>();
+      for (let current: Id<"noteFolders"> | undefined = parent._id; current; current = parentById.get(current)) {
+        if (current === child._id || seen.has(current)) {
+          cycle = true;
+          break;
+        }
+        seen.add(current);
+      }
+      if (cycle) continue;
+      await ctx.db.patch(child._id, { parentFolderId: parent._id, updatedAt: now });
+      parentById.set(child._id, parent._id);
+    }
+
+    const filings: string[] = [];
+    for (const filing of args.filings) {
+      const draftId = ctx.db.normalizeId("insightDrafts", filing.draftId.trim());
+      const draft = draftId ? await ctx.db.get(draftId) : null;
+      if (!draftId || !draft || draft.clerkId !== clerkId || !usable(filing.folderName)) {
+        filings.push(filing.draftId);
+        continue;
+      }
+      const folder = findFolder(filing.folderName);
+      if (!folder) continue;
+      const current = await ctx.db
+        .query("noteFolderAssignments")
+        .withIndex("by_clerk_draft", (q) => q.eq("clerkId", clerkId).eq("draftId", draftId))
+        .unique();
+      if (!current) await ctx.db.insert("noteFolderAssignments", { clerkId, draftId, folderId: folder._id, updatedAt: now });
+      filings.push(filing.draftId);
+    }
+
+    return { folders, filings };
+  },
+});

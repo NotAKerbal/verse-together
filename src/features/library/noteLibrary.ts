@@ -155,7 +155,11 @@ export function backlinks(notes: LibraryNote[], target: LibraryNote): LibraryNot
   const key = wikiLinkKey(target.title);
   if (!key) return [];
   return notes
-    .filter((note) => note.id !== target.id && note.links.some((link) => wikiLinkKey(link) === key))
+    .filter(
+      (note) =>
+        note.id !== target.id &&
+        note.links.some((link) => wikiLinkKey(link) === key && resolveWikiLink(notes, link)?.id === target.id)
+    )
     .sort(byRecent);
 }
 
@@ -163,7 +167,12 @@ export function outgoingLinks(notes: LibraryNote[], source: LibraryNote): { titl
   return source.links.map((title) => ({ title, note: resolveWikiLink(notes, title) }));
 }
 
-export function searchNotes(notes: LibraryNote[], query: string, limit = 50): LibraryNote[] {
+export function searchNotes(
+  notes: LibraryNote[],
+  query: string,
+  limit = 50,
+  bodyMatches: ReadonlySet<string> = new Set()
+): LibraryNote[] {
   const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return [...notes].sort(byRecent).slice(0, limit);
   const scored: { note: LibraryNote; score: number }[] = [];
@@ -180,6 +189,7 @@ export function searchNotes(notes: LibraryNote[], query: string, limit = 50): Li
         break;
       }
     }
+    if (score === 0 && bodyMatches.has(note.id)) score = 0.5;
     if (score > 0) scored.push({ note, score });
   }
   return scored

@@ -15,8 +15,17 @@ describe("note wiki links", () => {
     expect(noteWikiLinks(body)).toEqual(["Light of Christ", "Covenants"]);
   });
 
-  test("keys compare titles without case or extra spaces", () => {
+  test("keys compare titles the way note titles are saved", () => {
     expect(wikiLinkKey("  Light   of CHRIST ")).toBe("light of christ");
+    expect(wikiLinkKey("Study_2026")).toBe(wikiLinkKey("Study2026"));
+    const long = "word ".repeat(40).trim();
+    expect(wikiLinkKey(long)).toBe(wikiLinkKey(`${long.slice(0, 120).trimEnd()}…`));
+  });
+
+  test("skips multi-line fenced code and keeps the prose after it", () => {
+    const body = ["````md", "[[In code]] #code", "```", "still code", "````", "After [[Real]] #real", "~~~", "#tilde", "~~~"].join("\n");
+    expect(noteWikiLinks(body)).toEqual(["Real"]);
+    expect(noteHashtags(body)).toEqual(["real"]);
   });
 });
 
@@ -52,6 +61,11 @@ describe("note verse references", () => {
       ["bookofmormon", "mosiah", 15, null, null],
       ["newtestament", "john", 1, 4, 4],
     ]);
+  });
+
+  test("gives each verse run its own anchor and skips links it can't decode", () => {
+    const refs = noteVerseRefs("[D&C 88:6, 8–9](/browse/dnc/sections/88?view=a#v-6) [John](/browse/newtestament/%/1) [Bad](/browse/%E0%A4%A/john/1#v-2)");
+    expect(refs.map((row) => row.href)).toEqual(["/browse/dnc/sections/88?view=a#v-6", "/browse/dnc/sections/88?view=a#v-8"]);
   });
 
   test("ignores sources that aren't scripture", () => {
