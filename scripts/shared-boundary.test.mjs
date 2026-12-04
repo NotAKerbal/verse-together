@@ -42,23 +42,33 @@ function scriptKindFor(filePath) {
   return ts.ScriptKind.TS;
 }
 
-function isRequireCallee(expression) {
-  if (ts.isIdentifier(expression) && expression.text === "require") return true;
-  if (
-    ts.isPropertyAccessExpression(expression) &&
-    expression.name.text === "require" &&
-    ts.isIdentifier(expression.expression) &&
-    REQUIRE_RECEIVERS.has(expression.expression.text)
+function unwrapExpression(node) {
+  let current = node;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isTypeAssertionExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isSatisfiesExpression(current)
   ) {
-    return true;
+    current = current.expression;
+  }
+  return current;
+}
+
+function isRequireCallee(rawExpression) {
+  const expression = unwrapExpression(rawExpression);
+  if (ts.isIdentifier(expression) && expression.text === "require") return true;
+  if (ts.isPropertyAccessExpression(expression) && expression.name.text === "require") {
+    const receiver = unwrapExpression(expression.expression);
+    return ts.isIdentifier(receiver) && REQUIRE_RECEIVERS.has(receiver.text);
   }
   if (
     ts.isElementAccessExpression(expression) &&
-    readStringLiteral(expression.argumentExpression) === "require" &&
-    ts.isIdentifier(expression.expression) &&
-    REQUIRE_RECEIVERS.has(expression.expression.text)
+    readStringLiteral(unwrapExpression(expression.argumentExpression)) === "require"
   ) {
-    return true;
+    const receiver = unwrapExpression(expression.expression);
+    return ts.isIdentifier(receiver) && REQUIRE_RECEIVERS.has(receiver.text);
   }
   return false;
 }
@@ -96,6 +106,25 @@ function isInsideDir(dir, target) {
   return !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
+const WEBPACK_EXTENSIONS = ["", ".mjs", ".cjs", ".js", ".ts", ".tsx", ".mts", ".cts"];
+
+function addFileOrIndexMatches(targetPath, results) {
+  for (const ext of WEBPACK_EXTENSIONS) {
+    const candidate = targetPath + ext;
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      results.add(path.resolve(candidate));
+    }
+  }
+  if (fs.existsSync(targetPath) && fs.statSync(targetPath).isDirectory()) {
+    for (const ext of WEBPACK_EXTENSIONS.slice(1)) {
+      const candidate = path.join(targetPath, `index${ext}`);
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        results.add(path.resolve(candidate));
+      }
+    }
+  }
+}
+
 function resolveLocalModules(fromFile, spec) {
   const results = new Set();
   const base = path.resolve(path.dirname(fromFile), spec);
@@ -111,13 +140,33 @@ function resolveLocalModules(fromFile, spec) {
       results.add(path.resolve(nodeResolved));
     }
   } catch {
-    if (fs.existsSync(base) && fs.statSync(base).isFile()) {
-      results.add(base);
-    }
+    addFileOrIndexMatches(base, results);
   }
 
   if (fs.existsSync(base) && fs.statSync(base).isFile()) {
     results.add(base);
+  } else if (fs.existsSync(`${base}.mjs`) && fs.statSync(`${base}.mjs`).isFile()) {
+    results.add(path.resolve(`${base}.mjs`));
+  }
+
+  if (fs.existsSync(base) && fs.statSync(base).isDirectory()) {
+    const pkgPath = path.join(base, "package.json");
+    if (fs.existsSync(pkgPath) && fs.statSync(pkgPath).isFile()) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+        const hasRestrictiveExports =
+          pkg.exports && typeof pkg.exports === "object" && !Array.isArray(pkg.exports) && !("." in pkg.exports);
+        if (typeof pkg.module === "string" && !hasRestrictiveExports) {
+          addFileOrIndexMatches(path.resolve(base, pkg.module), results);
+        }
+      } catch {
+        results.add(base);
+      }
+    }
+    const indexMjs = path.join(base, "index.mjs");
+    if (fs.existsSync(indexMjs) && fs.statSync(indexMjs).isFile()) {
+      results.add(path.resolve(indexMjs));
+    }
   }
 
   return results.size > 0 ? Array.from(results).sort() : [base];
@@ -236,7 +285,7 @@ test("boundary guard catches whitespace-free Convex imports, bare/module.require
       "src/web.mjs": "export const value = 1;\n",
       "convex/bad.ts": 'import"../src/web.mjs";\n',
       "shared/badNative.ts": 'import { Text } from "react-native";\nimport { Link } from "expo-router";\nexport { Text, Link };\n',
-      "shared/reviewCommonJS.js": 'module.exports = [module.require("react"), module["require"]("next")];\n',
+      "shared/reviewCommonJS.js": 'module.exports = [module.require("react"), module["require"]("next"), (module).require("expo")];\n',
       "shared/domain.cjs": 'const values = { require(name) { return name.length; } };\nmodule.exports = values.require("title");\n',
       "shared/a.ts": 'import { b } from "./b.ts";\nexport const a = b;\n',
       "shared/b.ts": 'import { a } from "./a.ts";\nexport const b = a;\n',
@@ -251,6 +300,7 @@ test("boundary guard catches whitespace-free Convex imports, bare/module.require
         "shared/badNative.ts -> expo-router",
         "shared/reviewCommonJS.js -> react",
         "shared/reviewCommonJS.js -> next",
+        "shared/reviewCommonJS.js -> expo",
       ]);
 
       const cycles = findSharedCycles(path.join(dir, "shared"));
@@ -273,11 +323,18 @@ test("cycle detector matches Node CJS and TypeScript Bundler resolution without 
       "shared/typeA.ts": 'import type { B } from "./typeB.mjs";\nexport type A = B;\n',
       "shared/typeB.mjs": "export const value = 1;\n",
       "shared/typeB.d.mts": 'import type { A } from "./typeA.ts";\nexport type B = A;\n',
+      "shared/esmA.ts": 'import { m } from "./esmPkg";\nexport const x = m;\n',
+      "shared/esmPkg/package.json": '{"module":"./esm.mjs"}\n',
+      "shared/esmPkg/esm.mjs": 'import { x } from "../esmA.ts";\nexport const m = x;\n',
+      "shared/extA.ts": 'import { ext } from "./extB";\nexport const a = ext;\n',
+      "shared/extB.mjs": 'import { a } from "./extA.ts";\nexport const ext = a;\n',
     },
     (dir) => {
       const cycles = findSharedCycles(path.join(dir, "shared"));
       assert.deepEqual(cycles, [
         "a.cjs -> b/runtime/index.js -> a.cjs",
+        "esmA.ts -> esmPkg/esm.mjs -> esmA.ts",
+        "extA.ts -> extB.mjs -> extA.ts",
         "typeA.ts -> typeB.d.mts -> typeA.ts",
       ]);
     }
