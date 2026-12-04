@@ -1,5 +1,5 @@
-// @ts-nocheck
 import { v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { getViewerClerkId, requireClerkId } from "./utils";
 
@@ -13,8 +13,14 @@ export const getFeed = query({
     const shares = await ctx.db.query("scriptureShares").withIndex("by_created_at").order("desc").take(50);
     const out = [];
     for (const share of shares) {
-      const comments = await ctx.db.query("scriptureComments").withIndex("by_share", (q: any) => q.eq("shareId", share._id)).collect();
-      const reactions = await ctx.db.query("scriptureReactions").withIndex("by_share", (q: any) => q.eq("shareId", share._id)).collect();
+      const comments = await ctx.db
+        .query("scriptureComments")
+        .withIndex("by_share", (q) => q.eq("shareId", share._id))
+        .collect();
+      const reactions = await ctx.db
+        .query("scriptureReactions")
+        .withIndex("by_share", (q) => q.eq("shareId", share._id))
+        .collect();
       out.push({
         id: share._id,
         user_id: share.clerkId,
@@ -68,7 +74,10 @@ export const createShare = mutation({
 export const getComments = query({
   args: { shareId: v.id("scriptureShares") },
   handler: async (ctx, args) => {
-    const rows = await ctx.db.query("scriptureComments").withIndex("by_share", (q: any) => q.eq("shareId", args.shareId)).collect();
+    const rows = await ctx.db
+      .query("scriptureComments")
+      .withIndex("by_share", (q) => q.eq("shareId", args.shareId))
+      .collect();
     rows.sort((a, b) => b.createdAt - a.createdAt);
     return rows.slice(0, 10).map((r) => ({
       id: r._id,
@@ -126,7 +135,10 @@ export const deleteComment = mutation({
 export const getReactionCount = query({
   args: { shareId: v.id("scriptureShares") },
   handler: async (ctx, args) => {
-    const rows = await ctx.db.query("scriptureReactions").withIndex("by_share", (q: any) => q.eq("shareId", args.shareId)).collect();
+    const rows = await ctx.db
+      .query("scriptureReactions")
+      .withIndex("by_share", (q) => q.eq("shareId", args.shareId))
+      .collect();
     return rows.length;
   },
 });
@@ -137,7 +149,7 @@ export const toggleReaction = mutation({
     const clerkId = await requireClerkId(ctx);
     const existing = await ctx.db
       .query("scriptureReactions")
-      .withIndex("by_share_user_reaction", (q: any) =>
+      .withIndex("by_share_user_reaction", (q) =>
         q.eq("shareId", args.shareId).eq("clerkId", clerkId).eq("reaction", args.reaction)
       )
       .unique();
@@ -160,7 +172,7 @@ export const getChapterActivity = query({
   handler: async (ctx, args) => {
     const shares = await ctx.db
       .query("scriptureShares")
-      .withIndex("by_chapter", (q: any) => q.eq("volume", args.volume).eq("book", args.book).eq("chapter", args.chapter))
+      .withIndex("by_chapter", (q) => q.eq("volume", args.volume).eq("book", args.book).eq("chapter", args.chapter))
       .collect();
     if (shares.length === 0) {
       return { verseIndicators: {}, verseComments: {}, names: {} };
@@ -168,12 +180,12 @@ export const getChapterActivity = query({
     const shareIds = shares.map((s) => s._id);
     const comments = (
       await Promise.all(
-        shareIds.map((id) => ctx.db.query("scriptureComments").withIndex("by_share", (q: any) => q.eq("shareId", id)).collect())
+        shareIds.map((id) => ctx.db.query("scriptureComments").withIndex("by_share", (q) => q.eq("shareId", id)).collect())
       )
     ).flat();
     const reactions = (
       await Promise.all(
-        shareIds.map((id) => ctx.db.query("scriptureReactions").withIndex("by_share", (q: any) => q.eq("shareId", id)).collect())
+        shareIds.map((id) => ctx.db.query("scriptureReactions").withIndex("by_share", (q) => q.eq("shareId", id)).collect())
       )
     ).flat();
 
@@ -183,7 +195,7 @@ export const getChapterActivity = query({
     for (const r of reactions) likesByShare[r.shareId] = (likesByShare[r.shareId] ?? 0) + 1;
 
     const verseIndicators: Record<number, { comments: number; likes: number }> = {};
-    const verseComments: Record<number, Array<{ id: string; user_id: string; body: string; created_at: string }>> = {};
+    const verseComments: Record<number, Array<{ id: Id<"scriptureComments">; user_id: string; body: string; created_at: string }>> = {};
     for (const share of shares) {
       const commentCount = commentsByShare[share._id] ?? 0;
       const likeCount = likesByShare[share._id] ?? 0;
@@ -215,30 +227,40 @@ export const getChapterActivity = query({
     const userIds = Array.from(new Set(comments.map((c) => c.clerkId)));
     const names: Record<string, string> = {};
     for (const clerkId of userIds) {
-      const row = await ctx.db.query("users").withIndex("by_clerk_id", (q: any) => q.eq("clerkId", clerkId)).unique();
+      const row = await ctx.db.query("users").withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId)).unique();
       if (row?.displayName) names[clerkId] = row.displayName;
     }
     return { verseIndicators, verseComments, names };
   },
 });
 
+type AccountShareSummary = {
+  id: Id<"scriptureShares">;
+  book: string;
+  chapter: number;
+  verse_start: number;
+  verse_end: number;
+  translation: string | null;
+  content: string | null;
+};
+
 export const getAccountData = query({
   args: {},
   handler: async (ctx) => {
     const clerkId = await getViewerClerkId(ctx);
-    if (!clerkId) return { friends: [], myComments: [], names: {}, shares: {} };
+    if (!clerkId) return { friends: [], myComments: [], names: {}, shares: {} as Record<string, AccountShareSummary> };
     const friendships = [
-      ...(await ctx.db.query("friendships").withIndex("by_requester", (q: any) => q.eq("requesterClerkId", clerkId)).collect()),
-      ...(await ctx.db.query("friendships").withIndex("by_addressee", (q: any) => q.eq("addresseeClerkId", clerkId)).collect()),
+      ...(await ctx.db.query("friendships").withIndex("by_requester", (q) => q.eq("requesterClerkId", clerkId)).collect()),
+      ...(await ctx.db.query("friendships").withIndex("by_addressee", (q) => q.eq("addresseeClerkId", clerkId)).collect()),
     ];
     friendships.sort((a, b) => b.createdAt - a.createdAt);
 
-    const comments = (await ctx.db.query("scriptureComments").withIndex("by_clerk_id", (q: any) => q.eq("clerkId", clerkId)).collect())
+    const comments = (await ctx.db.query("scriptureComments").withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId)).collect())
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, 20);
     const shareIds = Array.from(new Set(comments.map((c) => c.shareId)));
     const shares = await Promise.all(shareIds.map((id) => ctx.db.get(id)));
-    const sharesMap: Record<string, any> = {};
+    const sharesMap: Record<string, AccountShareSummary> = {};
     shares.forEach((s) => {
       if (!s) return;
       sharesMap[s._id] = {
@@ -259,7 +281,7 @@ export const getAccountData = query({
     );
     const names: Record<string, string> = {};
     for (const id of friendIds) {
-      const user = await ctx.db.query("users").withIndex("by_clerk_id", (q: any) => q.eq("clerkId", id)).unique();
+      const user = await ctx.db.query("users").withIndex("by_clerk_id", (q) => q.eq("clerkId", id)).unique();
       if (user?.displayName) names[id] = user.displayName;
     }
 
@@ -290,8 +312,8 @@ export const sendFriendRequest = mutation({
     if (args.targetClerkId === clerkId) throw new Error("You cannot add yourself");
     const now = Date.now();
     const existing = [
-      ...(await ctx.db.query("friendships").withIndex("by_requester", (q: any) => q.eq("requesterClerkId", clerkId)).collect()),
-      ...(await ctx.db.query("friendships").withIndex("by_addressee", (q: any) => q.eq("addresseeClerkId", clerkId)).collect()),
+      ...(await ctx.db.query("friendships").withIndex("by_requester", (q) => q.eq("requesterClerkId", clerkId)).collect()),
+      ...(await ctx.db.query("friendships").withIndex("by_addressee", (q) => q.eq("addresseeClerkId", clerkId)).collect()),
     ].find(
       (f) =>
         (f.requesterClerkId === clerkId && f.addresseeClerkId === args.targetClerkId) ||
