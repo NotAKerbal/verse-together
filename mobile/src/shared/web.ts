@@ -21,7 +21,7 @@ export {
   type LibraryVolumeItem,
   type VolumeBookItem,
 } from "@/lib/browseRoutes";
-export { getScriptureVolumeLabel, normalizeScriptureVolume, toScriptureVolumeUrlSlug } from "@/lib/scriptureVolumes";
+export { getScriptureVolumeLabel, normalizeScriptureVolume, toScriptureVolumeUrlSlug } from "../../../shared/scriptureVolumes";
 export { getScriptureBookArt } from "@/lib/scriptureBookArt";
 export {
   COME_FOLLOW_ME_WEEKS,
@@ -45,14 +45,14 @@ export {
 } from "@/features/comeFollowMe/lessons";
 export { FALLBACK_COVER, getLessonCover, shortCoverCredit, type LessonCover } from "@/features/comeFollowMe/lessonCovers";
 export { readingGroups, verseRangeLabel, type ReadingGroup } from "@/features/comeFollowMe/scriptureFirst";
-export { scriptureAnchor } from "@/lib/cfm/cfmAnchors";
+export { scriptureAnchor } from "../../../shared/cfmAnchors";
 export {
   buildShareUrl,
   formatPassageReference,
   groupVerseRuns,
   parseVerseSpec,
   serializeVerseSpec,
-} from "@/lib/passageShare";
+} from "../../../shared/passageShare";
 export { getQuickNavSuggestions, parseScriptureReferenceQuery, type QuickNavSuggestion } from "@/lib/scriptureQuickNav";
 export { getBookLabel, getChapterHref, formatChapterLabel } from "@/features/reading/scriptureCatalog";
 export {
@@ -80,7 +80,7 @@ export {
   type VerseMarksPatch,
   type VerseTextMark,
   type VerseTextRange,
-} from "../../../convex/annotationRules";
+} from "../../../shared/annotationRules";
 export { readGuideHighlight, type GuideHighlight } from "@/features/comeFollowMe/guideAnchors";
 export { scriptureSourceOffsets, selectedVersePassages } from "@/lib/verseSelection";
 export {
@@ -140,6 +140,6 @@ export {
   type ReadingLogRow,
 } from "@/features/notes/journal";
 export { hasReflection, journalGoalWeek, journalHomeProgress, journalRevisit, REFLECTION_PROMPTS } from "@/features/notes/journalHome";
-export { DEFAULT_JOURNAL_GOALS, MAX_WEEKLY_REFLECTIONS, journalGoalsProblem, type JournalGoals } from "@/lib/journalGoals";
+export { DEFAULT_JOURNAL_GOALS, MAX_WEEKLY_REFLECTIONS, journalGoalsProblem, type JournalGoals } from "../../../shared/journalGoals";
 export { deriveNoteTitle, markdownExcerpt, NOTE_MARKDOWN_MAX, scriptureSource } from "../../../convex/noteJournal";
 export { scriptureExcerpt, quotedExcerpt } from "@/features/notes/noteExcerpts";

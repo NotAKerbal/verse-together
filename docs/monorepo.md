@@ -29,8 +29,11 @@ through their own checks. AGENTS.md lists which checks to run after each kind of
   the catalog and source guides at build time. Regenerate mobile data with `npm run generate --prefix mobile`.
 - `public/brand/`, `public/art/` and `public/cfm/`: branding and artwork, with their existing provenance and credits.
 - `convex/`: the shared backend, including web, mobile and desktop authentication and study APIs.
-- Pure study, anchor and annotation modules under `src/` and `convex/` are imported by mobile through its explicit
-  shared-module boundary. Rust keeps its own native implementations and compatibility tests.
+- `shared/`: pure, zero-framework domain modules (volumes, passage sharing/previews, canon parsing, journal goals,
+  annotation rules, insight source domains) consumed by `src/`, `convex/` and `mobile/`. `convex/` never imports from
+  `src/`, and `shared/` never imports from any app or framework; `scripts/shared-boundary.test.mjs` enforces both.
+- Pure study, anchor and annotation modules under `shared/`, `src/` and `convex/` are imported by mobile through its
+  explicit shared-module boundary. Rust keeps its own native implementations and compatibility tests.
 - `src/lib/releaseNotes.ts`: website release history. Regenerate the desktop copy with
   `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON native/scripts/generate-release-notes.mjs`.
 

@@ -2,7 +2,7 @@
 // convex/readingProgress.ts and the schema. No database access here.
 
 import { v } from "convex/values";
-import { normalizeScriptureVolume, toScriptureVolumeUrlSlug } from "../src/lib/scriptureVolumes";
+import { normalizeScriptureVolume, toScriptureVolumeUrlSlug } from "../shared/scriptureVolumes";
 
 export type NoteSourceKind = "scripture" | "guide" | "page";
 

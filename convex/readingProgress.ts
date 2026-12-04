@@ -3,7 +3,7 @@ import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getViewerClerkId, requireClerkId } from "./utils";
-import { normalizeScriptureVolume } from "../src/lib/scriptureVolumes";
+import { normalizeScriptureVolume } from "../shared/scriptureVolumes";
 import {
   chapterReadHistoryKey,
   isJournalDate,
