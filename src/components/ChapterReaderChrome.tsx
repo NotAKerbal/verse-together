@@ -13,10 +13,10 @@ import ReaderSearchButton from "./ReaderSearchButton";
 import JournalLogButton from "@/features/notes/JournalLogButton";
 import type { ReadingLogOption } from "@/features/notes/ReadingChip";
 import {
-  useInsightBuilder,
+  usePageSource,
   type ReaderChapter,
   type ReaderChapterRegistration,
-} from "@/features/insights/InsightBuilderProvider";
+} from "@/features/insights/PageSourceContext";
 import type { ChapterChrome } from "@/lib/browseRoutes";
 import { useSimpleMode } from "@/lib/simpleMode";
 
@@ -51,9 +51,8 @@ function headerCrumbs(breadcrumbs: Crumb[], volume: string, book: string) {
   };
 }
 
-/** Keeps the shared panel's Log view on this header's chapter while it is mounted (the latest mounted wins). */
 function useRegisterReaderChapter(readerChapter: ReaderChapter) {
-  const { registerReaderChapter } = useInsightBuilder();
+  const { registerReaderChapter } = usePageSource();
   const registrationRef = useRef<ReaderChapterRegistration | null>(null);
   useEffect(() => {
     const registration = registerReaderChapter();

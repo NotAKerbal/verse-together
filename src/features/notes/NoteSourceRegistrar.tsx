@@ -1,14 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import { useInsightBuilder, type RegisteredNoteSource } from "@/features/insights/InsightBuilderProvider";
+import { usePageSource, type RegisteredNoteSource } from "@/features/insights/PageSourceContext";
 
-/**
- * Tells the notebook what this page is, so a note started here links back to it. Renders nothing.
- * The fields are listed individually so a parent re-rendering with an equal source doesn't re-register.
- */
 export default function NoteSourceRegistrar({ kind, label, href, volume, book, chapter }: RegisteredNoteSource) {
-  const { registerNoteSource } = useInsightBuilder();
+  const { registerNoteSource } = usePageSource();
   useEffect(() => {
     const source: RegisteredNoteSource = { kind, label };
     if (href) source.href = href;
