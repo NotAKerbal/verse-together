@@ -29,6 +29,7 @@ type ScriptureSource = {
 };
 
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+const QUOTE_PREFIX = /^(?: {0,3}>\s?)+/;
 const INLINE_CODE = /(`+)[\s\S]*?\1/g;
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(?:\|[^\[\]\n]*)?\]\]/g;
 const HASHTAG = /(^|[\s(,;])#([\p{L}\p{N}_][\p{L}\p{N}_/-]*)/gu;
@@ -39,12 +40,8 @@ const MAX_LINK_LENGTH = 200;
 export const WIKI_TITLE_MAX = 120;
 
 export function wikiLinkKey(title: string): string {
-  const plain = title
-    .replace(/[*_`~]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/…$/, "");
-  return plain.slice(0, WIKI_TITLE_MAX).trimEnd().toLocaleLowerCase();
+  const plain = title.replace(/[*_`~]+/g, "").trim().replace(/…$/, "");
+  return plain.slice(0, WIKI_TITLE_MAX).replace(/\s+/g, " ").trim().toLocaleLowerCase();
 }
 
 export function withoutCode(markdown: string): string {
@@ -53,11 +50,11 @@ export function withoutCode(markdown: string): string {
   const kept = lines.map((line) => {
     if (fence) {
       const close = new RegExp(`^ {0,3}${fence.char === "`" ? "`" : "~"}{${fence.length},}\\s*$`);
-      if (close.test(line)) fence = null;
+      if (close.test(line.replace(QUOTE_PREFIX, ""))) fence = null;
       return "";
     }
-    const open = FENCE_OPEN.exec(line);
-    if (open && !(open[1][0] === "`" && line.slice(open[0].length).includes("`"))) {
+    const open = FENCE_OPEN.exec(line.replace(QUOTE_PREFIX, ""));
+    if (open && !(open[1][0] === "`" && line.replace(QUOTE_PREFIX, "").slice(open[0].length).includes("`"))) {
       fence = { char: open[1][0], length: open[1].length };
       return "";
     }
@@ -70,7 +67,7 @@ export function noteWikiLinks(markdown: string): string[] {
   const seen = new Set<string>();
   const links: string[] = [];
   for (const match of withoutCode(markdown).matchAll(WIKI_LINK)) {
-    const target = match[1].trim().replace(/\s+/g, " ");
+    const target = match[1].trim();
     const key = wikiLinkKey(target);
     if (!key || target.length > MAX_LINK_LENGTH || seen.has(key)) continue;
     seen.add(key);

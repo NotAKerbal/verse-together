@@ -69,10 +69,6 @@
 }
 
 @media (max-width: 1023px) {
-  .desktopOnly {
-    display: none;
-  }
-
   .library[data-stage="main"] .sidebar,
   .library[data-stage="nav"] .main {
     display: none;
@@ -492,4 +488,10 @@
 
 .dialogItem[aria-selected="true"] {
   background: var(--surface-button-hover);
+}
+
+@media (max-width: 1023px) {
+  .sidebar .desktopOnly {
+    display: none;
+  }
 }

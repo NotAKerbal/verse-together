@@ -99,6 +99,45 @@ describe("device folders", () => {
     expect(ids.has(loose)).toBe(true);
   });
 
+  test("nesting survives a parent and child landing in different batches", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const store = newStore();
+    const { id: parent } = store.createFolder("Parent");
+    for (let index = 0; index < 99; index++) store.createFolder(`Folder ${String(index).padStart(2, "0")}`);
+    store.createFolder("Child", parent);
+    store.claim("alice");
+    const sent: number[] = [];
+    await store.importFolders("alice", (batch) => {
+      sent.push(batch.folders.length);
+      return alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "alice", ...batch });
+    });
+    expect(sent).toEqual([100, 1, 1]);
+    const workspace = await alice.query(api.noteFolders.getWorkspace, {});
+    const byName = new Map(workspace.folders.map((folder) => [folder.name, folder]));
+    expect(byName.get("Child")?.parent_folder_id).toBe(byName.get("Parent")?.id);
+    expect(store.folderImportBatch("alice")).toBeNull();
+  });
+
+  test("a folder whose parent can't be created stays on the device with its parent", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    await alice.mutation(api.noteFolders.createFolder, { name: "Child" });
+    for (let index = 0; index < 199; index++) await alice.mutation(api.noteFolders.createFolder, { name: `Account ${index}` });
+    const store = newStore();
+    const { id: parent } = store.createFolder("New parent");
+    store.createFolder("Child", parent);
+    store.claim("alice");
+    const handled = await alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "alice", ...store.folderImportBatch("alice")! });
+    expect(handled.folders).toEqual([]);
+    store.acknowledgeFolderImport("alice", handled);
+    expect(store.getSnapshot().folders?.map((folder) => folder.name).sort()).toEqual(["Child", "New parent"]);
+    await expect(
+      store.importFolders("alice", (batch) => alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "alice", ...batch }))
+    ).rejects.toThrow("haven't reached the account");
+    expect(store.getSnapshot().folders).toHaveLength(2);
+  });
+
   test("only the records the account confirms leave the device", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;

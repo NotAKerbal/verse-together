@@ -366,6 +366,12 @@ function FolderItem(props: FolderItemProps) {
       <div
         className={styles.rowWrap}
         data-drop={dropping ? "true" : undefined}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && mode) {
+            event.stopPropagation();
+            closeMenu();
+          }
+        }}
         draggable
         onDragStart={(event) => {
           event.stopPropagation();

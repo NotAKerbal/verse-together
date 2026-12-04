@@ -22,10 +22,10 @@ export default function QuickSwitcher({
   const listId = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const bodyMatches = useLibraryBodySearch(query);
-  const matches = useMemo(() => searchNotes(notes, query, LIMIT, bodyMatches), [notes, query, bodyMatches]);
+  const bodySearch = useLibraryBodySearch(query);
+  const matches = useMemo(() => searchNotes(notes, query, LIMIT, bodySearch.matches), [notes, query, bodySearch.matches]);
   const title = query.trim().replace(/\s+/g, " ");
-  const canCreate = !!title && !resolveWikiLink(notes, title);
+  const canCreate = !!title && !bodySearch.pending && !resolveWikiLink(notes, title);
   const count = matches.length + (canCreate ? 1 : 0);
   const selected = Math.min(active, Math.max(0, count - 1));
 
@@ -114,7 +114,11 @@ export default function QuickSwitcher({
             <span className={styles.resultTitle}>Create “{title}”</span>
           </button>
         ) : null}
-        {!count ? <p className={`${styles.status} px-3 py-2`}>No notes yet.</p> : null}
+        {!count ? (
+          <p role="status" className={`${styles.status} px-3 py-2`}>
+            {bodySearch.pending ? "Searching…" : title ? "No notes match." : "No notes yet."}
+          </p>
+        ) : null}
       </div>
     </dialog>
   );

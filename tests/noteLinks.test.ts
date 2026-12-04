@@ -20,12 +20,20 @@ describe("note wiki links", () => {
     expect(wikiLinkKey("Study_2026")).toBe(wikiLinkKey("Study2026"));
     const long = "word ".repeat(40).trim();
     expect(wikiLinkKey(long)).toBe(wikiLinkKey(`${long.slice(0, 120).trimEnd()}…`));
+    const spaced = "word  ".repeat(25).trim();
+    expect(wikiLinkKey(spaced)).toBe(wikiLinkKey(`${spaced.slice(0, 120).trimEnd()}…`));
   });
 
   test("skips multi-line fenced code and keeps the prose after it", () => {
     const body = ["````md", "[[In code]] #code", "```", "still code", "````", "After [[Real]] #real", "~~~", "#tilde", "~~~"].join("\n");
     expect(noteWikiLinks(body)).toEqual(["Real"]);
     expect(noteHashtags(body)).toEqual(["real"]);
+  });
+
+  test("skips fences inside a quote", () => {
+    const body = ["> ~~~", "> [[Hidden]] #hidden", "> ~~~", "[[Shown]]"].join("\n");
+    expect(noteWikiLinks(body)).toEqual(["Shown"]);
+    expect(noteHashtags(body)).toEqual([]);
   });
 });
 

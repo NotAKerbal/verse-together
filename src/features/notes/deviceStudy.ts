@@ -436,7 +436,7 @@ export class DeviceStudyStore {
       };
     });
   }
-  folderImportBatch(owner: string): DeviceFolderImportBatch | null {
+  folderImportBatch(owner: string, skip: { folders: number; filings: number } = { folders: 0, filings: 0 }): DeviceFolderImportBatch | null {
     this.refresh();
     const folders = (this.snapshot.folders ?? []).filter((row) => row.owner === owner);
     const imports = (this.snapshot.folder_imports ?? []).filter((row) => row.owner === owner);
@@ -453,25 +453,54 @@ export class DeviceStudyStore {
       ordered.push(folder);
     };
     folders.forEach((folder) => place(folder, new Set()));
-    return {
-      folders: ordered.slice(0, FOLDER_IMPORT_BATCH).map((folder) => {
+    const batch = {
+      folders: ordered.slice(skip.folders, skip.folders + FOLDER_IMPORT_BATCH).map((folder) => {
         const parent = folder.parent_id ? byId.get(folder.parent_id) : undefined;
         return parent ? { id: folder.id, name: folder.name, parentName: parent.name } : { id: folder.id, name: folder.name };
       }),
-      filings: imports.slice(0, FILING_IMPORT_BATCH).map((row) => ({ draftId: row.draft_id, folderName: row.folder })),
+      filings: imports
+        .slice(skip.filings, skip.filings + FILING_IMPORT_BATCH)
+        .map((row) => ({ draftId: row.draft_id, folderName: row.folder })),
     };
+    return batch.folders.length || batch.filings.length ? batch : null;
+  }
+  async importFolders(
+    owner: string,
+    send: (batch: DeviceFolderImportBatch) => Promise<{ folders: string[]; filings: string[] }>,
+    stillCurrent: () => boolean = () => true
+  ) {
+    for (let progress = true; progress; ) {
+      progress = false;
+      const skip = { folders: 0, filings: 0 };
+      for (let batch = this.folderImportBatch(owner, skip); batch; batch = this.folderImportBatch(owner, skip)) {
+        if (!stillCurrent()) return;
+        const removed = this.acknowledgeFolderImport(owner, await send(batch));
+        skip.folders += batch.folders.length - removed.folders;
+        skip.filings += batch.filings.length - removed.filings;
+        if (removed.folders || removed.filings) progress = true;
+      }
+    }
+    if (this.folderImportBatch(owner)) throw new Error("Some folders haven't reached the account yet.");
   }
   acknowledgeFolderImport(owner: string, handled: { folders: string[]; filings: string[] }) {
     const folderIds = new Set(handled.folders);
     const draftIds = new Set(handled.filings);
+    let removed = { folders: 0, filings: 0 };
     this.write((data) => {
-      const stillFiled = new Set(data.notes.filter((note) => note.owner === owner && note.folder_id).map((note) => note.folder_id));
-      return {
-        ...data,
-        folders: (data.folders ?? []).filter((row) => row.owner !== owner || !folderIds.has(row.id) || stillFiled.has(row.id)),
-        folder_imports: (data.folder_imports ?? []).filter((row) => row.owner !== owner || !draftIds.has(row.draft_id)),
+      const owned = (data.folders ?? []).filter((row) => row.owner === owner);
+      const needed = new Set<string | null | undefined>([
+        ...data.notes.filter((note) => note.owner === owner).map((note) => note.folder_id),
+        ...owned.filter((row) => !folderIds.has(row.id)).map((row) => row.parent_id),
+      ]);
+      const folders = (data.folders ?? []).filter((row) => row.owner !== owner || !folderIds.has(row.id) || needed.has(row.id));
+      const folderImports = (data.folder_imports ?? []).filter((row) => row.owner !== owner || !draftIds.has(row.draft_id));
+      removed = {
+        folders: (data.folders ?? []).length - folders.length,
+        filings: (data.folder_imports ?? []).length - folderImports.length,
       };
+      return { ...data, folders, folder_imports: folderImports };
     });
+    return removed;
   }
 }
 

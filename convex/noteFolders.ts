@@ -355,23 +355,13 @@ export const importDeviceFolders = mutation({
       return name.length > 0 && name.length <= MAX_FOLDER_NAME_LENGTH;
     };
 
-    const folders: string[] = [];
     for (const folder of args.folders) {
       const name = normalizeName(folder.name);
-      if (!usable(name)) {
-        folders.push(folder.id);
-        continue;
-      }
-      if (findFolder(name)) {
-        folders.push(folder.id);
-        continue;
-      }
-      if (folderByKey.size >= MAX_IMPORTED_FOLDERS) continue;
+      if (!usable(name) || findFolder(name) || folderByKey.size >= MAX_IMPORTED_FOLDERS) continue;
       const row = { clerkId, name, parentFolderId: undefined, createdAt: now, updatedAt: now };
       const id = await ctx.db.insert("noteFolders", row);
       folderByKey.set(name.toLowerCase(), { _id: id, _creationTime: now, ...row });
       parentById.set(id, undefined);
-      folders.push(folder.id);
     }
 
     for (const folder of args.folders) {
@@ -392,6 +382,14 @@ export const importDeviceFolders = mutation({
       await ctx.db.patch(child._id, { parentFolderId: parent._id, updatedAt: now });
       parentById.set(child._id, parent._id);
     }
+
+    const folders = args.folders
+      .filter((folder) => {
+        if (!usable(folder.name)) return true;
+        if (!findFolder(folder.name)) return false;
+        return !folder.parentName || !usable(folder.parentName) || !!findFolder(folder.parentName);
+      })
+      .map((folder) => folder.id);
 
     const filings: string[] = [];
     for (const filing of args.filings) {

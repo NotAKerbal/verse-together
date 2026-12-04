@@ -60,12 +60,11 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
           await importHighlight(guideHighlightImport(row, owner));
           deviceStudy.acknowledge("highlights", row.id, owner);
         }
-        let sentBatch = "";
-        for (let batch = deviceStudy.folderImportBatch(owner); batch; batch = deviceStudy.folderImportBatch(owner)) {
-          if (cancelled || ownerRef.current !== owner || JSON.stringify(batch) === sentBatch) return;
-          sentBatch = JSON.stringify(batch);
-          deviceStudy.acknowledgeFolderImport(owner, await importFolders({ expectedOwner: owner, ...batch }));
-        }
+        await deviceStudy.importFolders(
+          owner,
+          (batch) => importFolders({ expectedOwner: owner, ...batch }),
+          () => !cancelled && ownerRef.current === owner
+        );
       } catch {
         if (!cancelled) setError("Some study is still saved on this device and hasn't synced yet.");
       } finally {

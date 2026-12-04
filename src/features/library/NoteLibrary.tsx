@@ -63,7 +63,7 @@ export default function NoteLibrary() {
   const [query, setQuery] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [switcher, setSwitcher] = useState(false);
-  const bodyMatches = useLibraryBodySearch(query);
+  const bodySearch = useLibraryBodySearch(query);
 
   useEffect(() => {
     void preloadMarkdownEditor().catch(() => {});
@@ -317,7 +317,7 @@ export default function NoteLibrary() {
             onTab={setTab}
             query={query}
             onQuery={setQuery}
-            bodyMatches={bodyMatches}
+            bodyMatches={bodySearch.matches}
             onOpenNote={openNote}
             onOpenBook={(volume, book) => go({ book: { volume, book } })}
             onOpenTag={(tag) => go({ tag })}

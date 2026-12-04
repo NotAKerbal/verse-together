@@ -151,14 +151,19 @@ export function useNoteLibrary() {
 
 const SEARCH_DELAY_MS = 250;
 
-export function useLibraryBodySearch(query: string): ReadonlySet<string> {
+export type BodySearch = { matches: ReadonlySet<string>; pending: boolean };
+
+const NO_MATCHES: ReadonlySet<string> = new Set();
+
+export function useLibraryBodySearch(query: string): BodySearch {
   const { user, ready } = useConvexSignedIn();
   const { drafts } = useInsightBuilder();
+  const current = query.trim();
   const [settled, setSettled] = useState("");
   useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(query.trim()), SEARCH_DELAY_MS);
+    const timer = window.setTimeout(() => setSettled(current), SEARCH_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [query]);
+  }, [current]);
   const terms = useMemo(() => searchTerms(settled), [settled]);
   const queries = useMemo(() => {
     const request: Parameters<typeof useQueries>[0] = {};
@@ -166,8 +171,8 @@ export function useLibraryBodySearch(query: string): ReadonlySet<string> {
     return request;
   }, [user, ready, terms, settled]);
   const result = useQueries(queries).search as { results: { id: string }[] } | Error | undefined;
-  return useMemo(() => {
-    if (!terms.length) return new Set<string>();
+  const matches = useMemo(() => {
+    if (!terms.length) return NO_MATCHES;
     if (user) return new Set(result && !(result instanceof Error) ? result.results.map((row) => row.id) : []);
     return new Set(
       drafts
@@ -178,4 +183,10 @@ export function useLibraryBodySearch(query: string): ReadonlySet<string> {
         .map((draft) => draft.id)
     );
   }, [terms, user, result, drafts]);
+  const fresh = settled === current;
+  const waiting = !!user && ready && terms.length > 0 && result === undefined;
+  return {
+    matches: fresh ? matches : NO_MATCHES,
+    pending: searchTerms(current).length > 0 && (!fresh || waiting),
+  };
 }
