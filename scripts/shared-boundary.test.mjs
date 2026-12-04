@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import enhancedResolve from "enhanced-resolve";
 import ts from "typescript";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -17,6 +18,18 @@ const COMPILER_OPTIONS = {
   allowJs: true,
   allowImportingTsExtensions: true,
 };
+
+const webpackResolve = enhancedResolve.create.sync({
+  fileSystem: fs,
+  extensions: [".js", ".mjs", ".tsx", ".ts", ".mts", ".cts", ".jsx", ".cjs"],
+  mainFields: ["browser", "module", "main"],
+  conditionNames: ["import", "require", "webpack", "default"],
+  extensionAlias: {
+    ".js": [".ts", ".tsx", ".js"],
+    ".mjs": [".mts", ".mjs"],
+    ".cjs": [".cts", ".cjs"],
+  },
+});
 
 function walkSourceFiles(dir) {
   const out = [];
@@ -106,67 +119,31 @@ function isInsideDir(dir, target) {
   return !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
-const WEBPACK_EXTENSIONS = ["", ".mjs", ".cjs", ".js", ".ts", ".tsx", ".mts", ".cts"];
-
-function addFileOrIndexMatches(targetPath, results) {
-  for (const ext of WEBPACK_EXTENSIONS) {
-    const candidate = targetPath + ext;
-    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-      results.add(path.resolve(candidate));
-    }
-  }
-  if (fs.existsSync(targetPath) && fs.statSync(targetPath).isDirectory()) {
-    for (const ext of WEBPACK_EXTENSIONS.slice(1)) {
-      const candidate = path.join(targetPath, `index${ext}`);
-      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-        results.add(path.resolve(candidate));
-      }
-    }
+function addResolvedFile(candidate, results) {
+  if (typeof candidate === "string" && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+    results.add(path.resolve(candidate));
   }
 }
 
 function resolveLocalModules(fromFile, spec) {
   const results = new Set();
-  const base = path.resolve(path.dirname(fromFile), spec);
+  const fromDir = path.dirname(fromFile);
+  const base = path.resolve(fromDir, spec);
 
   const tsResolved = ts.resolveModuleName(spec, fromFile, COMPILER_OPTIONS, ts.sys).resolvedModule?.resolvedFileName;
-  if (tsResolved && fs.existsSync(tsResolved) && fs.statSync(tsResolved).isFile()) {
-    results.add(path.resolve(tsResolved));
+  addResolvedFile(tsResolved, results);
+
+  try {
+    addResolvedFile(createRequire(fromFile).resolve(spec), results);
+  } catch {
+    addResolvedFile(null, results);
   }
 
   try {
-    const nodeResolved = createRequire(fromFile).resolve(spec);
-    if (fs.existsSync(nodeResolved) && fs.statSync(nodeResolved).isFile()) {
-      results.add(path.resolve(nodeResolved));
-    }
+    const bundlerResolved = webpackResolve(fromDir, spec);
+    if (typeof bundlerResolved === "string") addResolvedFile(bundlerResolved, results);
   } catch {
-    addFileOrIndexMatches(base, results);
-  }
-
-  if (fs.existsSync(base) && fs.statSync(base).isFile()) {
-    results.add(base);
-  } else if (fs.existsSync(`${base}.mjs`) && fs.statSync(`${base}.mjs`).isFile()) {
-    results.add(path.resolve(`${base}.mjs`));
-  }
-
-  if (fs.existsSync(base) && fs.statSync(base).isDirectory()) {
-    const pkgPath = path.join(base, "package.json");
-    if (fs.existsSync(pkgPath) && fs.statSync(pkgPath).isFile()) {
-      try {
-        const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-        const hasRestrictiveExports =
-          pkg.exports && typeof pkg.exports === "object" && !Array.isArray(pkg.exports) && !("." in pkg.exports);
-        if (typeof pkg.module === "string" && !hasRestrictiveExports) {
-          addFileOrIndexMatches(path.resolve(base, pkg.module), results);
-        }
-      } catch {
-        results.add(base);
-      }
-    }
-    const indexMjs = path.join(base, "index.mjs");
-    if (fs.existsSync(indexMjs) && fs.statSync(indexMjs).isFile()) {
-      results.add(path.resolve(indexMjs));
-    }
+    addResolvedFile(null, results);
   }
 
   return results.size > 0 ? Array.from(results).sort() : [base];
@@ -309,7 +286,7 @@ test("boundary guard catches whitespace-free Convex imports, bare/module.require
   );
 });
 
-test("cycle detector matches Node CJS and TypeScript Bundler resolution without false subpath cycles", () => {
+test("cycle detector matches Node CJS, TypeScript Bundler, and Next.js Webpack resolution", () => {
   withTempWorkspace(
     {
       "shared/a.cjs": 'module.exports = require("./b");\n',
@@ -324,10 +301,18 @@ test("cycle detector matches Node CJS and TypeScript Bundler resolution without 
       "shared/typeB.mjs": "export const value = 1;\n",
       "shared/typeB.d.mts": 'import type { A } from "./typeA.ts";\nexport type B = A;\n',
       "shared/esmA.ts": 'import { m } from "./esmPkg";\nexport const x = m;\n',
-      "shared/esmPkg/package.json": '{"module":"./esm.mjs"}\n',
+      "shared/esmPkg/package.json": '{"module":"./esm.mjs","exports":{"./feature":"./feature.cjs"}}\n',
       "shared/esmPkg/esm.mjs": 'import { x } from "../esmA.ts";\nexport const m = x;\n',
+      "shared/esmPkg/feature.cjs": "module.exports = 1;\n",
       "shared/extA.ts": 'import { ext } from "./extB";\nexport const a = ext;\n',
       "shared/extB.mjs": 'import { a } from "./extA.ts";\nexport const ext = a;\n',
+      "shared/sibA.ts": 'import { ok } from "./sibB";\nexport const s = ok;\n',
+      "shared/sibB.js": "export const ok = 1;\n",
+      "shared/sibB.mjs": 'import { s } from "./sibA.ts";\nexport const bad = s;\n',
+      "shared/explicitA.ts": 'import { ok } from "./explicitPkg";\nexport const e = ok;\n',
+      "shared/explicitPkg/package.json": '{"main":"./entry.js"}\n',
+      "shared/explicitPkg/entry.js": "export const ok = 1;\n",
+      "shared/explicitPkg/index.mjs": 'import { e } from "../explicitA.ts";\nexport const bad = e;\n',
     },
     (dir) => {
       const cycles = findSharedCycles(path.join(dir, "shared"));
