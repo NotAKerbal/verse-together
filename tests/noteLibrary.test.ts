@@ -1,0 +1,161 @@
+import { describe, expect, test } from "vitest";
+import {
+  backlinks,
+  bookIndex,
+  buildFolderTree,
+  folderDescendants,
+  folderOptions,
+  notesWithTag,
+  outgoingLinks,
+  resolveWikiLink,
+  scriptureCounts,
+  searchNotes,
+  tagCounts,
+  verseLabel,
+  type LibraryFolder,
+  type LibraryNote,
+} from "../src/features/library/noteLibrary";
+import type { NoteVerseRef } from "../shared/noteLinks";
+
+function ref(volume: string, book: string, chapter: number, verseStart: number | null, verseEnd = verseStart): NoteVerseRef {
+  return { volume, book, chapter, verseStart, verseEnd, label: "", href: `/browse/${volume}/${book}/${chapter}` };
+}
+
+function note(id: string, title: string, extra: Partial<LibraryNote> = {}): LibraryNote {
+  return {
+    id,
+    title,
+    excerpt: null,
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    journalDate: "2026-12-01",
+    folderId: null,
+    verses: [],
+    links: [],
+    tags: [],
+    ...extra,
+  };
+}
+
+const folders: LibraryFolder[] = [
+  { id: "lessons", name: "Lesson prep", parentId: null },
+  { id: "sunday", name: "Sunday School", parentId: "lessons" },
+  { id: "topics", name: "topics", parentId: null },
+  { id: "orphan", name: "Archive", parentId: "missing" },
+];
+
+describe("folder tree", () => {
+  test("nests folders by name, files notes, counts the subtree and keeps unfiled notes apart", () => {
+    const notes = [
+      note("a", "Light of Christ", { folderId: "topics" }),
+      note("b", "Dec 7 lesson", { folderId: "sunday" }),
+      note("c", "Atonement", { folderId: "topics" }),
+      note("d", "Loose thought"),
+      note("e", "Gone folder", { folderId: "deleted" }),
+    ];
+    const tree = buildFolderTree(folders, notes);
+    expect(tree.roots.map((node) => [node.folder.name, node.count])).toEqual([
+      ["Archive", 0],
+      ["Lesson prep", 1],
+      ["topics", 2],
+    ]);
+    expect(tree.roots[1].children.map((node) => node.folder.name)).toEqual(["Sunday School"]);
+    expect(tree.roots[2].notes.map((row) => row.title)).toEqual(["Atonement", "Light of Christ"]);
+    expect(tree.unfiled.map((row) => row.id)).toEqual(["e", "d"]);
+  });
+
+  test("survives a parent cycle without losing folders", () => {
+    const cyclic: LibraryFolder[] = [
+      { id: "x", name: "X", parentId: "y" },
+      { id: "y", name: "Y", parentId: "x" },
+    ];
+    const tree = buildFolderTree(cyclic, []);
+    const names: string[] = [];
+    const walk = (nodes: typeof tree.roots) => nodes.forEach((node) => (names.push(node.folder.name), walk(node.children)));
+    walk(tree.roots);
+    expect(names.sort()).toEqual(["X", "Y"]);
+  });
+
+  test("lists folders depth-first for pickers and finds a folder's descendants", () => {
+    expect(folderOptions(folders).map((option) => [option.name, option.depth])).toEqual([
+      ["Archive", 0],
+      ["Lesson prep", 0],
+      ["Sunday School", 1],
+      ["topics", 0],
+    ]);
+    expect(Array.from(folderDescendants(folders, "lessons")).sort()).toEqual(["lessons", "sunday"]);
+  });
+});
+
+describe("tags", () => {
+  test("counts tags and lists tagged notes newest first", () => {
+    const notes = [
+      note("a", "One", { tags: ["faith"], updatedAt: "2026-12-01T00:00:00.000Z" }),
+      note("b", "Two", { tags: ["faith", "hope"], updatedAt: "2026-12-03T00:00:00.000Z" }),
+    ];
+    expect(tagCounts(notes)).toEqual([
+      { tag: "faith", count: 2 },
+      { tag: "hope", count: 1 },
+    ]);
+    expect(notesWithTag(notes, "#Faith").map((row) => row.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("scripture index", () => {
+  const catalog = {
+    volumes: [
+      { volume: "bookofmormon", title: "Book of Mormon", books: [{ book: "moroni", title: "Moroni" }] },
+      { volume: "newtestament", title: "New Testament", books: [{ book: "matthew", title: "Matthew" }, { book: "john", title: "John" }] },
+    ],
+  };
+  const notes = [
+    note("a", "Light", { verses: [ref("newtestament", "john", 1, 4, 5), ref("bookofmormon", "moroni", 7, 16)] }),
+    note("b", "Covenants", { verses: [ref("newtestament", "john", 3, 5), ref("newtestament", "john", 1, null)] }),
+    note("c", "Unknown book", { verses: [ref("newtestament", "nowhere", 1, 1)] }),
+  ];
+
+  test("counts notes per book in catalog order, skipping empty books", () => {
+    expect(scriptureCounts(notes, catalog)).toEqual([
+      { volume: "bookofmormon", title: "Book of Mormon", count: 1, books: [{ volume: "bookofmormon", book: "moroni", title: "Moroni", count: 1 }] },
+      { volume: "newtestament", title: "New Testament", count: 2, books: [{ volume: "newtestament", book: "john", title: "John", count: 2 }] },
+    ]);
+  });
+
+  test("files a book's notes under chapters in verse order", () => {
+    const index = bookIndex(notes, "newtestament", "john");
+    expect(index.map(({ chapter, rows }) => [chapter, rows.map((row) => `${row.note.id}:${verseLabel(row.ref)}`)])).toEqual([
+      [1, ["b:1", "a:1:4–5"]],
+      [3, ["b:3:5"]],
+    ]);
+  });
+});
+
+describe("links between notes", () => {
+  const notes = [
+    note("a", "Light of Christ", { links: ["Covenants", "Missing note"] }),
+    note("b", "Covenants", { links: ["light of christ"], updatedAt: "2026-12-02T00:00:00.000Z" }),
+    note("c", "Lesson", { links: ["Light of Christ"], updatedAt: "2026-12-03T00:00:00.000Z" }),
+  ];
+
+  test("resolves a title without case and lists what links to a note", () => {
+    expect(resolveWikiLink(notes, "covenants")?.id).toBe("b");
+    expect(resolveWikiLink(notes, " ")).toBeNull();
+    expect(backlinks(notes, notes[0]).map((row) => row.id)).toEqual(["c", "b"]);
+    expect(outgoingLinks(notes, notes[0]).map(({ title, note: target }) => [title, target?.id ?? null])).toEqual([
+      ["Covenants", "b"],
+      ["Missing note", null],
+    ]);
+  });
+});
+
+describe("search", () => {
+  test("ranks title matches first, breaks ties by recency and requires every word", () => {
+    const notes = [
+      note("a", "Faith in Christ", { excerpt: "About hope" }),
+      note("b", "Hope", { excerpt: "Faith and hope together", updatedAt: "2026-12-02T00:00:00.000Z" }),
+      note("c", "Charity", { tags: ["faith"] }),
+    ];
+    expect(searchNotes(notes, "faith").map((row) => row.id)).toEqual(["a", "b", "c"]);
+    expect(searchNotes(notes, "hope faith").map((row) => row.id)).toEqual(["b", "a"]);
+    expect(searchNotes(notes, "zzz")).toEqual([]);
+  });
+});

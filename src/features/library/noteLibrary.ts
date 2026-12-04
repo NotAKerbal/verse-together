@@ -1,0 +1,189 @@
+import { normalizeTag, wikiLinkKey, type NoteVerseRef } from "../../../shared/noteLinks";
+
+export type LibraryFolder = { id: string; name: string; parentId: string | null };
+
+export type LibraryNote = {
+  id: string;
+  title: string;
+  excerpt: string | null;
+  updatedAt: string;
+  journalDate: string;
+  folderId: string | null;
+  verses: NoteVerseRef[];
+  links: string[];
+  tags: string[];
+};
+
+export type FolderNode = { folder: LibraryFolder; children: FolderNode[]; notes: LibraryNote[]; count: number };
+
+export type FolderTree = { roots: FolderNode[]; unfiled: LibraryNote[] };
+
+export type CatalogShape = {
+  volumes: { volume: string; title: string; books: { book: string; title: string }[] }[];
+};
+
+export type ScriptureBookCount = { volume: string; book: string; title: string; count: number };
+export type ScriptureVolumeCount = { volume: string; title: string; count: number; books: ScriptureBookCount[] };
+export type BookIndexRow = { note: LibraryNote; ref: NoteVerseRef };
+export type BookIndexChapter = { chapter: number; rows: BookIndexRow[] };
+
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+const byTitle = (a: LibraryNote, b: LibraryNote) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
+
+export function buildFolderTree(folders: LibraryFolder[], notes: LibraryNote[]): FolderTree {
+  const known = new Map(folders.map((folder) => [folder.id, folder]));
+  const childrenOf = new Map<string | null, LibraryFolder[]>();
+  for (const folder of folders) {
+    const parent = folder.parentId && known.has(folder.parentId) ? folder.parentId : null;
+    childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), folder]);
+  }
+  const notesIn = new Map<string, LibraryNote[]>();
+  const unfiled: LibraryNote[] = [];
+  for (const note of notes) {
+    if (note.folderId && known.has(note.folderId)) notesIn.set(note.folderId, [...(notesIn.get(note.folderId) ?? []), note]);
+    else unfiled.push(note);
+  }
+  const visited = new Set<string>();
+  const build = (folder: LibraryFolder): FolderNode => {
+    visited.add(folder.id);
+    const children = (childrenOf.get(folder.id) ?? []).filter((child) => !visited.has(child.id)).sort(byName).map(build);
+    const own = (notesIn.get(folder.id) ?? []).sort(byTitle);
+    return { folder, children, notes: own, count: own.length + children.reduce((sum, child) => sum + child.count, 0) };
+  };
+  const roots = (childrenOf.get(null) ?? []).sort(byName).map(build);
+  for (const folder of folders.filter((row) => !visited.has(row.id)).sort(byName)) {
+    if (!visited.has(folder.id)) roots.push(build(folder));
+  }
+  return { roots, unfiled: unfiled.sort(byTitle) };
+}
+
+export function folderOptions(folders: LibraryFolder[]): { id: string; name: string; depth: number }[] {
+  const options: { id: string; name: string; depth: number }[] = [];
+  const walk = (nodes: FolderNode[], depth: number) => {
+    for (const node of nodes) {
+      options.push({ id: node.folder.id, name: node.folder.name, depth });
+      walk(node.children, depth + 1);
+    }
+  };
+  walk(buildFolderTree(folders, []).roots, 0);
+  return options;
+}
+
+export function folderDescendants(folders: LibraryFolder[], id: string): Set<string> {
+  const result = new Set<string>([id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const folder of folders) {
+      if (folder.parentId && result.has(folder.parentId) && !result.has(folder.id)) {
+        result.add(folder.id);
+        grew = true;
+      }
+    }
+  }
+  return result;
+}
+
+export function tagCounts(notes: LibraryNote[]): { tag: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const note of notes) for (const tag of note.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  return Array.from(counts, ([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+}
+
+export function notesWithTag(notes: LibraryNote[], tag: string): LibraryNote[] {
+  const key = normalizeTag(tag);
+  return notes.filter((note) => note.tags.includes(key)).sort(byRecent);
+}
+
+export function byRecent(a: LibraryNote, b: LibraryNote): number {
+  return b.updatedAt.localeCompare(a.updatedAt);
+}
+
+export function scriptureCounts(notes: LibraryNote[], catalog: CatalogShape): ScriptureVolumeCount[] {
+  const perBook = new Map<string, Set<string>>();
+  for (const note of notes) {
+    for (const ref of note.verses) {
+      const key = `${ref.volume}|${ref.book}`;
+      perBook.set(key, (perBook.get(key) ?? new Set()).add(note.id));
+    }
+  }
+  const volumes: ScriptureVolumeCount[] = [];
+  for (const volume of catalog.volumes) {
+    const books = volume.books.flatMap((book) => {
+      const count = perBook.get(`${volume.volume}|${book.book}`)?.size ?? 0;
+      return count ? [{ volume: volume.volume, book: book.book, title: book.title, count }] : [];
+    });
+    if (!books.length) continue;
+    const ids = new Set(books.flatMap((book) => Array.from(perBook.get(`${volume.volume}|${book.book}`) ?? [])));
+    volumes.push({ volume: volume.volume, title: volume.title, count: ids.size, books });
+  }
+  return volumes;
+}
+
+export function bookIndex(notes: LibraryNote[], volume: string, book: string): BookIndexChapter[] {
+  const chapters = new Map<number, BookIndexRow[]>();
+  for (const note of notes) {
+    for (const ref of note.verses) {
+      if (ref.volume !== volume || ref.book !== book) continue;
+      chapters.set(ref.chapter, [...(chapters.get(ref.chapter) ?? []), { note, ref }]);
+    }
+  }
+  return Array.from(chapters, ([chapter, rows]) => ({
+    chapter,
+    rows: rows.sort(
+      (a, b) =>
+        (a.ref.verseStart ?? 0) - (b.ref.verseStart ?? 0) ||
+        (a.ref.verseEnd ?? 0) - (b.ref.verseEnd ?? 0) ||
+        byTitle(a.note, b.note)
+    ),
+  })).sort((a, b) => a.chapter - b.chapter);
+}
+
+export function verseLabel(ref: NoteVerseRef): string {
+  if (ref.verseStart === null) return String(ref.chapter);
+  if (ref.verseEnd === null || ref.verseEnd === ref.verseStart) return `${ref.chapter}:${ref.verseStart}`;
+  return `${ref.chapter}:${ref.verseStart}–${ref.verseEnd}`;
+}
+
+export function resolveWikiLink(notes: LibraryNote[], title: string): LibraryNote | null {
+  const key = wikiLinkKey(title);
+  if (!key) return null;
+  return notes.filter((note) => wikiLinkKey(note.title) === key).sort(byRecent)[0] ?? null;
+}
+
+export function backlinks(notes: LibraryNote[], target: LibraryNote): LibraryNote[] {
+  const key = wikiLinkKey(target.title);
+  if (!key) return [];
+  return notes
+    .filter((note) => note.id !== target.id && note.links.some((link) => wikiLinkKey(link) === key))
+    .sort(byRecent);
+}
+
+export function outgoingLinks(notes: LibraryNote[], source: LibraryNote): { title: string; note: LibraryNote | null }[] {
+  return source.links.map((title) => ({ title, note: resolveWikiLink(notes, title) }));
+}
+
+export function searchNotes(notes: LibraryNote[], query: string, limit = 50): LibraryNote[] {
+  const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return [...notes].sort(byRecent).slice(0, limit);
+  const scored: { note: LibraryNote; score: number }[] = [];
+  for (const note of notes) {
+    const title = note.title.toLocaleLowerCase();
+    const body = `${note.excerpt ?? ""} ${note.tags.map((tag) => `#${tag}`).join(" ")}`.toLocaleLowerCase();
+    let score = 0;
+    for (const term of terms) {
+      if (title.startsWith(term)) score += 4;
+      else if (title.includes(term)) score += 3;
+      else if (body.includes(term)) score += 1;
+      else {
+        score = 0;
+        break;
+      }
+    }
+    if (score > 0) scored.push({ note, score });
+  }
+  return scored
+    .sort((a, b) => b.score - a.score || byRecent(a.note, b.note))
+    .slice(0, limit)
+    .map((row) => row.note);
+}

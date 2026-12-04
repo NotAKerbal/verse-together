@@ -1,0 +1,67 @@
+import { describe, expect, test } from "vitest";
+import { noteHashtags, noteLinkIndex, noteVerseRefs, noteWikiLinks, wikiLinkKey } from "../shared/noteLinks";
+
+describe("note wiki links", () => {
+  test("reads [[targets]] once each, ignoring aliases, case and code", () => {
+    const body = [
+      "See [[Light of Christ]] and [[light  of christ]] again.",
+      "Also [[Covenants|my covenants note]].",
+      "`[[Not a link]]`",
+      "```",
+      "[[Also not a link]]",
+      "```",
+      "Empty [[ ]] and broken [[half",
+    ].join("\n");
+    expect(noteWikiLinks(body)).toEqual(["Light of Christ", "Covenants"]);
+  });
+
+  test("keys compare titles without case or extra spaces", () => {
+    expect(wikiLinkKey("  Light   of CHRIST ")).toBe("light of christ");
+  });
+});
+
+describe("note hashtags", () => {
+  test("reads #tags in lower case, skipping headings, numbers, link anchors and code", () => {
+    const body = [
+      "# A heading",
+      "Thinking about #Faith and #covenants, (#Questions).",
+      "Verse 4 is #4 in the list; see [John 1:4](/browse/newtestament/john/1#v-4).",
+      "`#code` stays out. Trailing #study-notes- and #faith again.",
+    ].join("\n");
+    expect(noteHashtags(body)).toEqual(["faith", "covenants", "questions", "study-notes"]);
+  });
+});
+
+describe("note verse references", () => {
+  test("reads verse links with their ranges, chapter links, and a scripture source", () => {
+    const body = [
+      "> In him was life",
+      "[John 1:4–5](/browse/new-testament/john/1#v-4)",
+      "[D&C 88:6, 8–9](/browse/dnc/sections/88#v-6)",
+      "[Mosiah 15](/browse/bookofmormon/mosiah/15)",
+      "[Elsewhere](https://example.com/browse/x/y/1)",
+      "[Again](/browse/newtestament/john/1#v-4)",
+    ].join("\n");
+    const source = { kind: "scripture", label: "Moroni 7", href: "/browse/bookofmormon/moroni/7", volume: "bookofmormon", book: "moroni", chapter: 7 };
+    const refs = noteVerseRefs(body, source).map(({ volume, book, chapter, verseStart, verseEnd }) => [volume, book, chapter, verseStart, verseEnd]);
+    expect(refs).toEqual([
+      ["bookofmormon", "moroni", 7, null, null],
+      ["newtestament", "john", 1, 4, 5],
+      ["doctrineandcovenants", "sections", 88, 6, 6],
+      ["doctrineandcovenants", "sections", 88, 8, 9],
+      ["bookofmormon", "mosiah", 15, null, null],
+      ["newtestament", "john", 1, 4, 4],
+    ]);
+  });
+
+  test("ignores sources that aren't scripture", () => {
+    expect(noteVerseRefs("", { kind: "guide", label: "Lesson", href: "/come-follow-me/x" })).toEqual([]);
+  });
+});
+
+describe("note link index", () => {
+  test("merges stored tags with inline ones", () => {
+    const index = noteLinkIndex("About #Faith and [[Hope]]", null, ["Lesson", "faith"]);
+    expect(index).toEqual({ verses: [], links: ["Hope"], tags: ["lesson", "faith"] });
+  });
+});

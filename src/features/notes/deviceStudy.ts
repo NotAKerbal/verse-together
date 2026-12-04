@@ -29,7 +29,15 @@ import { journalGoalsProblem, type JournalGoals } from "../../lib/journalGoals";
 
 export const DEVICE_STUDY_KEY = "vt_device_study_v1";
 type Owned = { owner: string | null };
-export type DeviceNote = InsightDraft & Owned & { entry_snapshot?: string };
+export type DeviceNote = InsightDraft & Owned & { entry_snapshot?: string; folder_id?: string | null };
+export type DeviceFolder = Owned & { id: string; name: string; parent_id: string | null };
+export type DeviceFolderImport = { owner: string; draft_id: string; folder: string };
+export type DeviceFolderImportPlan = {
+  folderNames: string[];
+  parentMap: Record<string, string>;
+  noteFolderMap: Record<string, string>;
+};
+const MAX_FOLDER_NAME_LENGTH = 120;
 function entryFingerprint(note: DeviceNote): string {
   return JSON.stringify([note.markdown_body, note.markdown_revision, note.journal_date, note.source, note.reading_at]);
 }
@@ -44,6 +52,8 @@ export type DeviceStudy = {
   highlights: DeviceHighlight[];
   /** Guest targets stay on this device; signed-in accounts use their private cloud targets. */
   journalGoals?: JournalGoals;
+  folders?: DeviceFolder[];
+  folder_imports?: DeviceFolderImport[];
 };
 export const EMPTY_DEVICE_STUDY: DeviceStudy = { version: 1, notes: [], annotations: [], highlights: [] };
 type StoragePort = Pick<Storage, "getItem" | "setItem">;
@@ -345,6 +355,62 @@ export class DeviceStudyStore {
     });
     return { id: result };
   }
+  createFolder(name: string, parentId: string | null = null) {
+    const clean = folderName(name);
+    const id = `device-folder-${newRequestId()}`;
+    this.write((data) => {
+      const folders = guestFolders(data);
+      assertUniqueFolderName(folders, clean);
+      if (parentId && !folders.some((folder) => folder.id === parentId)) throw new Error("Folder not found");
+      return { ...data, folders: [...(data.folders ?? []), { id, name: clean, parent_id: parentId, owner: null }] };
+    });
+    return { id };
+  }
+  renameFolder(id: string, name: string) {
+    const clean = folderName(name);
+    this.write((data) => {
+      const folders = guestFolders(data);
+      if (!folders.some((folder) => folder.id === id)) throw new Error("Folder not found");
+      assertUniqueFolderName(folders, clean, id);
+      return { ...data, folders: (data.folders ?? []).map((folder) => (isGuestFolder(folder, id) ? { ...folder, name: clean } : folder)) };
+    });
+  }
+  moveFolder(id: string, parentId: string | null) {
+    this.write((data) => {
+      const folders = guestFolders(data);
+      if (!folders.some((folder) => folder.id === id)) throw new Error("Folder not found");
+      if (parentId) {
+        if (!folders.some((folder) => folder.id === parentId)) throw new Error("Folder not found");
+        const parentOf = new Map(folders.map((folder) => [folder.id, folder.parent_id]));
+        for (let current: string | null = parentId; current; current = parentOf.get(current) ?? null) {
+          if (current === id) throw new Error("A folder can't go inside itself.");
+        }
+      }
+      return { ...data, folders: (data.folders ?? []).map((folder) => (isGuestFolder(folder, id) ? { ...folder, parent_id: parentId } : folder)) };
+    });
+  }
+  deleteFolder(id: string) {
+    this.write((data) => {
+      if (!guestFolders(data).some((folder) => folder.id === id)) throw new Error("Folder not found");
+      return {
+        ...data,
+        folders: (data.folders ?? [])
+          .filter((folder) => !isGuestFolder(folder, id))
+          .map((folder) => (folder.owner === null && folder.parent_id === id ? { ...folder, parent_id: null } : folder)),
+        notes: data.notes.map((note) => (note.owner === null && note.folder_id === id ? { ...note, folder_id: null } : note)),
+      };
+    });
+  }
+  assignNoteFolder(noteId: string, folderId: string | null) {
+    this.write((data) => {
+      if (!data.notes.some((note) => note.id === noteId && note.owner === null)) throw new Error("Note not found on this device.");
+      if (folderId && !guestFolders(data).some((folder) => folder.id === folderId)) throw new Error("Folder not found");
+      return {
+        ...data,
+        notes: data.notes.map((note) => (note.id === noteId && note.owner === null ? { ...note, folder_id: folderId } : note)),
+      };
+    });
+  }
   /** Claim before uploading, so retries after sign-out can never send these records to another account. */
   claim(owner: string) {
     this.write((data) => ({
@@ -352,10 +418,67 @@ export class DeviceStudyStore {
       notes: data.notes.map((row) => ({ ...row, owner: row.owner ?? owner })),
       annotations: data.annotations.map((row) => ({ ...row, owner: row.owner ?? owner })),
       highlights: data.highlights.map((row) => ({ ...row, owner: row.owner ?? owner })),
+      ...(data.folders ? { folders: data.folders.map((row) => ({ ...row, owner: row.owner ?? owner })) } : {}),
     }));
   }
   acknowledge(kind: "notes" | "annotations" | "highlights", id: string, owner: string) {
     this.write((data) => ({ ...data, [kind]: data[kind].filter((row) => row.id !== id || row.owner !== owner) }));
+  }
+  /** Removes an imported note, keeping its folder by name until the folders themselves are imported. */
+  acknowledgeNote(id: string, owner: string, draftId: string) {
+    this.write((data) => {
+      const note = data.notes.find((row) => row.id === id && row.owner === owner);
+      const folder = note?.folder_id ? data.folders?.find((row) => row.id === note.folder_id && row.owner === owner) : undefined;
+      return {
+        ...data,
+        notes: data.notes.filter((row) => row.id !== id || row.owner !== owner),
+        ...(folder ? { folder_imports: [...(data.folder_imports ?? []), { owner, draft_id: draftId, folder: folder.name }] } : {}),
+      };
+    });
+  }
+  folderImportPlan(owner: string): DeviceFolderImportPlan | null {
+    this.refresh();
+    const folders = (this.snapshot.folders ?? []).filter((row) => row.owner === owner);
+    const imports = (this.snapshot.folder_imports ?? []).filter((row) => row.owner === owner);
+    if (!folders.length && !imports.length) return null;
+    const nameOf = new Map(folders.map((folder) => [folder.id, folder.name]));
+    const parentMap: Record<string, string> = {};
+    for (const folder of folders) {
+      const parent = folder.parent_id ? nameOf.get(folder.parent_id) : undefined;
+      if (parent) parentMap[folder.name] = parent;
+    }
+    const noteFolderMap: Record<string, string> = {};
+    for (const row of imports) noteFolderMap[row.draft_id] = row.folder;
+    return { folderNames: folders.map((folder) => folder.name), parentMap, noteFolderMap };
+  }
+  acknowledgeFolders(owner: string) {
+    this.write((data) => ({
+      ...data,
+      folders: (data.folders ?? []).filter((row) => row.owner !== owner),
+      folder_imports: (data.folder_imports ?? []).filter((row) => row.owner !== owner),
+    }));
+  }
+}
+
+function folderName(name: string): string {
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (!clean) throw new Error("Give the folder a name.");
+  if (clean.length > MAX_FOLDER_NAME_LENGTH) throw new Error("That folder name is too long.");
+  return clean;
+}
+
+function guestFolders(data: DeviceStudy): DeviceFolder[] {
+  return (data.folders ?? []).filter((folder) => folder.owner === null);
+}
+
+function isGuestFolder(folder: DeviceFolder, id: string): boolean {
+  return folder.id === id && folder.owner === null;
+}
+
+function assertUniqueFolderName(folders: DeviceFolder[], name: string, exceptId?: string) {
+  const key = name.toLocaleLowerCase();
+  if (folders.some((folder) => folder.id !== exceptId && folder.name.toLocaleLowerCase() === key)) {
+    throw new Error("A folder with that name already exists.");
   }
 }
 
