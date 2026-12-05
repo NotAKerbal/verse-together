@@ -18,7 +18,7 @@ import JournalLibrarySwitch from "./JournalLibrarySwitch";
 import LibraryLinksPanel, { hasLinks } from "./LibraryLinksPanel";
 import LibrarySidebar, { type LibrarySelection, type LibraryTab } from "./LibrarySidebar";
 import QuickSwitcher from "./QuickSwitcher";
-import { bookIndex, byRecent, folderOptions, notesWithTag, resolveWikiLink, verseLabel, wikiCompletion, type LibraryNote } from "./noteLibrary";
+import { bookIndex, byRecent, folderOptions, notesWithTag, resolveWikiLink, verseLabel, wikiCompletions, type LibraryNote } from "./noteLibrary";
 import { useLibraryBodySearch, useNoteLibrary } from "./useNoteLibrary";
 import styles from "./NoteLibrary.module.css";
 
@@ -134,7 +134,7 @@ export default function NoteLibrary() {
   );
 
   const wikiLinks = useMemo<WikiLinkHandlers>(
-    () => ({ titles: () => (notesRef.current ?? []).map(wikiCompletion), open: openTitle }),
+    () => ({ titles: () => wikiCompletions(notesRef.current ?? []), open: openTitle }),
     [openTitle]
   );
 

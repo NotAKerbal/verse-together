@@ -13,11 +13,11 @@ import {
   switcherMatches,
   tagCounts,
   verseLabel,
-  wikiCompletion,
+  wikiCompletions,
   type LibraryFolder,
   type LibraryNote,
 } from "../src/features/library/noteLibrary";
-import { wikiTitleKey, type NoteVerseRef } from "../shared/noteLinks";
+import { noteWikiLinks, wikiTitleKey, type NoteVerseRef } from "../shared/noteLinks";
 
 function ref(volume: string, book: string, chapter: number, verseStart: number | null, verseEnd = verseStart): NoteVerseRef {
   return { volume, book, chapter, verseStart, verseEnd, label: "", href: `/browse/${volume}/${book}/${chapter}` };
@@ -209,22 +209,36 @@ describe("quick switcher", () => {
 });
 
 describe("link completion", () => {
-  test("inserts each note's full title, so notes that share their first 120 characters stay apart", () => {
+  const make = (id: string, text: string, extra: Partial<LibraryNote> = {}) =>
+    note(id, text.length > 120 ? `${text.slice(0, 120).trimEnd()}…` : text, { titleText: text, titleKey: wikiTitleKey(text), ...extra });
+
+  test("inserts each note's full title, and tells apart notes that share their first 120 characters", () => {
     const start = "word ".repeat(30);
-    const make = (id: string, text: string) =>
-      note(id, `${text.slice(0, 120).trimEnd()}…`, { titleText: text, titleKey: wikiTitleKey(text) });
-    const one = make("one", `${start}one`);
-    const two = make("two", `${start}two`);
-    const notes = [one, two];
-    expect(one.title).toBe(two.title);
-    expect(resolveWikiLink(notes, wikiCompletion(one).target)?.id).toBe("one");
-    expect(resolveWikiLink(notes, wikiCompletion(two).target)?.id).toBe("two");
-    expect(wikiCompletion(note("x", "Shown", { titleText: "A [bracketed] title" })).target).toBe("Shown");
+    const notes = [make("one", `${start}one`), make("two", `${start}two`)];
+    const completions = wikiCompletions(notes);
+    expect(completions.map((entry) => resolveWikiLink(notes, entry.target)?.id)).toEqual(["one", "two"]);
+    expect(completions[0].label).toBe(completions[1].label);
+    expect(completions.map((entry) => entry.detail?.endsWith("one") || entry.detail?.endsWith("two"))).toEqual([true, true]);
+  });
+
+  test("only offers text that links back to the same note", () => {
+    const notes = [
+      make("pipe", "Hope | Faith"),
+      make("hope", "Hope"),
+      make("brackets", "A [[nested]] title"),
+      make("huge", "x".repeat(2500)),
+    ];
+    const completions = wikiCompletions(notes);
+    expect(completions.map((entry) => [entry.target, resolveWikiLink(notes, entry.target)?.id])).toEqual([
+      ["Hope", "hope"],
+      [`${"x".repeat(120)}…`, "huge"],
+    ]);
+    for (const entry of completions) expect(noteWikiLinks(`[[${entry.target}]]`)).toEqual([entry.target]);
   });
 
   test("a title longer than 200 characters is linked and backlinked like any other", () => {
     const text = "long ".repeat(60).trim();
-    const target = note("target", `${text.slice(0, 120).trimEnd()}…`, { titleText: text, titleKey: wikiTitleKey(text) });
+    const target = make("target", text);
     const source = note("source", "Source", { links: [text] });
     expect(backlinks([target, source], target).map((row) => row.id)).toEqual(["source"]);
   });

@@ -7,7 +7,7 @@ import { syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 
 export type WikiLinkHandlers = {
-  titles: () => { label: string; target: string }[];
+  titles: () => { label: string; target: string; detail?: string }[];
   open: (title: string) => void;
 };
 
@@ -50,14 +50,16 @@ function buildDecorations(view: EditorView): DecorationSet {
       const end = start + match[0].length;
       if (inCode(view, start)) continue;
       const title = match[1].trim();
-      const labelStart = start + 2;
-      const labelEnd = labelStart + match[1].length;
+      const targetEnd = start + 2 + match[1].length;
+      const alias = match[2] && match[2].slice(1).trim() ? match[2] : null;
       const lineActive = active.has(doc.lineAt(start).number);
-      if (!lineActive) decorations.push(hiddenBracket.range(start, labelStart));
+      const shownStart = !lineActive && alias ? targetEnd + 1 : start + 2;
+      const shownEnd = alias && !lineActive ? end - 2 : targetEnd;
+      if (!lineActive) decorations.push(hiddenBracket.range(start, shownStart));
       decorations.push(
-        Decoration.mark({ class: "cm-md-link cm-md-wiki", attributes: { "data-wiki": title, title: OPEN_TITLE } }).range(labelStart, labelEnd)
+        Decoration.mark({ class: "cm-md-link cm-md-wiki", attributes: { "data-wiki": title, title: OPEN_TITLE } }).range(shownStart, shownEnd)
       );
-      if (!lineActive) decorations.push(hiddenBracket.range(labelEnd, end));
+      if (!lineActive) decorations.push(hiddenBracket.range(shownEnd, end));
     }
     for (const match of text.matchAll(HASHTAG)) {
       const start = from + (match.index ?? 0) + match[1].length;
@@ -125,7 +127,7 @@ export function wikiLinkExtensions(handlers: () => WikiLinkHandlers | null): Ext
       })
       .sort((a, b) => Number(!starts(a)) - Number(!starts(b)) || a.label.localeCompare(b.label))
       .slice(0, MAX_COMPLETIONS)
-      .map((entry) => ({ label: entry.label, apply: `${entry.target}${closing}`, type: "text" }));
+      .map((entry) => ({ label: entry.label, detail: entry.detail, apply: `${entry.target}${closing}`, type: "text" }));
     if (!options.length) return null;
     return { from: before.from + 2, options, filter: false };
   };

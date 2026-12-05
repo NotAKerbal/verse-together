@@ -1,4 +1,4 @@
-import { normalizeTag, wikiTitleKey, type NoteVerseRef } from "../../../shared/noteLinks";
+import { normalizeTag, noteWikiLinks, wikiTitleKey, type NoteVerseRef } from "../../../shared/noteLinks";
 
 export type LibraryFolder = { id: string; name: string; parentId: string | null };
 
@@ -220,7 +220,26 @@ export function switcherMatches(
   return exact ? [exact, ...found.filter((note) => note.id !== exact.id)].slice(0, limit) : found;
 }
 
-export function wikiCompletion(note: LibraryNote): { label: string; target: string } {
-  const linkable = note.titleText && !/[\[\]|\n]/.test(note.titleText);
-  return { label: note.title, target: linkable ? note.titleText : note.title };
+export type WikiCompletion = { label: string; target: string; detail?: string };
+
+function parsesAs(target: string): boolean {
+  const parsed = noteWikiLinks(`[[${target}]]`);
+  return parsed.length === 1 && parsed[0] === target;
+}
+
+export function wikiCompletions(notes: LibraryNote[]): WikiCompletion[] {
+  const resolve = wikiResolver(notes);
+  const entries = notes.flatMap((note) => {
+    const target = [note.titleText.trim(), note.title.trim()].find(
+      (candidate) => candidate && parsesAs(candidate) && resolve(candidate)?.id === note.id
+    );
+    return target ? [{ label: note.title, target }] : [];
+  });
+  const labelCount = new Map<string, number>();
+  for (const entry of entries) labelCount.set(entry.label, (labelCount.get(entry.label) ?? 0) + 1);
+  return entries.map((entry) =>
+    (labelCount.get(entry.label) ?? 0) > 1 && entry.target !== entry.label
+      ? { ...entry, detail: `…${entry.target.slice(-40).trimStart()}` }
+      : entry
+  );
 }
