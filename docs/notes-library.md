@@ -103,6 +103,8 @@ As of 2026-12-04:
   query, so a notebook large enough to reach Convex's per-query read limits affects the Journal as well.
 - A first line longer than 1,000 characters can't be a link target, even if it is shorter once its spaces are
   collapsed.
+- A link with no words, such as `[[>]]`, still offers to create a note; it is saved as "Untitled note", so the
+  link can create another one later.
 - Code fenced inside a list item's continuation text, rather than right after the list marker, can be indexed as
   links and tags, and can hide links after the list.
 
