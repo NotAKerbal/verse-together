@@ -11,6 +11,7 @@ import {
   scriptureCounts,
   searchNotes,
   switcherMatches,
+  titledCreationStep,
   tagCounts,
   verseLabel,
   wikiCompletions,
@@ -257,5 +258,22 @@ describe("link completion", () => {
     const target = make("target", text);
     const source = note("source", "Source", { links: [text] });
     expect(backlinks([target, source], target).map((row) => row.id)).toEqual(["source"]);
+  });
+});
+
+describe("creating a note from a title", () => {
+  const now = 1_000_000;
+  test("waits while creating, reopens the new note until its title is saved, then lets go", () => {
+    expect(titledCreationStep(undefined, [], now)).toEqual({ kind: "create" });
+    expect(titledCreationStep({ id: null, at: now }, [], now)).toEqual({ kind: "wait" });
+    expect(titledCreationStep({ id: "new", at: now - 1000 }, [], now)).toEqual({ kind: "wait" });
+    const untitled = note("new", "Untitled note");
+    expect(titledCreationStep({ id: "new", at: now - 1000 }, [untitled], now)).toEqual({ kind: "open", id: "new" });
+    expect(titledCreationStep({ id: "new", at: now - 60_000 }, [untitled], now)).toEqual({ kind: "create" });
+  });
+
+  test("never reopens a renamed or deleted note", () => {
+    expect(titledCreationStep({ id: "new", at: now - 1000 }, [note("new", "Hope")], now)).toEqual({ kind: "create" });
+    expect(titledCreationStep({ id: "new", at: now - 5000 }, [], now)).toEqual({ kind: "create" });
   });
 });

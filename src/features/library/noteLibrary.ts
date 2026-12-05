@@ -1,4 +1,4 @@
-import { noteTitleLine } from "../../../convex/noteJournal";
+import { DEFAULT_NOTE_TITLE, noteTitleLine } from "../../../convex/noteJournal";
 import { normalizeTag, noteWikiLinks, wikiTitleKey, type NoteVerseRef } from "../../../shared/noteLinks";
 
 export type LibraryFolder = { id: string; name: string; parentId: string | null };
@@ -259,4 +259,20 @@ export function wikiCompletions(notes: LibraryNote[]): WikiCompletion[] {
     const detail = `${start > 0 ? "…" : ""}${piece}${start + DETAIL_LENGTH < entry.target.length ? "…" : ""}`;
     return { ...entry, detail };
   });
+}
+
+export type TitledCreation = { id: string | null; at: number };
+export type TitledCreationStep = { kind: "create" } | { kind: "wait" } | { kind: "open"; id: string };
+
+const RECENT_CREATION_MS = 30_000;
+const LISTING_GRACE_MS = 3_000;
+
+export function titledCreationStep(entry: TitledCreation | undefined, notes: LibraryNote[], now: number): TitledCreationStep {
+  if (!entry) return { kind: "create" };
+  if (entry.id === null) return { kind: "wait" };
+  const listed = notes.find((note) => note.id === entry.id);
+  const age = now - entry.at;
+  if (listed && listed.title === DEFAULT_NOTE_TITLE && age < RECENT_CREATION_MS) return { kind: "open", id: entry.id };
+  if (!listed && age < LISTING_GRACE_MS) return { kind: "wait" };
+  return { kind: "create" };
 }

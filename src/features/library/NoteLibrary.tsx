@@ -19,13 +19,13 @@ import JournalLibrarySwitch from "./JournalLibrarySwitch";
 import LibraryLinksPanel, { hasLinks } from "./LibraryLinksPanel";
 import LibrarySidebar, { type LibrarySelection, type LibraryTab } from "./LibrarySidebar";
 import QuickSwitcher from "./QuickSwitcher";
-import { bookIndex, byRecent, folderOptions, notesWithTag, resolveWikiLink, verseLabel, wikiCompletions, type LibraryNote } from "./noteLibrary";
+import { bookIndex, byRecent, folderOptions, notesWithTag, resolveWikiLink, titledCreationStep, verseLabel, wikiCompletions, type LibraryNote } from "./noteLibrary";
 import { useLibraryBodySearch, useNoteLibrary } from "./useNoteLibrary";
 import styles from "./NoteLibrary.module.css";
 
 const TAB_KEY = "vt_library_tab_v1";
 const RECENT_LIMIT = 12;
-const RECENT_CREATION_MS = 30_000;
+
 
 function readSelection(params: URLSearchParams): LibrarySelection {
   const book = params.get("book")?.split("/") ?? [];
@@ -132,16 +132,13 @@ export default function NoteLibrary() {
   const createTitled = useCallback(
     async (title: string) => {
       const key = wikiTitleKey(title);
-      const known = titledNotes.current.get(key);
-      if (known) {
-        const exists = (notesRef.current ?? []).some((note) => note.id === known.id);
-        if (known.id === null) return;
-        if (exists || Date.now() - known.at < RECENT_CREATION_MS) {
-          openNote(known.id);
-          return;
-        }
-        titledNotes.current.delete(key);
+      const step = titledCreationStep(titledNotes.current.get(key), notesRef.current ?? [], Date.now());
+      if (step.kind === "wait") return;
+      if (step.kind === "open") {
+        openNote(step.id);
+        return;
       }
+      titledNotes.current.delete(key);
       titledNotes.current.set(key, { id: null, at: Date.now() });
       const id = await newNote(currentRef.current?.folderId ?? null, `# ${title}\n\n`);
       if (id) titledNotes.current.set(key, { id, at: Date.now() });
@@ -217,7 +214,10 @@ export default function NoteLibrary() {
           key={document.id}
           note={document}
           onClose={() => go({})}
-          onDeleted={() => go({}, true)}
+          onDeleted={(deletedId) => {
+            for (const [key, entry] of titledNotes.current) if (entry.id === deletedId) titledNotes.current.delete(key);
+            go({}, true);
+          }}
           heading={
             <div className={styles.noteHeading}>
               {back}
