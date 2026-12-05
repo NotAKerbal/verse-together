@@ -114,9 +114,10 @@ export function wikiLinkExtensions(handlers: () => WikiLinkHandlers | null): Ext
     const line = context.state.doc.lineAt(context.pos);
     const rest = context.state.sliceDoc(context.pos, line.to);
     const targetTail = /^[^\[\]|]*/.exec(rest)?.[0] ?? "";
-    const to = context.pos + targetTail.length;
-    const next = context.state.sliceDoc(to, to + 2);
-    const closing = next === "]]" || next.startsWith("|") ? "" : "]]";
+    const boundary = rest.slice(targetTail.length);
+    const insideLink = boundary.startsWith("]]") || boundary.startsWith("|");
+    const to = insideLink ? context.pos + targetTail.length : context.pos;
+    const closing = insideLink ? "" : "]]";
     const seen = new Set<string>();
     const starts = (entry: { label: string; target: string }) =>
       entry.label.toLocaleLowerCase().startsWith(typed) || entry.target.toLocaleLowerCase().startsWith(typed);

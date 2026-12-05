@@ -1,3 +1,4 @@
+import { noteTitleLine } from "../../../convex/noteJournal";
 import { normalizeTag, noteWikiLinks, wikiTitleKey, type NoteVerseRef } from "../../../shared/noteLinks";
 
 export type LibraryFolder = { id: string; name: string; parentId: string | null };
@@ -158,7 +159,8 @@ export function wikiResolver(notes: LibraryNote[]): (title: string) => LibraryNo
   return (title) => {
     const key = wikiTitleKey(title);
     if (!key) return null;
-    return byFull.get(key) ?? byShown.get(key) ?? null;
+    const created = wikiTitleKey(noteTitleLine(`# ${title}`) ?? title);
+    return byFull.get(key) ?? byShown.get(key) ?? byFull.get(created) ?? null;
   };
 }
 

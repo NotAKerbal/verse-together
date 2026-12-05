@@ -38,6 +38,7 @@ const MARKDOWN_LINK = /\[([^\]\n]*)\]\(<?(\/browse\/[^)\s>]+)>?(?:\s+"[^"]*")?\)
 const BROWSE_HREF = /^(\/browse\/([^/?#]+)\/([^/?#]+)\/(\d+)(?:\?[^#]*)?)(?:#v-([1-9]\d*))?$/;
 const MAX_TAG_LENGTH = 64;
 export const MAX_LINK_LENGTH = 1000;
+export const MAX_INDEX_ENTRIES = 500;
 export function wikiTitleKey(title: string): string {
   return title.replace(/[*_`~]+/g, "").replace(/\s+/g, " ").trim().toLocaleLowerCase();
 }
@@ -187,8 +188,8 @@ export function noteVerseRefs(markdown: string, source?: ScriptureSource | null)
 export function noteLinkIndex(markdown: string, source?: ScriptureSource | null, tags: readonly string[] = []): NoteLinkIndex {
   const allTags = [...tags.map(normalizeTag).filter(Boolean), ...noteHashtags(markdown)];
   return {
-    verses: noteVerseRefs(markdown, source),
-    links: noteWikiLinks(markdown),
-    tags: Array.from(new Set(allTags)),
+    verses: noteVerseRefs(markdown, source).slice(0, MAX_INDEX_ENTRIES),
+    links: noteWikiLinks(markdown).slice(0, MAX_INDEX_ENTRIES),
+    tags: Array.from(new Set(allTags)).slice(0, MAX_INDEX_ENTRIES),
   };
 }

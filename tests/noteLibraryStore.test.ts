@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { api } from "../convex/_generated/api";
 import { DeviceStudyStore } from "../src/features/notes/deviceStudy";
+import { limitIndexRows } from "../convex/noteLibrary";
 import { newBackend, signInAs } from "./convexAuthHarness";
 
 function storage() {
@@ -416,6 +417,19 @@ describe("note link index query", () => {
     const rows = new Map((await alice.query(api.noteLibrary.listMyNoteIndex, {})).map((row) => [row.id, row]));
     expect(rows.get(short)?.title_text).toBe(`${"word ".repeat(40)}end`);
     expect(rows.get(huge)?.title_text).toBeUndefined();
+  });
+
+  test("rows past the byte budget keep only their id and whether they have text", () => {
+    const wide = "信".repeat(1000);
+    const rows = ["a", "b", "c"].map((id) => ({ id, has_text: true, title_text: wide, verses: [], links: [wide], tags: [] }));
+    const rowBytes = new TextEncoder().encode(JSON.stringify(rows[0])).length;
+    expect(rowBytes).toBeGreaterThan(6000);
+    const budget = rowBytes * 2 + 200;
+    const limited = limitIndexRows(rows, budget);
+    expect(limited[0]).toBe(rows[0]);
+    expect(limited[1]).toBe(rows[1]);
+    expect(limited[2]).toEqual({ id: "c", has_text: true, verses: [], links: [], tags: [] });
+    expect(new TextEncoder().encode(JSON.stringify(limited)).length).toBeLessThan(budget + 100);
   });
 
   test("indexes older block notes through their Markdown projection", async () => {

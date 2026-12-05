@@ -88,6 +88,20 @@ Code spans and fenced code blocks, including fences inside quotes, are skipped f
 
 Creating a note in the Library doesn't open the reader's notes panel (`createJournalNote`'s `revealPanel: false`).
 
+## Known limits
+
+As of 2026-12-04:
+
+- A link whose text reads differently as a heading, such as `[[1. Faith]]` (headings drop a leading list number),
+  opens the note it created, titled `Faith`; if no note matches the link exactly, an existing note titled `Faith`
+  opens instead.
+- Each note indexes at most 500 links, tags and verses. The index covers at most 8,000 notes and about 8 MB;
+  notes past that still open and show in folders, without their links, tags and verses.
+- A first line longer than 1,000 characters can't be a link target, even if it is shorter once its spaces are
+  collapsed.
+- Code fenced inside a list item's continuation text, rather than right after the list marker, can be indexed as
+  links and tags, and can hide links after the list.
+
 ## Not built yet
 
 As of 2026-12-04: tabs for several open notes, a graph of notes and verses, an outline of the note's headings,

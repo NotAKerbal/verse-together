@@ -3,7 +3,27 @@ import { blocksToMarkdown, inferSourceFromBlocks, noteTitleLine } from "./noteJo
 import { getViewerClerkId } from "./utils";
 import { MAX_LINK_LENGTH, noteLinkIndex } from "../shared/noteLinks";
 
-const RESPONSE_BUDGET = 8_000_000;
+const RESPONSE_BYTES = 8_000_000;
+const MAX_ROWS = 8_000;
+const encoder = new TextEncoder();
+const byteSize = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
+
+type IndexRow = { has_text: boolean; title_text?: string; verses: unknown[]; links: string[]; tags: string[] };
+
+export function limitIndexRows<Row extends IndexRow>(rows: Row[], budget: number): Row[] {
+  let used = 0;
+  return rows.map((full) => {
+    const size = byteSize(full);
+    if (used + size <= budget) {
+      used += size;
+      return full;
+    }
+    const bare: Row = { ...full, verses: [], links: [], tags: [] };
+    delete bare.title_text;
+    used += byteSize(bare);
+    return bare;
+  });
+}
 
 export const listMyNoteIndex = query({
   args: {},
@@ -15,8 +35,7 @@ export const listMyNoteIndex = query({
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId))
       .collect();
     const rows = [];
-    let used = 0;
-    for (const draft of drafts) {
+    for (const draft of drafts.slice(0, MAX_ROWS)) {
       let markdown = draft.markdownBody;
       let source = draft.source ?? null;
       if (typeof markdown !== "string" || !source) {
@@ -34,11 +53,8 @@ export const listMyNoteIndex = query({
         ...(line && line.length <= MAX_LINK_LENGTH ? { title_text: line } : {}),
         ...noteLinkIndex(markdown, source, draft.tags ?? []),
       };
-      const size = JSON.stringify(full).length;
-      const row = used + size <= RESPONSE_BUDGET ? full : { id: draft._id, has_text: full.has_text, verses: [], links: [], tags: [] };
-      used += row === full ? size : JSON.stringify(row).length;
-      rows.push(row);
+      rows.push(full);
     }
-    return rows;
+    return limitIndexRows(rows, RESPONSE_BYTES);
   },
 });

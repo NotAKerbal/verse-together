@@ -106,6 +106,12 @@ describe("note verse references", () => {
 });
 
 describe("note link index", () => {
+  test("keeps at most 500 links, tags and verses per note", () => {
+    const body = Array.from({ length: 600 }, (_, index) => `[[Note ${index}]] #tag${index} [v](/browse/newtestament/john/1#v-${index + 1})`).join("\n");
+    const index = noteLinkIndex(body);
+    expect([index.links.length, index.tags.length, index.verses.length]).toEqual([500, 500, 500]);
+  });
+
   test("merges stored tags with inline ones", () => {
     const index = noteLinkIndex("About #Faith and [[Hope]]", null, ["Lesson", "faith"]);
     expect(index).toEqual({ verses: [], links: ["Hope"], tags: ["lesson", "faith"] });

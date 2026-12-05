@@ -156,6 +156,12 @@ describe("links between notes", () => {
     expect(resolveWikiLink([saved], saved.title)?.id).toBe("one");
   });
 
+  test("a link opens the note it created even when its heading reads differently", () => {
+    const created = note("created", "Faith", { titleText: "Faith" });
+    expect(resolveWikiLink([created], "1. Faith")?.id).toBe("created");
+    expect(resolveWikiLink([created, note("numbered", "1. Faith", { titleText: "1. Faith" })], "1. Faith")?.id).toBe("numbered");
+  });
+
   test("a backlink belongs only to the note its link opens", () => {
     const older = note("old", "Hope", { updatedAt: "2026-11-01T00:00:00.000Z" });
     const newer = note("new", "Hope", { updatedAt: "2026-12-05T00:00:00.000Z" });
