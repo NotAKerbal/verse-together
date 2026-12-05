@@ -1,4 +1,4 @@
-import { DEFAULT_NOTE_TITLE, noteTitleLine } from "../../../convex/noteJournal";
+import { noteTitleLine } from "../../../convex/noteJournal";
 import { normalizeTag, noteWikiLinks, wikiTitleKey, type NoteVerseRef } from "../../../shared/noteLinks";
 
 export type LibraryFolder = { id: string; name: string; parentId: string | null };
@@ -6,6 +6,7 @@ export type LibraryFolder = { id: string; name: string; parentId: string | null 
 export type LibraryNote = {
   id: string;
   title: string;
+  revision: number;
   titleText: string;
   titleKey: string;
   excerpt: string | null;
@@ -272,7 +273,7 @@ export function titledCreationStep(entry: TitledCreation | undefined, notes: Lib
   if (entry.id === null) return { kind: "wait" };
   const listed = notes.find((note) => note.id === entry.id);
   const age = now - entry.at;
-  if (listed && listed.title === DEFAULT_NOTE_TITLE && age < RECENT_CREATION_MS) return { kind: "open", id: entry.id };
+  if (listed && listed.revision === 0 && age < RECENT_CREATION_MS) return { kind: "open", id: entry.id };
   if (!listed && age < LISTING_GRACE_MS) return { kind: "wait" };
   return { kind: "create" };
 }

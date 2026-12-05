@@ -96,6 +96,7 @@ export function useNoteLibrary() {
         return [{
           id: draft.id,
           title: draft.title || DEFAULT_NOTE_TITLE,
+          revision: draft.markdown_revision ?? 0,
           titleText: titleText(local ? noteTitleLine(local.markdown_body ?? "") : cloudRow?.title_text, draft.title),
           titleKey: wikiTitleKey(titleText(local ? noteTitleLine(local.markdown_body ?? "") : cloudRow?.title_text, draft.title)),
           excerpt,

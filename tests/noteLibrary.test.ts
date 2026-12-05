@@ -28,6 +28,7 @@ function note(id: string, title: string, extra: Partial<LibraryNote> = {}): Libr
   return {
     id,
     title,
+    revision: 1,
     titleText: title,
     titleKey: wikiTitleKey(title),
     excerpt: null,
@@ -267,13 +268,14 @@ describe("creating a note from a title", () => {
     expect(titledCreationStep(undefined, [], now)).toEqual({ kind: "create" });
     expect(titledCreationStep({ id: null, at: now }, [], now)).toEqual({ kind: "wait" });
     expect(titledCreationStep({ id: "new", at: now - 1000 }, [], now)).toEqual({ kind: "wait" });
-    const untitled = note("new", "Untitled note");
+    const untitled = note("new", "Untitled note", { revision: 0 });
     expect(titledCreationStep({ id: "new", at: now - 1000 }, [untitled], now)).toEqual({ kind: "open", id: "new" });
     expect(titledCreationStep({ id: "new", at: now - 60_000 }, [untitled], now)).toEqual({ kind: "create" });
   });
 
   test("never reopens a renamed or deleted note", () => {
     expect(titledCreationStep({ id: "new", at: now - 1000 }, [note("new", "Hope")], now)).toEqual({ kind: "create" });
+    expect(titledCreationStep({ id: "new", at: now - 1000 }, [note("new", "Untitled note", { revision: 2 })], now)).toEqual({ kind: "create" });
     expect(titledCreationStep({ id: "new", at: now - 5000 }, [], now)).toEqual({ kind: "create" });
   });
 });

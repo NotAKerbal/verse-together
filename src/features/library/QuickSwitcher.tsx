@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { resolveWikiLink, switcherMatches, type LibraryNote } from "./noteLibrary";
 import { useLibraryBodySearch } from "./useNoteLibrary";
+import { MAX_LINK_LENGTH } from "../../../shared/noteLinks";
 import styles from "./NoteLibrary.module.css";
 
 const LIMIT = 20;
@@ -28,7 +29,7 @@ export default function QuickSwitcher({
   const title = query.trim().replace(/\s+/g, " ");
   const exact = useMemo(() => (title ? resolveWikiLink(notes, title) : null), [notes, title]);
   const matches = useMemo(() => switcherMatches(notes, query, exact, LIMIT, bodySearch.matches), [notes, query, exact, bodySearch.matches]);
-  const canCreate = !!title && indexComplete && !bodySearch.pending && !exact;
+  const canCreate = !!title && title.length <= MAX_LINK_LENGTH && indexComplete && !bodySearch.pending && !exact;
   const count = matches.length + (canCreate ? 1 : 0);
   const selected = Math.min(active, Math.max(0, count - 1));
 
