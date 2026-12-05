@@ -59,7 +59,9 @@ Code spans and fenced code blocks, including fences inside quotes, are skipped f
 - **Signed in**: notes come from `insights:listMyDrafts`, folders and filings from `noteFolders:getWorkspace`
   and its mutations, and each note's links, tags and verses from `noteLibrary:listMyNoteIndex`. That query reads
   only the signed-in owner's notes and returns nothing when signed out; older block notes are read through their
-  Markdown projection. No tables were added or changed.
+  Markdown projection. It sends a note's full first line only when it is 1,000 characters or fewer (longer lines can't be link targets),
+  and stops adding links, tags and verses once the response reaches about 8 MB, so a very large notebook still
+  loads. The folder import added an optional `kind` to `deviceStudyImports`; no other table changed.
 - **Signed out**: folders are kept in the device notebook (`vt_device_study_v1`) as `folders`, and each device note
   has a `folder_id`. Folder names are unique, without regard to case, as on the backend. Links, tags and verses
   are worked out on the device.

@@ -48,6 +48,12 @@ describe("note wiki links", () => {
     expect(noteHashtags(body)).toEqual(["shown"]);
   });
 
+  test("a fence in a list item ends with the item", () => {
+    const body = ["- ~~~", "  [[Example]] #example", "  ~~~", "- [[Item]]", "- ~~~", "  [[Open]]", "[[Real]] #real"].join("\n");
+    expect(noteWikiLinks(body)).toEqual(["Item", "Real"]);
+    expect(noteHashtags(body)).toEqual(["real"]);
+  });
+
   test("skips fences inside a quote", () => {
     const body = ["> ~~~", "> [[Hidden]] #hidden", "> ~~~", "[[Shown]]"].join("\n");
     expect(noteWikiLinks(body)).toEqual(["Shown"]);

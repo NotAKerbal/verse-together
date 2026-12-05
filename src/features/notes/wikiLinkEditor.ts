@@ -111,8 +111,12 @@ export function wikiLinkExtensions(handlers: () => WikiLinkHandlers | null): Ext
     const before = context.matchBefore(/\[\[[^\[\]\n|]*$/);
     if (!before) return null;
     const typed = before.text.slice(2).toLocaleLowerCase();
-    const after = context.state.sliceDoc(context.pos, context.pos + 2);
-    const closing = after === "]]" ? "" : "]]";
+    const line = context.state.doc.lineAt(context.pos);
+    const rest = context.state.sliceDoc(context.pos, line.to);
+    const targetTail = /^[^\[\]|]*/.exec(rest)?.[0] ?? "";
+    const to = context.pos + targetTail.length;
+    const next = context.state.sliceDoc(to, to + 2);
+    const closing = next === "]]" || next.startsWith("|") ? "" : "]]";
     const seen = new Set<string>();
     const starts = (entry: { label: string; target: string }) =>
       entry.label.toLocaleLowerCase().startsWith(typed) || entry.target.toLocaleLowerCase().startsWith(typed);
@@ -129,7 +133,7 @@ export function wikiLinkExtensions(handlers: () => WikiLinkHandlers | null): Ext
       .slice(0, MAX_COMPLETIONS)
       .map((entry) => ({ label: entry.label, detail: entry.detail, apply: `${entry.target}${closing}`, type: "text" }));
     if (!options.length) return null;
-    return { from: before.from + 2, options, filter: false };
+    return { from: before.from + 2, to, options, filter: false };
   };
   return [
     wikiDecorations,

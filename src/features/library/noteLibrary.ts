@@ -222,6 +222,15 @@ export function switcherMatches(
 
 export type WikiCompletion = { label: string; target: string; detail?: string };
 
+const DETAIL_LEAD = 12;
+const DETAIL_LENGTH = 48;
+
+function commonPrefixLength(a: string, b: string): number {
+  let index = 0;
+  while (index < a.length && index < b.length && a[index] === b[index]) index += 1;
+  return index;
+}
+
 function parsesAs(target: string): boolean {
   const parsed = noteWikiLinks(`[[${target}]]`);
   return parsed.length === 1 && parsed[0] === target;
@@ -235,11 +244,17 @@ export function wikiCompletions(notes: LibraryNote[]): WikiCompletion[] {
     );
     return target ? [{ label: note.title, target }] : [];
   });
-  const labelCount = new Map<string, number>();
-  for (const entry of entries) labelCount.set(entry.label, (labelCount.get(entry.label) ?? 0) + 1);
-  return entries.map((entry) =>
-    (labelCount.get(entry.label) ?? 0) > 1 && entry.target !== entry.label
-      ? { ...entry, detail: `…${entry.target.slice(-40).trimStart()}` }
-      : entry
-  );
+  const groups = new Map<string, WikiCompletion[]>();
+  for (const entry of entries) groups.set(entry.label, [...(groups.get(entry.label) ?? []), entry]);
+  return entries.map((entry) => {
+    const group = groups.get(entry.label) ?? [];
+    if (group.length < 2) return entry;
+    const differs = Math.max(
+      ...group.filter((other) => other !== entry).map((other) => commonPrefixLength(entry.target, other.target))
+    );
+    const start = Math.max(0, differs - DETAIL_LEAD);
+    const piece = entry.target.slice(start, start + DETAIL_LENGTH).trim();
+    const detail = `${start > 0 ? "…" : ""}${piece}${start + DETAIL_LENGTH < entry.target.length ? "…" : ""}`;
+    return { ...entry, detail };
+  });
 }

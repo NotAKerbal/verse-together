@@ -5,7 +5,7 @@ import { useMutation, useQueries, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { DEFAULT_NOTE_TITLE, markdownExcerpt, noteTitleLine } from "../../../convex/noteJournal";
-import { noteLinkIndex, wikiTitleKey, type NoteLinkIndex } from "../../../shared/noteLinks";
+import { MAX_LINK_LENGTH, noteLinkIndex, wikiTitleKey, type NoteLinkIndex } from "../../../shared/noteLinks";
 import { useInsightBuilder } from "../insights/InsightBuilderProvider";
 import { searchTerms } from "../../../convex/noteSearch";
 import { deviceStudy, type DeviceNote } from "../notes/deviceStudy";
@@ -20,12 +20,16 @@ type CloudWorkspace = {
   folders: { id: string; name: string; parent_folder_id: string | null }[];
   assignments: { draft_id: string; folder_id: string }[];
 };
-type CloudIndexRow = NoteLinkIndex & { id: string; has_text?: boolean; title_key?: string; title_text?: string };
+type CloudIndexRow = NoteLinkIndex & { id: string; has_text?: boolean; title_text?: string };
 
 const EMPTY_INDEX: NoteLinkIndex = { verses: [], links: [], tags: [] };
 
 function plainWikiLinks(text: string): string {
   return text.replace(/\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]*))?\]\]/g, (_, target: string, shown?: string) => (shown?.trim() || target).trim());
+}
+
+function titleText(line: string | null | undefined, shown: string): string {
+  return line && line.length <= MAX_LINK_LENGTH ? line : shown;
 }
 
 function isReadingOnly(draft: InsightDraftSummary, hasText: boolean): boolean {
@@ -86,10 +90,8 @@ export function useNoteLibrary() {
         return [{
           id: draft.id,
           title: draft.title || DEFAULT_NOTE_TITLE,
-          titleText: local ? noteTitleLine(local.markdown_body ?? "") ?? draft.title : cloudRow?.title_text ?? draft.title,
-          titleKey: local
-            ? wikiTitleKey(noteTitleLine(local.markdown_body ?? "") ?? draft.title)
-            : cloudRow?.title_key ?? wikiTitleKey(draft.title),
+          titleText: titleText(local ? noteTitleLine(local.markdown_body ?? "") : cloudRow?.title_text, draft.title),
+          titleKey: wikiTitleKey(titleText(local ? noteTitleLine(local.markdown_body ?? "") : cloudRow?.title_text, draft.title)),
           excerpt,
           updatedAt: draft.updated_at,
           journalDate: draft.journal_date ?? draft.created_at.slice(0, 10),

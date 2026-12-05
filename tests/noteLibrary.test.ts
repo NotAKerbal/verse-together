@@ -221,6 +221,16 @@ describe("link completion", () => {
     expect(completions.map((entry) => entry.detail?.endsWith("one") || entry.detail?.endsWith("two"))).toEqual([true, true]);
   });
 
+  test("rows whose titles share their start and end show where they differ", () => {
+    const start = "word ".repeat(30);
+    const end = " and the same long ending of forty or more characters";
+    const notes = [make("one", `${start}first middle${end}`), make("two", `${start}second middle${end}`)];
+    const details = wikiCompletions(notes).map((entry) => entry.detail ?? "");
+    expect(details[0]).not.toBe(details[1]);
+    expect(details[0]).toContain("first middle");
+    expect(details[1]).toContain("second middle");
+  });
+
   test("only offers text that links back to the same note", () => {
     const notes = [
       make("pipe", "Hope | Faith"),

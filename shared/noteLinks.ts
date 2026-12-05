@@ -30,13 +30,14 @@ type ScriptureSource = {
 
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
 const QUOTE_MARKER = /^ {0,3}>\s?/;
+const LIST_MARKER = /^( {0,3}(?:[-*+]|\d{1,9}[.)]) {1,4})(?=\S)/;
 const INLINE_CODE = /(`+)[\s\S]*?\1/g;
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(?:\|[^\[\]\n]*)?\]\]/g;
 const HASHTAG = /(^|[\s(,;])#([\p{L}\p{N}_][\p{L}\p{N}_/-]*)/gu;
 const MARKDOWN_LINK = /\[([^\]\n]*)\]\(<?(\/browse\/[^)\s>]+)>?(?:\s+"[^"]*")?\)/g;
 const BROWSE_HREF = /^(\/browse\/([^/?#]+)\/([^/?#]+)\/(\d+)(?:\?[^#]*)?)(?:#v-([1-9]\d*))?$/;
 const MAX_TAG_LENGTH = 64;
-const MAX_LINK_LENGTH = 2000;
+export const MAX_LINK_LENGTH = 1000;
 export function wikiTitleKey(title: string): string {
   return title.replace(/[*_`~]+/g, "").replace(/\s+/g, " ").trim().toLocaleLowerCase();
 }
@@ -61,19 +62,26 @@ function stripQuotes(line: string, levels: number): string {
   return rest;
 }
 
+function indentOf(text: string): number {
+  return /^ */.exec(text)?.[0].length ?? 0;
+}
+
 export function withoutCode(markdown: string): string {
-  let fence: { char: string; length: number; depth: number } | null = null;
+  let fence: { char: string; length: number; depth: number; indent: number } | null = null;
   const kept = markdown.split(/\r?\n/).map((line) => {
     const { depth, rest } = quoteDepth(line);
     if (fence && depth < fence.depth) fence = null;
+    if (fence && fence.indent > 0 && rest.trim() && indentOf(rest) < fence.indent) fence = null;
     if (fence) {
       const close = new RegExp(`^ {0,3}${fence.char === "`" ? "`" : "~"}{${fence.length},}\\s*$`);
-      if (close.test(stripQuotes(line, fence.depth))) fence = null;
+      if (close.test(stripQuotes(line, fence.depth).slice(Math.min(fence.indent, indentOf(stripQuotes(line, fence.depth)))))) fence = null;
       return "";
     }
-    const open = FENCE_OPEN.exec(rest);
-    if (open && !(open[1][0] === "`" && rest.slice(open[0].length).includes("`"))) {
-      fence = { char: open[1][0], length: open[1].length, depth };
+    const item = LIST_MARKER.exec(rest);
+    const content = item ? rest.slice(item[1].length) : rest;
+    const open = FENCE_OPEN.exec(content);
+    if (open && !(open[1][0] === "`" && content.slice(open[0].length).includes("`"))) {
+      fence = { char: open[1][0], length: open[1].length, depth, indent: item ? item[1].length : 0 };
       return "";
     }
     return line;

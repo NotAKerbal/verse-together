@@ -406,6 +406,18 @@ describe("note link index query", () => {
     expect(rows.get(heading)).toBe(true);
   });
 
+  test("sends a note's full first line only when it is short enough to link to", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    const { id: short } = await alice.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
+    await alice.mutation(api.insights.saveJournalNote, { draftId: short, markdownBody: `# ${"word ".repeat(40)}end`, expectedRevision: 0 });
+    const { id: huge } = await alice.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
+    await alice.mutation(api.insights.saveJournalNote, { draftId: huge, markdownBody: `# ${"x".repeat(5000)}`, expectedRevision: 0 });
+    const rows = new Map((await alice.query(api.noteLibrary.listMyNoteIndex, {})).map((row) => [row.id, row]));
+    expect(rows.get(short)?.title_text).toBe(`${"word ".repeat(40)}end`);
+    expect(rows.get(huge)?.title_text).toBeUndefined();
+  });
+
   test("indexes older block notes through their Markdown projection", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;
