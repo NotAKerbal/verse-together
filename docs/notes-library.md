@@ -59,8 +59,11 @@ Code spans and fenced code blocks, including fences inside quotes, are skipped f
 - **Signed in**: notes come from `insights:listMyDrafts`, folders and filings from `noteFolders:getWorkspace`
   and its mutations, and each note's links, tags and verses from `noteLibrary:listMyNoteIndex`. That query reads
   only the signed-in owner's notes and returns nothing when signed out; older block notes are read through their
-  Markdown projection. It is paginated, 25 notes per page (the Library loads every page in turn and shows what it has meanwhile), so
-  each query stays within Convex's read limits. It sends a note's full first line only when it is 1,000 characters
+  Markdown projection. It is paginated, starting with 25 notes per page (the Library loads every page in turn and shows what it has
+  meanwhile), which keeps each request's reads small; reactive page ranges can grow, and older block notes still
+  read all their blocks. Until every page has loaded, a `[[link]]` that matches no note, the links panel's Create
+  this note, and the quick switcher's Create wait, so a note whose full title isn't loaded yet is never
+  duplicated. It sends a note's full first line only when it is 1,000 characters
   or fewer (longer lines can't be link targets), and a page stops adding links, tags and verses past about 8 MB. The folder import added an optional `kind` to `deviceStudyImports`; no other table changed.
 - **Signed out**: folders are kept in the device notebook (`vt_device_study_v1`) as `folders`, and each device note
   has a `folder_id`. Folder names are unique, without regard to case, as on the backend. Links, tags and verses

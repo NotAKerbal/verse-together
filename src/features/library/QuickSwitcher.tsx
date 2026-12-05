@@ -12,10 +12,12 @@ export default function QuickSwitcher({
   onOpenNote,
   onCreate,
   onClose,
+  canCreate: indexComplete,
 }: {
   notes: LibraryNote[];
   onOpenNote: (id: string) => void;
   onCreate: (title: string) => void;
+  canCreate: boolean;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -26,7 +28,7 @@ export default function QuickSwitcher({
   const title = query.trim().replace(/\s+/g, " ");
   const exact = useMemo(() => (title ? resolveWikiLink(notes, title) : null), [notes, title]);
   const matches = useMemo(() => switcherMatches(notes, query, exact, LIMIT, bodySearch.matches), [notes, query, exact, bodySearch.matches]);
-  const canCreate = !!title && !bodySearch.pending && !exact;
+  const canCreate = !!title && indexComplete && !bodySearch.pending && !exact;
   const count = matches.length + (canCreate ? 1 : 0);
   const selected = Math.min(active, Math.max(0, count - 1));
 
@@ -117,7 +119,7 @@ export default function QuickSwitcher({
         ) : null}
         {!count ? (
           <p role="status" className={`${styles.status} px-3 py-2`}>
-            {bodySearch.pending ? "Searching…" : title ? "No notes match." : "No notes yet."}
+            {bodySearch.pending || !indexComplete ? "Searching…" : title ? "No notes match." : "No notes yet."}
           </p>
         ) : null}
       </div>

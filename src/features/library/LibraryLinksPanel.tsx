@@ -15,11 +15,13 @@ export default function LibraryLinksPanel({
   note,
   onOpenNote,
   onOpenTitle,
+  canCreate,
 }: {
   notes: LibraryNote[];
   note: LibraryNote;
   onOpenNote: (id: string) => void;
   onOpenTitle: (title: string) => void;
+  canCreate: boolean;
 }) {
   const outgoing = outgoingLinks(notes, note);
   const incoming = backlinks(notes, note);
@@ -53,10 +55,11 @@ export default function LibraryLinksPanel({
               type="button"
               className={styles.linkItem}
               data-missing={target ? undefined : "true"}
+              disabled={!target && !canCreate}
               onClick={() => (target ? onOpenNote(target.id) : onOpenTitle(title))}
             >
               {title}
-              {target ? null : <small>Create this note</small>}
+              {target ? null : <small>{canCreate ? "Create this note" : "Loading…"}</small>}
             </button>
           ))}
         </section>

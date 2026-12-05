@@ -157,6 +157,7 @@ export function useNoteLibrary() {
     actions,
     loading: loading || notes === undefined || folders === undefined,
     disconnected: signedIn && !loading && !ready,
+    indexComplete: !signedIn || indexStatus === "Exhausted",
     storageError: signedIn ? null : device.error,
   };
 }

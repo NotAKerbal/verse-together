@@ -57,7 +57,7 @@ export default function NoteLibrary() {
   const params = useSearchParams();
   const selection = useMemo(() => readSelection(new URLSearchParams(params.toString())), [params]);
   const belowLg = useBelowLg();
-  const { notes, folders, actions, loading, disconnected, storageError } = useNoteLibrary();
+  const { notes, folders, actions, loading, disconnected, indexComplete, storageError } = useNoteLibrary();
   const { activeDraftId, activeNote, switchDraft, createJournalNote, journalOutbox } = useInsightBuilder();
   const [tab, setTabState] = useState<LibraryTab>(storedTab);
   const [query, setQuery] = useState("");
@@ -124,10 +124,16 @@ export default function NoteLibrary() {
     [createJournalNote, actions, journalOutbox, go]
   );
 
+  const indexCompleteRef = useRef(indexComplete);
+  useEffect(() => {
+    indexCompleteRef.current = indexComplete;
+  }, [indexComplete]);
+
   const openTitle = useCallback(
     (title: string) => {
       const target = resolveWikiLink(notesRef.current ?? [], title);
       if (target) openNote(target.id);
+      else if (!indexCompleteRef.current) setProblem("Your notes are still loading. Try that link again in a moment.");
       else void newNote(currentRef.current?.folderId ?? null, `# ${title}\n\n`);
     },
     [openNote, newNote]
@@ -333,17 +339,18 @@ export default function NoteLibrary() {
         <section className={`panel-card ${styles.main}`} aria-label={current ? current.title : "Notes"}>
           {main}
           {belowLg && showLinks && current && notes ? (
-            <LibraryLinksPanel notes={notes} note={current} onOpenNote={openNote} onOpenTitle={openTitle} />
+            <LibraryLinksPanel notes={notes} note={current} canCreate={indexComplete} onOpenNote={openNote} onOpenTitle={openTitle} />
           ) : null}
         </section>
         {belowLg === false && showLinks && current && notes ? (
-          <LibraryLinksPanel notes={notes} note={current} onOpenNote={openNote} onOpenTitle={openTitle} />
+          <LibraryLinksPanel notes={notes} note={current} canCreate={indexComplete} onOpenNote={openNote} onOpenTitle={openTitle} />
         ) : null}
       </div>
       {switcher && notes ? (
         <QuickSwitcher
           notes={notes}
           onOpenNote={openNote}
+          canCreate={indexComplete}
           onCreate={(title) => void newNote(currentRef.current?.folderId ?? null, `# ${title}\n\n`)}
           onClose={() => setSwitcher(false)}
         />
