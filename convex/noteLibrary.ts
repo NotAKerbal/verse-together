@@ -12,17 +12,13 @@ const byteSize = (value: unknown) => encoder.encode(JSON.stringify(value)).lengt
 type IndexRow = { has_text: boolean; title_text?: string; verses: unknown[]; links: string[]; tags: string[] };
 
 export function limitIndexRows<Row extends IndexRow>(rows: Row[], budget: number): Row[] {
-  let used = 0;
-  return rows.map((full) => {
-    const size = byteSize(full);
-    if (used + size <= budget) {
-      used += size;
-      return full;
-    }
-    const bare: Row = { ...full, verses: [], links: [], tags: [] };
-    delete bare.title_text;
-    used += byteSize(bare);
-    return bare;
+  const bare = rows.map((full): Row => ({ ...full, verses: [], links: [], tags: [] }));
+  let used = bare.reduce((sum, row) => sum + byteSize(row), 0);
+  return rows.map((full, index) => {
+    const extra = byteSize(full) - byteSize(bare[index]);
+    if (used + extra > budget) return bare[index];
+    used += extra;
+    return full;
   });
 }
 

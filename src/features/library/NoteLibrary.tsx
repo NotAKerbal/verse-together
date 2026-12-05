@@ -14,6 +14,7 @@ import { preloadMarkdownEditor } from "../notes/LazyMarkdownEditor";
 import { localDateKey } from "../notes/journal";
 import { useBelowLg } from "../notes/useBelowLg";
 import { WikiLinkContext, type WikiLinkHandlers } from "../notes/wikiLinkEditor";
+import { wikiTitleKey } from "../../../shared/noteLinks";
 import JournalLibrarySwitch from "./JournalLibrarySwitch";
 import LibraryLinksPanel, { hasLinks } from "./LibraryLinksPanel";
 import LibrarySidebar, { type LibrarySelection, type LibraryTab } from "./LibrarySidebar";
@@ -24,6 +25,7 @@ import styles from "./NoteLibrary.module.css";
 
 const TAB_KEY = "vt_library_tab_v1";
 const RECENT_LIMIT = 12;
+const RECENT_CREATION_MS = 30_000;
 
 function readSelection(params: URLSearchParams): LibrarySelection {
   const book = params.get("book")?.split("/") ?? [];
@@ -105,11 +107,11 @@ export default function NoteLibrary() {
   }, [current, notes]);
 
   const newNote = useCallback(
-    async (folderId: string | null, body?: string) => {
+    async (folderId: string | null, body?: string): Promise<string | null> => {
       setProblem(null);
       try {
         const id = await createJournalNote({ journalDate: localDateKey(), source: null, revealPanel: false });
-        if (!id) return;
+        if (!id) return null;
         if (body) journalOutbox.edit(id, body, 0);
         go({ note: id });
         if (folderId) {
@@ -117,11 +119,35 @@ export default function NoteLibrary() {
             setProblem(problemText(error, "The note was created, but it couldn't be put in that folder."));
           });
         }
+        return id;
       } catch (error) {
         setProblem(problemText(error, "The note couldn't be created."));
+        return null;
       }
     },
     [createJournalNote, actions, journalOutbox, go]
+  );
+
+  const titledNotes = useRef(new Map<string, { id: string | null; at: number }>());
+  const createTitled = useCallback(
+    async (title: string) => {
+      const key = wikiTitleKey(title);
+      const known = titledNotes.current.get(key);
+      if (known) {
+        const exists = (notesRef.current ?? []).some((note) => note.id === known.id);
+        if (known.id === null) return;
+        if (exists || Date.now() - known.at < RECENT_CREATION_MS) {
+          openNote(known.id);
+          return;
+        }
+        titledNotes.current.delete(key);
+      }
+      titledNotes.current.set(key, { id: null, at: Date.now() });
+      const id = await newNote(currentRef.current?.folderId ?? null, `# ${title}\n\n`);
+      if (id) titledNotes.current.set(key, { id, at: Date.now() });
+      else titledNotes.current.delete(key);
+    },
+    [newNote, openNote]
   );
 
   const indexCompleteRef = useRef(indexComplete);
@@ -129,14 +155,19 @@ export default function NoteLibrary() {
     indexCompleteRef.current = indexComplete;
   }, [indexComplete]);
 
+  const [loadingNotice, setLoadingNotice] = useState(false);
+  if (loadingNotice && indexComplete) setLoadingNotice(false);
+
   const openTitle = useCallback(
     (title: string) => {
       const target = resolveWikiLink(notesRef.current ?? [], title);
-      if (target) openNote(target.id);
-      else if (!indexCompleteRef.current) setProblem("Your notes are still loading. Try that link again in a moment.");
-      else void newNote(currentRef.current?.folderId ?? null, `# ${title}\n\n`);
+      if (target) {
+        setLoadingNotice(false);
+        openNote(target.id);
+      } else if (!indexCompleteRef.current) setLoadingNotice(true);
+      else void createTitled(title);
     },
-    [openNote, newNote]
+    [openNote, createTitled]
   );
 
   const wikiLinks = useMemo<WikiLinkHandlers>(
@@ -303,6 +334,11 @@ export default function NoteLibrary() {
       <DeviceSyncStatus />
       {storageError ? <p role="alert" className={styles.problem}>{storageError}</p> : null}
       {problem ? <p role="alert" className={styles.problem}>{problem}</p> : null}
+      {loadingNotice ? (
+        <p role="status" className={styles.status}>
+          Your notes are still loading. Try that link again in a moment.
+        </p>
+      ) : null}
       {disconnected ? (
         <p role="alert" className={styles.problem}>
           You&apos;re signed in, but your notes couldn&apos;t be reached. Check your connection and reload, or sign out and back in.
@@ -351,7 +387,7 @@ export default function NoteLibrary() {
           notes={notes}
           onOpenNote={openNote}
           canCreate={indexComplete}
-          onCreate={(title) => void newNote(currentRef.current?.folderId ?? null, `# ${title}\n\n`)}
+          onCreate={(title) => void createTitled(title)}
           onClose={() => setSwitcher(false)}
         />
       ) : null}

@@ -421,16 +421,18 @@ describe("note link index query", () => {
     expect(rows.get(huge)?.title_text).toBeUndefined();
   });
 
-  test("rows past the byte budget keep only their id and whether they have text", () => {
+  test("rows past the byte budget keep their id, text flag and full title, and drop only links, tags and verses", () => {
     const wide = "信".repeat(1000);
     const rows = ["a", "b", "c"].map((id) => ({ id, has_text: true, title_text: wide, verses: [], links: [wide], tags: [] }));
-    const rowBytes = new TextEncoder().encode(JSON.stringify(rows[0])).length;
-    expect(rowBytes).toBeGreaterThan(6000);
-    const budget = rowBytes * 2 + 200;
+    const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+    const bareBytes = bytes({ ...rows[0], links: [] });
+    const extraBytes = bytes(rows[0]) - bareBytes;
+    expect(extraBytes).toBeGreaterThan(2900);
+    const budget = bareBytes * 3 + extraBytes * 2 + 100;
     const limited = limitIndexRows(rows, budget);
     expect(limited[0]).toBe(rows[0]);
     expect(limited[1]).toBe(rows[1]);
-    expect(limited[2]).toEqual({ id: "c", has_text: true, verses: [], links: [], tags: [] });
+    expect(limited[2]).toEqual({ id: "c", has_text: true, title_text: wide, verses: [], links: [], tags: [] });
     expect(new TextEncoder().encode(JSON.stringify(limited)).length).toBeLessThan(budget + 100);
   });
 
