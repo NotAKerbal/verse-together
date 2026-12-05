@@ -59,9 +59,9 @@ Code spans and fenced code blocks, including fences inside quotes, are skipped f
 - **Signed in**: notes come from `insights:listMyDrafts`, folders and filings from `noteFolders:getWorkspace`
   and its mutations, and each note's links, tags and verses from `noteLibrary:listMyNoteIndex`. That query reads
   only the signed-in owner's notes and returns nothing when signed out; older block notes are read through their
-  Markdown projection. It sends a note's full first line only when it is 1,000 characters or fewer (longer lines can't be link targets),
-  and stops adding links, tags and verses once the response reaches about 8 MB, so a very large notebook still
-  loads. The folder import added an optional `kind` to `deviceStudyImports`; no other table changed.
+  Markdown projection. It is paginated, 25 notes per page (the Library loads every page in turn and shows what it has meanwhile), so
+  each query stays within Convex's read limits. It sends a note's full first line only when it is 1,000 characters
+  or fewer (longer lines can't be link targets), and a page stops adding links, tags and verses past about 8 MB. The folder import added an optional `kind` to `deviceStudyImports`; no other table changed.
 - **Signed out**: folders are kept in the device notebook (`vt_device_study_v1`) as `folders`, and each device note
   has a `folder_id`. Folder names are unique, without regard to case, as on the backend. Links, tags and verses
   are worked out on the device.
@@ -95,8 +95,9 @@ As of 2026-12-04:
 - A link whose text reads differently as a heading, such as `[[1. Faith]]` (headings drop a leading list number),
   opens the note it created, titled `Faith`; if no note matches the link exactly, an existing note titled `Faith`
   opens instead.
-- Each note indexes at most 500 links, tags and verses. The index covers at most 8,000 notes and about 8 MB;
-  notes past that still open and show in folders, without their links, tags and verses.
+- Each note indexes at most 500 links, tags and verses.
+- The note list the Library shares with the Journal (`insights:listMyDrafts`) still reads every note in one
+  query, so a notebook large enough to reach Convex's per-query read limits affects the Journal as well.
 - A first line longer than 1,000 characters can't be a link target, even if it is shorter once its spaces are
   collapsed.
 - Code fenced inside a list item's continuation text, rather than right after the list marker, can be indexed as

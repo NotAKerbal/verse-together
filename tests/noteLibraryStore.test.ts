@@ -4,6 +4,8 @@ import { DeviceStudyStore } from "../src/features/notes/deviceStudy";
 import { limitIndexRows } from "../convex/noteLibrary";
 import { newBackend, signInAs } from "./convexAuthHarness";
 
+const ALL = { paginationOpts: { numItems: 25, cursor: null } };
+
 function storage() {
   const values = new Map<string, string>();
   return {
@@ -383,8 +385,8 @@ describe("note link index query", () => {
     });
     await bob.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
 
-    expect(await t.query(api.noteLibrary.listMyNoteIndex, {})).toEqual([]);
-    const rows = await alice.query(api.noteLibrary.listMyNoteIndex, {});
+    expect((await t.query(api.noteLibrary.listMyNoteIndex, ALL)).page).toEqual([]);
+    const rows = (await alice.query(api.noteLibrary.listMyNoteIndex, ALL)).page;
     expect(rows).toHaveLength(1);
     expect(rows[0].id).toBe(id);
     expect(rows[0].links).toEqual(["Covenants"]);
@@ -393,7 +395,7 @@ describe("note link index query", () => {
       ["john", 1, null],
       ["moroni", 7, 16],
     ]);
-    expect(await bob.query(api.noteLibrary.listMyNoteIndex, {})).toHaveLength(1);
+    expect((await bob.query(api.noteLibrary.listMyNoteIndex, ALL)).page).toHaveLength(1);
   });
 
   test("says whether each note has text, as the Journal does", async () => {
@@ -402,7 +404,7 @@ describe("note link index query", () => {
     const { id: empty } = await alice.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
     const { id: heading } = await alice.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
     await alice.mutation(api.insights.saveJournalNote, { draftId: heading, markdownBody: "# Untitled note", expectedRevision: 0 });
-    const rows = new Map((await alice.query(api.noteLibrary.listMyNoteIndex, {})).map((row) => [row.id, row.has_text]));
+    const rows = new Map(((await alice.query(api.noteLibrary.listMyNoteIndex, ALL)).page).map((row) => [row.id, row.has_text]));
     expect(rows.get(empty)).toBe(false);
     expect(rows.get(heading)).toBe(true);
   });
@@ -414,7 +416,7 @@ describe("note link index query", () => {
     await alice.mutation(api.insights.saveJournalNote, { draftId: short, markdownBody: `# ${"word ".repeat(40)}end`, expectedRevision: 0 });
     const { id: huge } = await alice.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
     await alice.mutation(api.insights.saveJournalNote, { draftId: huge, markdownBody: `# ${"x".repeat(5000)}`, expectedRevision: 0 });
-    const rows = new Map((await alice.query(api.noteLibrary.listMyNoteIndex, {})).map((row) => [row.id, row]));
+    const rows = new Map(((await alice.query(api.noteLibrary.listMyNoteIndex, ALL)).page).map((row) => [row.id, row]));
     expect(rows.get(short)?.title_text).toBe(`${"word ".repeat(40)}end`);
     expect(rows.get(huge)?.title_text).toBeUndefined();
   });
@@ -432,12 +434,24 @@ describe("note link index query", () => {
     expect(new TextEncoder().encode(JSON.stringify(limited)).length).toBeLessThan(budget + 100);
   });
 
+  test("pages through a large notebook, at most 25 notes at a time", async () => {
+    const t = newBackend();
+    const alice = (await signInAs(t, "alice")).as;
+    for (let index = 0; index < 30; index++) await alice.mutation(api.insights.createJournalNote, { journalDate: "2026-12-01" });
+    const first = await alice.query(api.noteLibrary.listMyNoteIndex, { paginationOpts: { numItems: 500, cursor: null } });
+    expect(first.page).toHaveLength(25);
+    expect(first.isDone).toBe(false);
+    const second = await alice.query(api.noteLibrary.listMyNoteIndex, { paginationOpts: { numItems: 25, cursor: first.continueCursor } });
+    expect(second.page).toHaveLength(5);
+    expect(new Set([...first.page, ...second.page].map((row) => row.id)).size).toBe(30);
+  });
+
   test("indexes older block notes through their Markdown projection", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;
     const { id } = await alice.mutation(api.insights.createDraft, { title: "Old note" });
     await alice.mutation(api.insights.addBlock, { draftId: id, type: "text", text: "Linked to [[Hope]] #legacy" });
-    const rows = await alice.query(api.noteLibrary.listMyNoteIndex, {});
+    const rows = (await alice.query(api.noteLibrary.listMyNoteIndex, ALL)).page;
     expect(rows.find((row) => row.id === id)).toMatchObject({ links: ["Hope"], tags: ["legacy"] });
   });
 });

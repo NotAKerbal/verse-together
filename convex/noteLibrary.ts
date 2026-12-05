@@ -1,10 +1,11 @@
+import { paginationOptsValidator } from "convex/server";
 import { query } from "./_generated/server";
 import { blocksToMarkdown, inferSourceFromBlocks, noteTitleLine } from "./noteJournal";
 import { getViewerClerkId } from "./utils";
 import { MAX_LINK_LENGTH, noteLinkIndex } from "../shared/noteLinks";
 
 const RESPONSE_BYTES = 8_000_000;
-const MAX_ROWS = 8_000;
+export const MAX_PAGE = 25;
 const encoder = new TextEncoder();
 const byteSize = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
 
@@ -26,16 +27,17 @@ export function limitIndexRows<Row extends IndexRow>(rows: Row[], budget: number
 }
 
 export const listMyNoteIndex = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args) => {
     const clerkId = await getViewerClerkId(ctx);
-    if (!clerkId) return [];
-    const drafts = await ctx.db
+    if (!clerkId) return { page: [], isDone: true, continueCursor: "" };
+    const numItems = Math.max(1, Math.min(args.paginationOpts.numItems, MAX_PAGE));
+    const result = await ctx.db
       .query("insightDrafts")
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId))
-      .collect();
+      .paginate({ ...args.paginationOpts, numItems });
     const rows = [];
-    for (const draft of drafts.slice(0, MAX_ROWS)) {
+    for (const draft of result.page) {
       let markdown = draft.markdownBody;
       let source = draft.source ?? null;
       if (typeof markdown !== "string" || !source) {
@@ -47,14 +49,13 @@ export const listMyNoteIndex = query({
         source = source ?? inferSourceFromBlocks(blocks);
       }
       const line = noteTitleLine(markdown);
-      const full = {
+      rows.push({
         id: draft._id,
         has_text: markdown.trim() !== "",
         ...(line && line.length <= MAX_LINK_LENGTH ? { title_text: line } : {}),
         ...noteLinkIndex(markdown, source, draft.tags ?? []),
-      };
-      rows.push(full);
+      });
     }
-    return limitIndexRows(rows, RESPONSE_BYTES);
+    return { ...result, page: limitIndexRows(rows, RESPONSE_BYTES) };
   },
 });

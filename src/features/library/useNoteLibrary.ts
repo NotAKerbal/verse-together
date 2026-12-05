@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useMutation, useQueries, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery, useQueries, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { DEFAULT_NOTE_TITLE, markdownExcerpt, noteTitleLine } from "../../../convex/noteJournal";
@@ -23,6 +23,7 @@ type CloudWorkspace = {
 type CloudIndexRow = NoteLinkIndex & { id: string; has_text?: boolean; title_text?: string };
 
 const EMPTY_INDEX: NoteLinkIndex = { verses: [], links: [], tags: [] };
+const INDEX_PAGE = 25;
 
 function plainWikiLinks(text: string): string {
   return text.replace(/\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]*))?\]\]/g, (_, target: string, shown?: string) => (shown?.trim() || target).trim());
@@ -50,7 +51,12 @@ export function useNoteLibrary() {
   const device = useDeviceStudy();
   const signedIn = !!user;
   const workspace = useQuery(api.noteFolders.getWorkspace, ready ? {} : "skip") as CloudWorkspace | undefined;
-  const cloudIndex = useQuery(api.noteLibrary.listMyNoteIndex, ready ? {} : "skip") as CloudIndexRow[] | undefined;
+  const indexPages = usePaginatedQuery(api.noteLibrary.listMyNoteIndex, ready ? {} : "skip", { initialNumItems: INDEX_PAGE });
+  const { status: indexStatus, loadMore } = indexPages;
+  useEffect(() => {
+    if (indexStatus === "CanLoadMore") loadMore(INDEX_PAGE);
+  }, [indexStatus, loadMore]);
+  const cloudIndex = indexStatus === "LoadingFirstPage" ? undefined : (indexPages.results as CloudIndexRow[]);
 
   const createFolderMutation = useMutation(api.noteFolders.createFolder);
   const renameFolderMutation = useMutation(api.noteFolders.renameFolder);
