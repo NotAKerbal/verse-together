@@ -361,14 +361,19 @@ export function markdownPlainText(markdown: string): string {
 }
 
 /** The note's title: its first heading or nonempty line as plain text, else "Untitled note". */
-export function deriveNoteTitle(markdown: string): string {
+export function noteTitleLine(markdown: string): string | null {
   for (const raw of markdown.split(/\r?\n/)) {
     if (/^\s*([-*_=]\s*){3,}$/.test(raw)) continue;
     const line = plainLine(raw);
-    if (!line) continue;
-    return line.length > NOTE_TITLE_MAX ? `${line.slice(0, NOTE_TITLE_MAX).trimEnd()}…` : line;
+    if (line) return line;
   }
-  return DEFAULT_NOTE_TITLE;
+  return null;
+}
+
+export function deriveNoteTitle(markdown: string): string {
+  const line = noteTitleLine(markdown);
+  if (!line) return DEFAULT_NOTE_TITLE;
+  return line.length > NOTE_TITLE_MAX ? `${line.slice(0, NOTE_TITLE_MAX).trimEnd()}…` : line;
 }
 
 /** A short plain-text preview of the body after its title line, for note lists. */

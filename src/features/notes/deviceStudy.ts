@@ -29,7 +29,27 @@ import { journalGoalsProblem, type JournalGoals } from "../../lib/journalGoals";
 
 export const DEVICE_STUDY_KEY = "vt_device_study_v1";
 type Owned = { owner: string | null };
-export type DeviceNote = InsightDraft & Owned & { entry_snapshot?: string };
+export type DeviceNote = InsightDraft & Owned & { entry_snapshot?: string; folder_id?: string | null };
+export type DeviceFolder = Owned & { id: string; name: string; parent_id: string | null; account_id?: string };
+export type DeviceFolderImport = {
+  owner: string;
+  draft_id: string;
+  folder: string;
+  folder_device_id?: string;
+  account_folder_id?: string;
+};
+export type DeviceFolderImportResult = {
+  folders: string[];
+  filings: string[];
+  resolved?: { id: string; name: string; folderId: string }[];
+};
+export type DeviceFolderImportBatch = {
+  folders: { id: string; name: string; accountId?: string; parentName?: string; parentAccountId?: string; parentDeviceId?: string }[];
+  filings: { draftId: string; folderName: string; folderId?: string; folderDeviceId?: string }[];
+};
+const FOLDER_IMPORT_BATCH = 100;
+const FILING_IMPORT_BATCH = 200;
+const MAX_FOLDER_NAME_LENGTH = 120;
 function entryFingerprint(note: DeviceNote): string {
   return JSON.stringify([note.markdown_body, note.markdown_revision, note.journal_date, note.source, note.reading_at]);
 }
@@ -44,6 +64,8 @@ export type DeviceStudy = {
   highlights: DeviceHighlight[];
   /** Guest targets stay on this device; signed-in accounts use their private cloud targets. */
   journalGoals?: JournalGoals;
+  folders?: DeviceFolder[];
+  folder_imports?: DeviceFolderImport[];
 };
 export const EMPTY_DEVICE_STUDY: DeviceStudy = { version: 1, notes: [], annotations: [], highlights: [] };
 type StoragePort = Pick<Storage, "getItem" | "setItem">;
@@ -345,6 +367,62 @@ export class DeviceStudyStore {
     });
     return { id: result };
   }
+  createFolder(name: string, parentId: string | null = null) {
+    const clean = folderName(name);
+    const id = `device-folder-${newRequestId()}`;
+    this.write((data) => {
+      const folders = guestFolders(data);
+      assertUniqueFolderName(folders, clean);
+      if (parentId && !folders.some((folder) => folder.id === parentId)) throw new Error("Folder not found");
+      return { ...data, folders: [...(data.folders ?? []), { id, name: clean, parent_id: parentId, owner: null }] };
+    });
+    return { id };
+  }
+  renameFolder(id: string, name: string) {
+    const clean = folderName(name);
+    this.write((data) => {
+      const folders = guestFolders(data);
+      if (!folders.some((folder) => folder.id === id)) throw new Error("Folder not found");
+      assertUniqueFolderName(folders, clean, id);
+      return { ...data, folders: (data.folders ?? []).map((folder) => (isGuestFolder(folder, id) ? { ...folder, name: clean } : folder)) };
+    });
+  }
+  moveFolder(id: string, parentId: string | null) {
+    this.write((data) => {
+      const folders = guestFolders(data);
+      if (!folders.some((folder) => folder.id === id)) throw new Error("Folder not found");
+      if (parentId) {
+        if (!folders.some((folder) => folder.id === parentId)) throw new Error("Folder not found");
+        const parentOf = new Map(folders.map((folder) => [folder.id, folder.parent_id]));
+        for (let current: string | null = parentId; current; current = parentOf.get(current) ?? null) {
+          if (current === id) throw new Error("A folder can't go inside itself.");
+        }
+      }
+      return { ...data, folders: (data.folders ?? []).map((folder) => (isGuestFolder(folder, id) ? { ...folder, parent_id: parentId } : folder)) };
+    });
+  }
+  deleteFolder(id: string) {
+    this.write((data) => {
+      if (!guestFolders(data).some((folder) => folder.id === id)) throw new Error("Folder not found");
+      return {
+        ...data,
+        folders: (data.folders ?? [])
+          .filter((folder) => !isGuestFolder(folder, id))
+          .map((folder) => (folder.owner === null && folder.parent_id === id ? { ...folder, parent_id: null } : folder)),
+        notes: data.notes.map((note) => (note.owner === null && note.folder_id === id ? { ...note, folder_id: null } : note)),
+      };
+    });
+  }
+  assignNoteFolder(noteId: string, folderId: string | null) {
+    this.write((data) => {
+      if (!data.notes.some((note) => note.id === noteId && note.owner === null)) throw new Error("Note not found on this device.");
+      if (folderId && !guestFolders(data).some((folder) => folder.id === folderId)) throw new Error("Folder not found");
+      return {
+        ...data,
+        notes: data.notes.map((note) => (note.id === noteId && note.owner === null ? { ...note, folder_id: folderId } : note)),
+      };
+    });
+  }
   /** Claim before uploading, so retries after sign-out can never send these records to another account. */
   claim(owner: string) {
     this.write((data) => ({
@@ -352,10 +430,151 @@ export class DeviceStudyStore {
       notes: data.notes.map((row) => ({ ...row, owner: row.owner ?? owner })),
       annotations: data.annotations.map((row) => ({ ...row, owner: row.owner ?? owner })),
       highlights: data.highlights.map((row) => ({ ...row, owner: row.owner ?? owner })),
+      ...(data.folders ? { folders: data.folders.map((row) => ({ ...row, owner: row.owner ?? owner })) } : {}),
     }));
   }
   acknowledge(kind: "notes" | "annotations" | "highlights", id: string, owner: string) {
     this.write((data) => ({ ...data, [kind]: data[kind].filter((row) => row.id !== id || row.owner !== owner) }));
+  }
+  acknowledgeNote(id: string, owner: string, draftId: string) {
+    this.write((data) => {
+      const note = data.notes.find((row) => row.id === id && row.owner === owner);
+      const folder = note?.folder_id ? data.folders?.find((row) => row.id === note.folder_id && row.owner === owner) : undefined;
+      return {
+        ...data,
+        notes: data.notes.filter((row) => row.id !== id || row.owner !== owner),
+        ...(folder
+          ? {
+              folder_imports: [
+                ...(data.folder_imports ?? []),
+                {
+                  owner,
+                  draft_id: draftId,
+                  folder: folder.name,
+                  folder_device_id: folder.id,
+                  ...(folder.account_id ? { account_folder_id: folder.account_id } : {}),
+                },
+              ],
+            }
+          : {}),
+      };
+    });
+  }
+  folderImportBatch(owner: string, skip: { folders: number; filings: number } = { folders: 0, filings: 0 }): DeviceFolderImportBatch | null {
+    this.refresh();
+    const folders = (this.snapshot.folders ?? []).filter((row) => row.owner === owner);
+    const imports = (this.snapshot.folder_imports ?? []).filter((row) => row.owner === owner);
+    if (!folders.length && !imports.length) return null;
+    const byId = new Map(folders.map((folder) => [folder.id, folder]));
+    const ordered: DeviceFolder[] = [];
+    const placed = new Set<string>();
+    const place = (folder: DeviceFolder, trail: Set<string>) => {
+      if (placed.has(folder.id) || trail.has(folder.id)) return;
+      trail.add(folder.id);
+      const parent = folder.parent_id ? byId.get(folder.parent_id) : undefined;
+      if (parent) place(parent, trail);
+      placed.add(folder.id);
+      ordered.push(folder);
+    };
+    folders.forEach((folder) => place(folder, new Set()));
+    const batch = {
+      folders: ordered.slice(skip.folders, skip.folders + FOLDER_IMPORT_BATCH).map((folder) => {
+        const parent = folder.parent_id ? byId.get(folder.parent_id) : undefined;
+        return {
+          id: folder.id,
+          name: folder.name,
+          ...(folder.account_id ? { accountId: folder.account_id } : {}),
+          ...(parent ? { parentName: parent.name, parentDeviceId: parent.id } : {}),
+          ...(parent?.account_id ? { parentAccountId: parent.account_id } : {}),
+        };
+      }),
+      filings: imports
+        .slice(skip.filings, skip.filings + FILING_IMPORT_BATCH)
+        .map((row) => ({
+          draftId: row.draft_id,
+          folderName: row.folder,
+          ...(row.account_folder_id ? { folderId: row.account_folder_id } : {}),
+          ...(row.folder_device_id ? { folderDeviceId: row.folder_device_id } : {}),
+        })),
+    };
+    return batch.folders.length || batch.filings.length ? batch : null;
+  }
+  async importFolders(
+    owner: string,
+    send: (batch: DeviceFolderImportBatch) => Promise<DeviceFolderImportResult>,
+    stillCurrent: () => boolean = () => true
+  ) {
+    for (let progress = true; progress; ) {
+      progress = false;
+      const skip = { folders: 0, filings: 0 };
+      for (let batch = this.folderImportBatch(owner, skip); batch; batch = this.folderImportBatch(owner, skip)) {
+        if (!stillCurrent()) return;
+        const removed = this.acknowledgeFolderImport(owner, await send(batch));
+        skip.folders += batch.folders.length - removed.folders;
+        skip.filings += batch.filings.length - removed.filings;
+        if (removed.folders || removed.filings) progress = true;
+      }
+    }
+    if (this.folderImportBatch(owner)) throw new Error("Some folders haven't reached the account yet.");
+  }
+  acknowledgeFolderImport(owner: string, handled: DeviceFolderImportResult) {
+    const folderIds = new Set(handled.folders);
+    const draftIds = new Set(handled.filings);
+    const accountFolderOf = new Map((handled.resolved ?? []).map((row) => [row.name.trim().replace(/\s+/g, " ").toLocaleLowerCase(), row.folderId]));
+    const accountIdOf = new Map((handled.resolved ?? []).map((row) => [row.id, row.folderId]));
+    let removed = { folders: 0, filings: 0 };
+    this.write((data) => {
+      const owned = (data.folders ?? []).filter((row) => row.owner === owner);
+      const needed = new Set<string | null | undefined>([
+        ...data.notes.filter((note) => note.owner === owner).map((note) => note.folder_id),
+        ...owned.filter((row) => !folderIds.has(row.id)).map((row) => row.parent_id),
+      ]);
+      const folders = (data.folders ?? [])
+        .filter((row) => row.owner !== owner || !folderIds.has(row.id) || needed.has(row.id))
+        .map((row) => {
+          const accountId = row.owner === owner && !row.account_id ? accountIdOf.get(row.id) : undefined;
+          return accountId ? { ...row, account_id: accountId } : row;
+        });
+      const folderImports = (data.folder_imports ?? [])
+        .filter((row) => row.owner !== owner || !draftIds.has(row.draft_id))
+        .map((row) => {
+          const accountFolderId =
+            row.owner !== owner || row.account_folder_id
+              ? undefined
+              : row.folder_device_id
+                ? accountIdOf.get(row.folder_device_id)
+                : accountFolderOf.get(row.folder.toLocaleLowerCase());
+          return accountFolderId ? { ...row, account_folder_id: accountFolderId } : row;
+        });
+      removed = {
+        folders: (data.folders ?? []).length - folders.length,
+        filings: (data.folder_imports ?? []).length - folderImports.length,
+      };
+      return { ...data, folders, folder_imports: folderImports };
+    });
+    return removed;
+  }
+}
+
+function folderName(name: string): string {
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (!clean) throw new Error("Give the folder a name.");
+  if (clean.length > MAX_FOLDER_NAME_LENGTH) throw new Error("That folder name is too long.");
+  return clean;
+}
+
+function guestFolders(data: DeviceStudy): DeviceFolder[] {
+  return (data.folders ?? []).filter((folder) => folder.owner === null);
+}
+
+function isGuestFolder(folder: DeviceFolder, id: string): boolean {
+  return folder.id === id && folder.owner === null;
+}
+
+function assertUniqueFolderName(folders: DeviceFolder[], name: string, exceptId?: string) {
+  const key = name.toLocaleLowerCase();
+  if (folders.some((folder) => folder.id !== exceptId && folder.name.toLocaleLowerCase() === key)) {
+    throw new Error("A folder with that name already exists.");
   }
 }
 

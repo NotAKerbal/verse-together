@@ -113,7 +113,7 @@ type InsightBuilderContextValue = {
   currentSource: RegisteredNoteSource | null;
   registerNoteSource: (source: RegisteredNoteSource) => () => void;
   captureCurrentSource: () => NoteSource | null;
-  createJournalNote: (options?: { journalDate?: string; source?: NoteSource | null }) => Promise<string | null>;
+  createJournalNote: (options?: { journalDate?: string; source?: NoteSource | null; revealPanel?: boolean }) => Promise<string | null>;
   journalOutbox: JournalOutbox;
   editorKeyFor: (noteId: string) => string;
   editorFocus: EditorFocusRequest;
@@ -297,13 +297,15 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
   }, [activeDraft, user, activeDraftResult, provisionalNote, activeDraftId]);
 
   const createJournalNote = useCallback(
-    async (options?: { journalDate?: string; source?: NoteSource | null }) => {
+    async (options?: { journalDate?: string; source?: NoteSource | null; revealPanel?: boolean }) => {
       const source = options?.source === undefined ? captureCurrentSource() : options.source;
       const id = await createNote({ journalDate: options?.journalDate, source: source ?? undefined });
       if (activeDraftStorageKeyRef.current !== activeDraftStorageKey) return id;
       setActiveDraftId(id);
-      setPanelViewRaw("notes");
-      setIsPanelOpen(true);
+      if (options?.revealPanel !== false) {
+        setPanelViewRaw("notes");
+        setIsPanelOpen(true);
+      }
       await markDraftActive(id);
       return id;
     },

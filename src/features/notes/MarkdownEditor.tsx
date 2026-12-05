@@ -3,7 +3,7 @@
 // CodeMirror 6 Markdown editor for notes. The document is plain Markdown and is never rewritten: headings, emphasis,
 // links, quotes, lists and code are only styled, and their syntax is hidden on lines the caret is not on.
 
-import { useEffect, useRef, type MouseEvent } from "react";
+import { useContext, useEffect, useRef, type MouseEvent } from "react";
 import { Annotation, Compartment, EditorSelection, EditorState, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, keymap, placeholder as placeholderText, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
@@ -12,6 +12,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { safeNoteUrl } from "./journal";
 import { headingRanges } from "./markdownHeadings";
 import { previewRanges } from "./markdownPreview";
+import { WikiLinkContext, wikiLinkExtensions } from "./wikiLinkEditor";
 import styles from "./MarkdownEditor.module.css";
 
 export { headingRanges, HEADING_PREFIX, type HeadingRange } from "./markdownHeadings";
@@ -162,7 +163,12 @@ export default function MarkdownEditor({
   const readOnlyCompartment = useRef(new Compartment());
   const labelCompartment = useRef(new Compartment());
   // Initial values for the one-time setup; later changes arrive through the effects below.
-  const initial = useRef({ value, readOnly, ariaLabel, placeholder, autoFocus });
+  const wikiLinks = useContext(WikiLinkContext);
+  const wikiLinksRef = useRef(wikiLinks);
+  useEffect(() => {
+    wikiLinksRef.current = wikiLinks;
+  }, [wikiLinks]);
+  const initial = useRef({ value, readOnly, ariaLabel, placeholder, autoFocus, wikiLinks: wikiLinks !== null });
   const caretToEnd = useRef(false);
 
   useEffect(() => {
@@ -173,7 +179,7 @@ export default function MarkdownEditor({
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const { value: doc, readOnly: startReadOnly, ariaLabel: startLabel, placeholder: hint, autoFocus: focus } = initial.current;
+    const { value: doc, readOnly: startReadOnly, ariaLabel: startLabel, placeholder: hint, autoFocus: focus, wikiLinks: linksOn } = initial.current;
     const view = new EditorView({
       parent: host,
       state: EditorState.create({
@@ -187,6 +193,7 @@ export default function MarkdownEditor({
           EditorView.lineWrapping,
           markdownPreview,
           followLinks,
+          linksOn ? wikiLinkExtensions(() => wikiLinksRef.current) : [],
           editorTheme,
           readOnlyCompartment.current.of(readOnlyExtensions(startReadOnly)),
           labelCompartment.current.of(

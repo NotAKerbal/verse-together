@@ -16,6 +16,7 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
   const importNote = useMutation(api.insights.importDeviceNote);
   const importAnnotation = useMutation(api.annotations.upsertVerseAnnotation);
   const importHighlight = useMutation(api.annotations.saveGuideHighlight);
+  const importFolders = useMutation(api.noteFolders.importDeviceFolders);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -37,7 +38,7 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
         const data = deviceStudy.getSnapshot();
         for (const note of data.notes.filter((row) => row.owner === owner)) {
           if (cancelled || ownerRef.current !== owner) return;
-          await importNote({
+          const imported = await importNote({
             deviceId: note.id,
             expectedOwner: owner,
             markdownBody: note.markdown_body ?? "",
@@ -47,7 +48,7 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
             updatedAt: Date.parse(note.updated_at),
             readingAt: note.reading_at ? Date.parse(note.reading_at) : undefined,
           });
-          deviceStudy.acknowledge("notes", note.id, owner);
+          deviceStudy.acknowledgeNote(note.id, owner, String(imported.id));
         }
         for (const row of data.annotations.filter((row) => row.owner === owner)) {
           if (cancelled || ownerRef.current !== owner) return;
@@ -59,6 +60,11 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
           await importHighlight(guideHighlightImport(row, owner));
           deviceStudy.acknowledge("highlights", row.id, owner);
         }
+        await deviceStudy.importFolders(
+          owner,
+          (batch) => importFolders({ expectedOwner: owner, ...batch }),
+          () => !cancelled && ownerRef.current === owner
+        );
       } catch {
         if (!cancelled) setError("Some study is still saved on this device and hasn't synced yet.");
       } finally {
@@ -69,7 +75,7 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
     return () => {
       cancelled = true;
     };
-  }, [ready, ownerId, loaded, attempt, importNote, importAnnotation, importHighlight]);
+  }, [ready, ownerId, loaded, attempt, importNote, importAnnotation, importHighlight, importFolders]);
   useEffect(() => {
     window.addEventListener("online", retry);
     return () => window.removeEventListener("online", retry);

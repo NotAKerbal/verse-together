@@ -16,11 +16,13 @@ import { primaryNavIcons } from "@/components/primaryNavIcons";
 import { useBrowseNavHref } from "@/lib/browseNavigation";
 import { useSimpleMode } from "@/lib/simpleMode";
 import { isPathActive, primaryNavItems } from "@/lib/navigation";
+import { useNotesNavHref } from "@/lib/notesNavigation";
 
 export default function Navbar() {
   const { showLdsContent } = useFaithTradition();
   const pathname = usePathname();
   const browseHref = useBrowseNavHref();
+  const notesHref = useNotesNavHref();
   const [simpleMode, setSimpleMode] = useSimpleMode();
   const navRef = useRef<HTMLElement>(null);
   const navItems = primaryNavItems.filter((item) => showLdsContent || !isLdsContentPath(item.href));
@@ -70,7 +72,7 @@ export default function Navbar() {
               <span className="desktop-nav-indicator" aria-hidden="true" />
               {navItems.map((item) => {
                 const active = isPathActive(pathname, item.href);
-                const href = item.href === "/browse" ? browseHref : item.href;
+                const href = item.href === "/browse" ? browseHref : item.href === "/notes" ? notesHref : item.href;
                 const icon = primaryNavIcons[item.label];
                 return (
                   <Link
