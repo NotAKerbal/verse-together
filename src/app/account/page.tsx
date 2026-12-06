@@ -13,6 +13,7 @@ import QuickMarkSettings from "@/features/annotations/QuickMarkSettings";
 import BibleTranslationControls from "@/components/BibleTranslationControls";
 import ReadingSettings from "@/features/settings/ReadingSettings";
 import ReleaseNotes from "@/features/settings/ReleaseNotes";
+import InstallAppCard from "@/features/settings/InstallAppCard";
 import {
   SETTINGS_TABS,
   settingsPanelId,
@@ -206,6 +207,7 @@ export default function AccountPage() {
       <div className={styles.panels}>
         <SettingsPanel tab="account" selected={selected === "account"}>
           <AccountManager />
+          <InstallAppCard />
           <ChapterGuideReviewLink className="surface-button inline-flex w-fit rounded-full border px-4 py-2 text-sm" />
         </SettingsPanel>
 

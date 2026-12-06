@@ -53,6 +53,7 @@
   --reader-comfortable-measure: 38rem;
   --reader-comparison-measure: 56rem;
   --shell-gutter: clamp(1rem, 2.6vw, 2rem);
+  --fixed-gutter: max(var(--shell-gutter), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
   /* Bottom edge of the floating desktop navigation: 1rem inset + 3rem bar. */
   --header-height: 4rem;
   --desktop-nav-control-size: 2.25rem;
@@ -260,19 +261,23 @@ mark {
   min-height: 100vh;
 }
 
+.app-body {
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+}
+
 .app-header {
   display: none;
   position: fixed;
   top: 1rem;
-  left: max(var(--shell-gutter), calc((100% - var(--shell-max-width)) / 2));
+  left: max(var(--fixed-gutter), calc((100% - var(--shell-max-width)) / 2));
   z-index: 30;
-  max-width: min(var(--shell-max-width), calc(100% - 2 * var(--shell-gutter)));
+  max-width: min(var(--shell-max-width), calc(100% - 2 * var(--fixed-gutter)));
 }
 
 /* Browse pages: the header spans the shell so page controls (the Library search, a volume's or book's
    navigation) sit at its right; the gap between them and the nav pill lets clicks through to the page. */
 .app-header[data-actions="true"] {
-  right: max(var(--shell-gutter), calc((100% - var(--shell-max-width)) / 2));
+  right: max(var(--fixed-gutter), calc((100% - var(--shell-max-width)) / 2));
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
@@ -613,7 +618,7 @@ mark {
 
 .app-header:has(> .reader-header-slot:not(:empty)) {
   display: flex;
-  right: max(var(--shell-gutter), calc((100% - var(--shell-max-width)) / 2));
+  right: max(var(--fixed-gutter), calc((100% - var(--shell-max-width)) / 2));
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
@@ -2277,8 +2282,8 @@ a.reader-toolbar-crumb {
   display: flex;
   position: fixed;
   top: 1rem;
-  right: max(var(--shell-gutter), calc((100% - var(--shell-max-width)) / 2));
-  left: max(var(--shell-gutter), calc((100% - var(--shell-max-width)) / 2));
+  right: max(var(--fixed-gutter), calc((100% - var(--shell-max-width)) / 2));
+  left: max(var(--fixed-gutter), calc((100% - var(--shell-max-width)) / 2));
   width: auto;
   margin: 0;
   align-items: flex-start;

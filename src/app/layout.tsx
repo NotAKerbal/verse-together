@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { DM_Sans, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
 import "./globals.css";
@@ -8,6 +8,8 @@ import AppMain from "../components/AppMain";
 import AppPreloader from "../components/AppPreloader";
 import MobileBottomNav from "../components/MobileBottomNav";
 import SimpleModeExitPill from "../components/SimpleModeExitPill";
+import ServiceWorkerRegistration from "../components/ServiceWorkerRegistration";
+import { APP_BACKGROUND_DARK, APP_BACKGROUND_LIGHT } from "@/lib/appChrome";
 
 const dmSans = DM_Sans({
   variable: "--font-dm-sans",
@@ -54,7 +56,23 @@ const icons: Metadata["icons"] = {
 export const metadata: Metadata = {
   title: "Verse Together",
   description: "Share verses, bear testimony, and learn together.",
+  applicationName: "Verse Together",
   icons,
+  appleWebApp: {
+    capable: true,
+    title: "Verse Together",
+    statusBarStyle: "default",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: APP_BACKGROUND_LIGHT },
+    { media: "(prefers-color-scheme: dark)", color: APP_BACKGROUND_DARK },
+  ],
 };
 
 function MobileNavFallback() {
@@ -82,7 +100,7 @@ export default function RootLayout({
       </head>
       <body className={`${dmSans.variable} ${geistMono.variable} app-shell antialiased`}>
         <AppProviders>
-          <div className="app-body relative min-h-screen pb-24 sm:pb-0">
+          <div className="app-body relative min-h-screen pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-0">
             <Suspense fallback={null}>
               <AppPreloader />
             </Suspense>
@@ -94,6 +112,9 @@ export default function RootLayout({
               <MobileBottomNav />
             </Suspense>
             <SimpleModeExitPill />
+            <Suspense fallback={null}>
+              <ServiceWorkerRegistration />
+            </Suspense>
           </div>
         </AppProviders>
       </body>

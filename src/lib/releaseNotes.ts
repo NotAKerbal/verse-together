@@ -43,6 +43,18 @@ export const UNRELEASED_TITLE = "Upcoming changes";
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2.28.0",
+    date: "2026-12-06",
+    title: "Install the app",
+    items: [
+      {
+        kind: "new",
+        text: "Verse Together can be installed as an app from the website on phones, tablets and computers. It opens in its own window, and chapters you’ve opened recently stay readable without a connection. Settings → Account shows how to install it.",
+      },
+    ],
+    commits: ["a4047612"],
+  },
+  {
     version: "2.27.0",
     date: "2026-12-06",
     title: "Notes in your Journal, a Library and a docked panel",
@@ -87,6 +99,7 @@ export const RELEASES: readonly Release[] = [
       },
     ],
     commits: ["7f18b0f6", "1b317e90", "eeddb6b9", "8972dbe2"],
+    masterCommit: "3323b2e0",
   },
   {
     version: "2.26.1",
