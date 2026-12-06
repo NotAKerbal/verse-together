@@ -4,6 +4,7 @@ import {
   linkIndexIn,
   maskEscapes,
   maskWithSyntax,
+  type MarkdownSyntax,
   verseRefsIn,
   wikiLinksIn,
   type NoteLinkIndex,
@@ -14,8 +15,9 @@ import {
 const linkParser = parser.configure({ remove: ["HardBreak"] });
 const codeParser = parser.configure({ remove: ["Link", "Image", "LinkEnd", "Emphasis", "HardBreak"] });
 const MAY_HOLD_CODE = /`|~~~|\t|^[> \-*+.)\d]*? {4}/m;
-const FULL_PARSE_LIMIT = 8_000;
-const FULL_PARSE_COST = 25;
+const INLINE_BLOCK = /^(?:Paragraph|ATXHeading\d|SetextHeading\d)$/;
+const LINK_BLOCK_LIMIT = 8_000;
+const LINK_PARSE_COST = 25;
 
 export type ParseBudget = { remaining: number };
 
@@ -23,17 +25,51 @@ function needsParse(markdown: string): boolean {
   return MAY_HOLD_CODE.test(markdown);
 }
 
-function linksCanHoldBackticks(markdown: string): boolean {
-  return markdown.length <= FULL_PARSE_LIMIT && markdown.includes("](") && markdown.includes("`");
+type LinkBlock = { from: number; to: number; text: string };
+
+function blockText(markdown: string, tree: MarkdownSyntax, from: number, to: number): string {
+  const characters = markdown.slice(from, to).split("");
+  tree.iterate({
+    from,
+    to,
+    enter: (node) => {
+      if (node.name !== "QuoteMark" || node.from < from || node.to > to) return;
+      for (let position = node.from; position < node.to; position++) characters[position - from] = " ";
+    },
+  });
+  return characters.join("");
 }
 
-function parseCost(markdown: string): number {
-  return linksCanHoldBackticks(markdown) ? markdown.length * FULL_PARSE_COST : markdown.length;
+function linkBlocks(markdown: string, tree: MarkdownSyntax): LinkBlock[] {
+  const blocks: { from: number; to: number }[] = [];
+  tree.iterate({
+    enter: (node) => {
+      if (!INLINE_BLOCK.test(node.name)) return;
+      const text = markdown.slice(node.from, node.to);
+      if (text.length <= LINK_BLOCK_LIMIT && text.includes("](") && text.includes("`")) blocks.push({ from: node.from, to: node.to });
+      return false;
+    },
+  });
+  return blocks.map((block) => ({ ...block, text: blockText(markdown, tree, block.from, block.to) }));
 }
 
-export function maskMarkdown(markdown: string): string {
+export function maskMarkdown(markdown: string, budget?: ParseBudget): string {
   if (!needsParse(markdown)) return maskEscapes(markdown);
-  return maskWithSyntax(markdown, 0, (linksCanHoldBackticks(markdown) ? linkParser : codeParser).parse(markdown));
+  const tree = codeParser.parse(markdown);
+  const masked = maskWithSyntax(markdown, 0, tree);
+  if (!markdown.includes("](")) return masked;
+  const parts: string[] = [];
+  let kept = 0;
+  for (const block of linkBlocks(markdown, tree)) {
+    const cost = (block.to - block.from) * LINK_PARSE_COST;
+    if (budget && cost > budget.remaining) continue;
+    if (budget) budget.remaining -= cost;
+    const original = markdown.slice(block.from, block.to);
+    parts.push(masked.slice(kept, block.from), maskWithSyntax(original, 0, linkParser.parse(block.text)));
+    kept = block.to;
+  }
+  parts.push(masked.slice(kept));
+  return parts.join("");
 }
 
 export function noteWikiLinks(markdown: string): string[] {
@@ -55,9 +91,8 @@ export function noteLinkIndex(
   budget?: ParseBudget
 ): NoteLinkIndex {
   if (budget && needsParse(markdown)) {
-    const cost = parseCost(markdown);
-    if (cost > budget.remaining) return linkIndexIn("", "", source, tags);
-    budget.remaining -= cost;
+    if (markdown.length > budget.remaining) return linkIndexIn("", "", source, tags);
+    budget.remaining -= markdown.length;
   }
-  return linkIndexIn(markdown, maskMarkdown(markdown), source, tags);
+  return linkIndexIn(markdown, maskMarkdown(markdown, budget), source, tags);
 }

@@ -214,6 +214,9 @@ describe("note link index", () => {
       "[Source](https://example.org 'A writer\\'s ` example') [[Prayer]] #study `example`",
       '[Source](https://example.org/a\\(b "say \\"hi\\" ` now") [[Prayer]] `x`',
       "Write an unfinished link (e.g. `[label](url`) then see [[Prayer]] #study and `preview`.",
+      `[Source](https://example.org "a \` b") [[Prayer]] #study \`x\`\n\n${"Unrelated prose. ".repeat(600)}`,
+      '> [Source](https://example.org "a ` b") then\n> [[Prayer]] #study `x`',
+      '- [Source](https://example.org "a ` b")\n  [[Prayer]] #study `x`',
       '[a](https://e.org/x_(y) "t ` u") [[Prayer]] `x`',
     ];
     for (const text of tricky) {
@@ -222,6 +225,13 @@ describe("note link index", () => {
       expect([wikiLinksIn(text, index), hashtagsIn(index)], text).toEqual([wikiLinksIn(text, editor), hashtagsIn(editor)]);
     }
   });
+  test("notes with a link and code in each still all index within one page's budget", () => {
+    const note = `# Study\n\nRead [John 1](/browse/newtestament/john/1#v-1) and \`compare\` with [[Prayer]] #study.\n\n${"Template prose line.\n".repeat(80)}`;
+    const budget = { remaining: 1_000_000 };
+    const pages = Array.from({ length: 25 }, () => noteLinkIndex(note, null, [], budget));
+    expect(pages.every((index) => index.links.includes("Prayer") && index.tags.includes("study") && index.verses.length === 1)).toBe(true);
+  });
+
   test("an unfinished link with a long run of spaces doesn't slow the index", () => {
     const markdown = `[a](${" ".repeat(50_000)} \`code\` [[After]]`;
     const started = performance.now();
