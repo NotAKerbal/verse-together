@@ -5,7 +5,7 @@ import { autocompletion, type CompletionContext, type CompletionResult } from "@
 import type { Extension, Range } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { MAX_LINK_LENGTH } from "../../../shared/noteLinks";
+import { MAX_LINK_LENGTH, wikiLinkTarget } from "../../../shared/noteLinks";
 
 export type WikiLinkHandlers = {
   titles: () => { label: string; target: string; detail?: string }[];
@@ -50,7 +50,7 @@ function buildDecorations(view: EditorView): DecorationSet {
       const start = from + (match.index ?? 0);
       const end = start + match[0].length;
       if (inCode(view, start)) continue;
-      const title = match[1].trim();
+      const title = wikiLinkTarget(match[1]);
       if (title.length > MAX_LINK_LENGTH) continue;
       const targetEnd = start + 2 + match[1].length;
       const alias = match[2] && match[2].slice(1).trim() ? match[2] : null;

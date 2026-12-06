@@ -382,7 +382,7 @@ describe("device folders", () => {
     expect(store.folderImportBatch("alice")?.filings).toEqual([{ draftId: "draft-late", folderName: "Sunday", folderDeviceId: inner }]);
   });
 
-  test("a folder holding another account's note is left for that account, and so are its other notes", async () => {
+  test("a note claims its folder tree with the other notes filed in it, and another account can't take any of them", async () => {
     const store = newStore();
     const { id: folder } = store.createFolder("Shared");
     const { id: bobs } = store.createNote({ markdownBody: "# Bob's", journalDate: "2026-12-01" });
@@ -394,7 +394,7 @@ describe("device folders", () => {
     await store.reserveAll("alice", () => true);
     const data = store.getSnapshot();
     expect(data.folders?.map((row) => row.owner)).toEqual(["bob"]);
-    expect(data.notes.find((row) => row.id === guest)?.owner).toBeNull();
+    expect(data.notes.find((row) => row.id === guest)?.owner).toBe("bob");
     expect(await store.claimExclusive("notes", guest, "alice")).toBeNull();
   });
 
@@ -432,6 +432,24 @@ describe("device folders", () => {
       [parent, null],
       [child, parent],
     ]);
+  });
+
+  test("a folder whose notes were claimed together stays until those notes are uploaded", async () => {
+    const store = newStore();
+    await store.reserveAll("alice", () => true);
+    const { id: folder } = store.createFolder("Lessons");
+    const { id: first } = store.createNote({ markdownBody: "# First", journalDate: "2026-12-01" });
+    const { id: second } = store.createNote({ markdownBody: "# Second", journalDate: "2026-12-01" });
+    store.assignNoteFolder(first, folder);
+    store.assignNoteFolder(second, folder);
+
+    expect(await store.claimExclusive("notes", first, "alice")).not.toBeNull();
+    expect(store.getSnapshot().notes.map((row) => row.owner)).toEqual(["alice", "alice"]);
+    store.acknowledgeNote(first, "alice", "draft-first");
+    store.acknowledgeFolderImport("alice", { folders: [folder], filings: ["draft-first"], resolved: [{ id: folder, name: "Lessons", folderId: "account-folder" }] });
+    expect(store.getSnapshot().folders?.map((row) => [row.id, row.owner])).toEqual([[folder, "alice"]]);
+    await store.reserveAll("bob", () => true);
+    expect(store.getSnapshot().notes.find((row) => row.id === second)?.owner).toBe("alice");
   });
 
   test("only the records the account confirms leave the device", async () => {

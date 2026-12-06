@@ -527,37 +527,48 @@ export const createJournalEntry = mutation({
   },
 });
 
+async function openReadingEntryFor(ctx: MutationCtx, readingId: Id<"readingLogs"> | Id<"chapterReads">): Promise<{ id: Id<"insightDrafts"> } | null> {
+  const clerkId = await requireClerkId(ctx);
+  const row = await ctx.db.get(readingId);
+  if (!row || row.clerkId !== clerkId) throw new Error("Reading not found");
+  const isLog = "requestId" in row;
+  const historyKey = isLog ? readingLogHistoryKey(row) : chapterReadHistoryKey(row);
+  const existing = await findEntryByKey(ctx, clerkId, historyKey);
+  if (existing) return { id: existing._id };
+  if (await wasEntryDeleted(ctx, clerkId, historyKey)) return null;
+  const now = Date.now();
+  const id = await ctx.db.insert("insightDrafts", {
+    clerkId,
+    title: DEFAULT_NOTE_TITLE,
+    status: "draft",
+    visibility: "private",
+    tags: [],
+    markdownBody: "",
+    markdownRevision: 0,
+    source: isLog ? row.source : scriptureSource(row),
+    journalDate: isLog ? row.journalDate : journalDateFromTimestamp(row.readAt),
+    readingAt: row.readAt,
+    readingHistoryKey: historyKey,
+    entryRequestId: historyKey,
+    createdAt: row.readAt,
+    updatedAt: now,
+    lastActiveAt: now,
+  });
+  return { id };
+}
+
 export const openReadingEntry = mutation({
   args: { readingId: v.union(v.id("readingLogs"), v.id("chapterReads")) },
   handler: async (ctx, args) => {
-    const clerkId = await requireClerkId(ctx);
-    const row = await ctx.db.get(args.readingId);
-    if (!row || row.clerkId !== clerkId) throw new Error("Reading not found");
-    const isLog = "requestId" in row;
-    const historyKey = isLog ? readingLogHistoryKey(row) : chapterReadHistoryKey(row);
-    const existing = await findEntryByKey(ctx, clerkId, historyKey);
-    if (existing) return { id: existing._id };
-    if (await wasEntryDeleted(ctx, clerkId, historyKey)) throw new Error("Reading not found");
-    const now = Date.now();
-    const id = await ctx.db.insert("insightDrafts", {
-      clerkId,
-      title: DEFAULT_NOTE_TITLE,
-      status: "draft",
-      visibility: "private",
-      tags: [],
-      markdownBody: "",
-      markdownRevision: 0,
-      source: isLog ? row.source : scriptureSource(row),
-      journalDate: isLog ? row.journalDate : journalDateFromTimestamp(row.readAt),
-      readingAt: row.readAt,
-      readingHistoryKey: historyKey,
-      entryRequestId: historyKey,
-      createdAt: row.readAt,
-      updatedAt: now,
-      lastActiveAt: now,
-    });
-    return { id };
+    const opened = await openReadingEntryFor(ctx, args.readingId);
+    if (!opened) throw new Error("Reading not found");
+    return opened;
   },
+});
+
+export const openReadingEntryUnlessDeleted = mutation({
+  args: { readingId: v.union(v.id("readingLogs"), v.id("chapterReads")) },
+  handler: async (ctx, args) => ({ id: (await openReadingEntryFor(ctx, args.readingId))?.id ?? null }),
 });
 
 export const setJournalReading = mutation({

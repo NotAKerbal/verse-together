@@ -227,8 +227,9 @@ copied into journal entries, and the website no longer shows or edits those fiel
   if that write doesn't fit in storage, sync uploads nothing and says there isn't room to start syncing (as before
   this change). The same write reserves the device's unowned Library folders (`docs/notes-library.md`), and each uploaded note is
   acknowledged with its account id so its folder filing follows it. A folder tree (a top-level folder and everything
-  under it) always goes to one account as a whole: claiming a note one at a time claims its folder's whole tree in the
-  same write, and a tree that holds another account's folder or note (or a note linked to one) is left for that
+  under it) always goes to one account as a whole: claiming a note one at a time claims, in the same write, its folder's
+  whole tree together with the tree's other unowned notes and the marks linked to them, so a folder is never
+  acknowledged while a note in it is still waiting. A tree that holds another account's folder or note (or a note linked to one) is left for that
   account, with its other notes. Each claim is checked again against storage as it is written, so another tab's
   change in between can't split a tree. When a verse or guide note's untouched copy is replaced by newer text, the
   new copy keeps the old copy's folder.
@@ -325,8 +326,9 @@ copied into journal entries, and the website no longer shows or edits those fiel
   (`readAt`, never later than now); when the account already has that log, the earlier of the two times is kept on the
   existing row, and on an entry opened from it that still has the same passage and day. An edited one is imported as
   an ordinary entry. One filed in a Library folder is still logged through `logReading`, then opened as an entry
-  (`insights:openReadingEntry`) so its filing has an entry to land on; if that can't be done (the account deleted
-  that entry), the reading stays logged and only the filing is dropped. An automatic reading opened as an entry keeps its `auto-read:` request id in `listMyReadingLog`.
+  (`insights:openReadingEntryUnlessDeleted`, which returns no id instead of failing when the account deleted that
+  entry) so its filing has an entry to land on. If the entry was deleted, the reading stays logged and only the
+  filing is dropped; any other failure keeps the reading on the device to try again. An automatic reading opened as an entry keeps its `auto-read:` request id in `listMyReadingLog`.
   Automatic logs themselves, and an automatic reading opened as an entry while it still has its passage and day and no
   text, are listed by `listMyReadingLog` and `listMyJournal` only when the caller passes `includeAutomatic: true`
   (without it, `listMyReadingLog` doesn't read automatic logs at all: two `by_clerk_request` ranges skip the
@@ -450,7 +452,8 @@ No existing field changes, and no migration runs.
   at every note it meant to, and whether more than 50 matched.
 - **`openReadingEntry`**: opens an older `readingLogs` row, or a legacy `chapterReads` completion, as an editable
   entry once. The new entry keeps the reading's day, source and time (`readingAt` and `createdAt` are the original
-  read time). The original row is left as it is.
+  read time). The original row is left as it is. If the account deleted that entry, it fails with "Reading not
+  found"; `openReadingEntryUnlessDeleted` does the same but returns `{ id: null }` in that case, for device sync.
 - **History keys** (`convex/noteJournal.ts`):
   - A legacy completion's key is `legacy-chapter-read:<chapterReadsId>:<readAt>`. The snapshot that
     `preserveLegacyChapterRead` takes of that same read on unmark or reread carries the same key as its request id,

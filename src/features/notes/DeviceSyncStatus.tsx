@@ -30,7 +30,7 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
   const importAnnotation = useMutation(api.annotations.upsertVerseAnnotation);
   const importHighlight = useMutation(api.annotations.saveGuideHighlight);
   const logReading = useMutation(api.readingProgress.logReading);
-  const openReading = useMutation(api.insights.openReadingEntry);
+  const openReading = useMutation(api.insights.openReadingEntryUnlessDeleted);
   const importFolders = useMutation(api.noteFolders.importDeviceFolders);
   const [syncing, setSyncing] = useState(false);
   const [syncedOnce, setSyncedOnce] = useState(false);
@@ -87,9 +87,10 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
                   expectedOwner: owner,
                   readAt: note.reading_at ? Date.parse(note.reading_at) : undefined,
                 });
-                const entry = note.folder_id ? await openReading({ readingId: logged.id }).catch(() => null) : null;
+                const entry = note.folder_id ? await openReading({ readingId: logged.id }) : null;
+                if (cancelled || ownerRef.current !== owner) return;
                 deviceStudy.markUploaded("notes", note);
-                if (entry) deviceStudy.acknowledgeNote(note.id, owner, String(entry.id));
+                if (entry?.id) deviceStudy.acknowledgeNote(note.id, owner, String(entry.id));
                 else deviceStudy.acknowledge("notes", note.id, owner);
                 return;
               }

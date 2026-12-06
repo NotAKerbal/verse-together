@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { noteHashtags, noteLinkIndex, noteVerseRefs, noteWikiLinks, wikiTitleKey } from "../shared/noteLinks";
+import { noteHashtags, noteLinkIndex, noteVerseRefs, noteWikiLinks, wikiLinkTarget, wikiTitleKey } from "../shared/noteLinks";
 
 describe("note wiki links", () => {
   test("reads [[targets]] once each, ignoring aliases, case and code", () => {
@@ -127,5 +127,10 @@ describe("note link index", () => {
     expect(noteHashtags("plant\\.#faith and #hope")).toEqual(["hope"]);
     const refs = noteVerseRefs("[John 1:1](/browse/newtestament/john/1?view=a\\&b=c#v-1)");
     expect(refs.map((ref) => [ref.book, ref.chapter, ref.verseStart, ref.href])).toEqual([["john", 1, 1, "/browse/newtestament/john/1?view=a&b=c#v-1"]]);
+  });
+  test("escaped backticks don't start code, and private-use characters stay as written", () => {
+    expect(noteHashtags("\\` #faith \\` and more")).toEqual(["faith"]);
+    expect(noteWikiLinks("[[Plan \ue023 A]] [[Covenants \\& Grace]]")).toEqual(["Plan \ue023 A", "Covenants & Grace"]);
+    expect(wikiLinkTarget(" Covenants \\& Grace ")).toBe("Covenants & Grace");
   });
 });

@@ -35,14 +35,14 @@ export function useVerseNoteRefs(volume: string, book: string, chapter: number |
       const compact = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
       const pendingVerseNote = deviceData.annotations.some(
         (row) =>
-          claimableBy(deviceData, "annotations", row, user.id) &&
+          row.verse === verse &&
+          row.chapter === chapter &&
+          compact(row.book) === compact(book) &&
+          normalizeScriptureVolume(row.volume) === normalizeScriptureVolume(volume) &&
           verseNotePending(row, deviceData.noteCopies) &&
           !deviceStudy.noteImported(row) &&
           !deviceStudy.wasUploaded("annotations", row) &&
-          normalizeScriptureVolume(row.volume) === normalizeScriptureVolume(volume) &&
-          compact(row.book) === compact(book) &&
-          row.chapter === chapter &&
-          row.verse === verse
+          claimableBy(deviceData, "annotations", row, user.id)
       );
       const anchoredHere = (row: (typeof deviceData.notes)[number]) => {
         if (!row.id.startsWith("device-verse-note-")) return false;
@@ -57,13 +57,13 @@ export function useVerseNoteRefs(volume: string, book: string, chapter: number |
       };
       const pendingNote = deviceData.notes.some(
         (row) =>
-          claimableBy(deviceData, "notes", row, user.id) &&
-          !deviceStudy.wasUploaded("notes", row) &&
           !!row.markdown_body?.trim() &&
           (anchoredHere(row) ||
             scriptureLinksForChapter(row.markdown_body ?? "", { volume, book, chapter }).some(
               (ref) => Math.min(ref.verseStart, ref.verseEnd) <= verse && verse <= Math.max(ref.verseStart, ref.verseEnd)
-            ))
+            )) &&
+          !deviceStudy.wasUploaded("notes", row) &&
+          claimableBy(deviceData, "notes", row, user.id)
       );
       if (pendingVerseNote || pendingNote) throw new PendingNoteSync("A note on this verse is still syncing from this device. Try again in a moment.");
       return await resolveMyVerseNote({ ...annotationChapter(volume, book, chapter), verse, timeZone: readerTimeZone() });
