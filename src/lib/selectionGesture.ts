@@ -121,7 +121,7 @@ export type SelectionMenuOwner = {
   owns: (range: Range) => boolean;
 };
 
-type Press = { target: EventTarget | null; pointerId: number; endedAt: number | null };
+type Press = { target: EventTarget | null; pointerId: number; pointerType: string; endedAt: number | null };
 
 export function suppressNativeSelectionMenu({ contains, owns }: SelectionMenuOwner) {
   let lastPointerType = "";
@@ -129,15 +129,16 @@ export function suppressNativeSelectionMenu({ contains, owns }: SelectionMenuOwn
 
   const onPointerDown = (event: PointerEvent) => {
     lastPointerType = event.pointerType;
-    press = { target: event.target, pointerId: event.pointerId, endedAt: null };
+    press = { target: event.target, pointerId: event.pointerId, pointerType: event.pointerType, endedAt: null };
   };
   const onPointerEnd = (event: PointerEvent) => {
     if (press && press.pointerId === event.pointerId && press.endedAt === null) press.endedAt = Date.now();
   };
   const openedByPress = (event: MouseEvent, opener: Press | null) => {
     if (!opener) return false;
-    const { pointerId } = event as Partial<PointerEvent>;
-    if (typeof pointerId === "number") return pointerId === opener.pointerId;
+    const { pointerId, pointerType } = event as Partial<PointerEvent>;
+    const penGesture = opener.pointerType === "pen" && pointerType === "pen";
+    if (typeof pointerId === "number" && !penGesture) return pointerId === opener.pointerId;
     return opener.endedAt === null || Date.now() - opener.endedAt <= PRESS_MENU_GRACE_MS;
   };
   const onKeyDown = (event: KeyboardEvent) => {

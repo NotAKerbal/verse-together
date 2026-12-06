@@ -101,6 +101,17 @@ test("a long-press reported with its own pointer id is a fresh press however lat
   stop();
 });
 
+test("a stylus long-press on a link keeps its menu even when the menu reports a new pointer id", () => {
+  const page = installDocument(selectionOf(lessonRange));
+  const stop = suppressNativeSelectionMenu(lesson);
+  page.press("pen", lessonLink, 3);
+  assert.equal(page.openMenu(lessonLink, "pen", 8), false);
+  page.press("pen", lessonWord, 3);
+  page.lift(3);
+  assert.equal(page.openMenu(lessonLink, "mouse", 1), true);
+  stop();
+});
+
 test("a touch context menu reported by the event itself is suppressed", () => {
   const page = installDocument(selectionOf(lessonRange));
   const stop = suppressNativeSelectionMenu(lesson);
