@@ -150,4 +150,10 @@ describe("note link index", () => {
     expect(maskMarkdown(markdown)).toHaveLength(markdown.length);
     expect(noteWikiLinks(markdown)).toEqual(["Z"]);
   });
+  test("a code span stays inside its own paragraph, and code hides a pipe from the alias", () => {
+    expect(noteLinkIndex("A `\n\n[[Keep]] #keep\n\nB `")).toEqual({ verses: [], links: ["Keep"], tags: ["keep"] });
+    expect(noteWikiLinks("A `x\ny` [[After]]")).toEqual(["After"]);
+    expect(noteHashtags("# Title `\nnext ` #tag")).toEqual(["tag"]);
+    expect(noteWikiLinks("[[A `x|y`]]")).toEqual(["A `x|y`"]);
+  });
 });

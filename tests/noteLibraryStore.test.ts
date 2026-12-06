@@ -474,6 +474,26 @@ describe("device folders", () => {
     expect(split.folderImportBatch("alice")).toBeNull();
   });
 
+  test("an owned mark syncs without taking its guest copy out of another account's folder", () => {
+    const port = storage();
+    const store = new DeviceStudyStore(() => port);
+    store.saveAnnotation({ volume: "bookofmormon", book: "1nephi", chapter: 3, verse: 7 }, "A thought", { highlightColor: "yellow" });
+    store.migrateVerseNotes();
+    const { id: folder } = store.createFolder("Bob's");
+    const copy = store.getSnapshot().notes[0].id;
+    store.assignNoteFolder(copy, folder);
+    const raw = JSON.parse(JSON.stringify(store.getSnapshot()));
+    raw.annotations = raw.annotations.map((row: object) => ({ ...row, owner: "alice" }));
+    raw.folders = raw.folders.map((row: object) => ({ ...row, owner: "bob" }));
+    port.setItem("vt_device_study_v1", JSON.stringify(raw));
+    store.refresh();
+
+    const annotation = store.getSnapshot().annotations[0];
+    expect(store.claimOne("annotations", annotation.id, "alice")?.owner).toBe("alice");
+    expect(store.getSnapshot().notes.find((row) => row.id === copy)?.owner).toBeNull();
+    expect(store.claimOne("notes", copy, "alice")).toBeNull();
+  });
+
   test("only the records the account confirms leave the device", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;

@@ -126,10 +126,27 @@ function firstAfter(starts: number[] | undefined, after: number): number {
   return low < starts.length ? starts[low] : -1;
 }
 
+const BLOCK_START = /^ {0,3}(?:#{1,6}(?:\s|$)|>|[-*+]\s|\d{1,9}[.)]\s|(?:[-*_]\s*){3,}$)/;
+const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
+
+function blockBreaks(text: string): number[] {
+  const breaks: number[] = [];
+  const lines = text.split("\n");
+  let offset = 0;
+  for (let index = 0; index < lines.length - 1; index++) {
+    offset += lines[index].length;
+    const next = lines[index + 1];
+    if (!next.trim() || BLOCK_START.test(next) || HEADING.test(lines[index])) breaks.push(offset);
+    offset += 1;
+  }
+  return breaks;
+}
+
 export function maskMarkdown(markdown: string, options: { code?: boolean } = {}): string {
   const code = options.code ?? true;
   const text = code ? maskFences(markdown) : markdown;
   const runs = code ? backtickRuns(text) : new Map<number, number[]>();
+  const breaks = code ? blockBreaks(text) : [];
   const out: string[] = [];
   for (let index = 0; index < text.length; ) {
     const character = text[index];
@@ -142,7 +159,8 @@ export function maskMarkdown(markdown: string, options: { code?: boolean } = {})
       let length = 1;
       while (text[index + length] === "`") length += 1;
       const close = firstAfter(runs.get(length), index + length);
-      if (close !== -1) {
+      const blockEnd = firstAfter(breaks, index);
+      if (close !== -1 && (blockEnd === -1 || close < blockEnd)) {
         out.push(blank(text.slice(index, close + length)));
         index = close + length;
         continue;

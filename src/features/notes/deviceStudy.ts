@@ -955,7 +955,14 @@ function claimGroup(data: ClaimData, kind: StudyRowLink["kind"], id: string, own
     }
   }
   const folderIds = new Set(roots.flatMap((root) => (index.treeFolders.get(root) ?? []).filter((folder) => folder.owner === null).map((folder) => folder.id)));
-  return { links, folderIds };
+  const allowed = links.filter((link) => {
+    if (link.kind !== "notes") return true;
+    return ((index.rows.notes.get(link.id) ?? []) as DeviceNote[]).every((note) => {
+      const root = note.folder_id ? index.roots.get(note.folder_id) : undefined;
+      return note.owner !== null || !root || !blocked.has(root);
+    });
+  });
+  return { links: allowed, folderIds };
 }
 
 export function folderWorkFor(data: DeviceStudy, owner: string): boolean {
