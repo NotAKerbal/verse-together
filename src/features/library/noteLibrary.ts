@@ -1,5 +1,6 @@
 import { noteTitleLine } from "../../../convex/noteJournal";
-import { normalizeTag, noteWikiLinks, wikiTitleKey, type NoteVerseRef } from "../../../shared/noteLinks";
+import { normalizeTag, wikiTitleKey, type NoteVerseRef } from "../../../shared/noteLinks";
+import { noteWikiLinks } from "../../../convex/noteMarkdown";
 
 export type LibraryFolder = { id: string; name: string; parentId: string | null };
 

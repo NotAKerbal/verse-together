@@ -2,7 +2,8 @@ import { paginationOptsValidator } from "convex/server";
 import { query } from "./_generated/server";
 import { blocksToMarkdown, inferSourceFromBlocks, noteTitleLine } from "./noteJournal";
 import { getViewerClerkId } from "./utils";
-import { MAX_LINK_LENGTH, noteLinkIndex } from "../shared/noteLinks";
+import { MAX_LINK_LENGTH } from "../shared/noteLinks";
+import { noteLinkIndex } from "./noteMarkdown";
 
 const RESPONSE_BYTES = 8_000_000;
 export const MAX_PAGE = 25;

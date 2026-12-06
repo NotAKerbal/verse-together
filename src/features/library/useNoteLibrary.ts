@@ -5,7 +5,8 @@ import { useMutation, usePaginatedQuery, useQueries, useQuery } from "convex/rea
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { DEFAULT_NOTE_TITLE, markdownExcerpt, noteTitleLine } from "../../../convex/noteJournal";
-import { MAX_LINK_LENGTH, noteLinkIndex, wikiTitleKey, type NoteLinkIndex } from "../../../shared/noteLinks";
+import { MAX_LINK_LENGTH, wikiTitleKey, type NoteLinkIndex } from "../../../shared/noteLinks";
+import { noteLinkIndex } from "../../../convex/noteMarkdown";
 import { useInsightBuilder } from "../insights/InsightBuilderProvider";
 import { searchTerms } from "../../../convex/noteSearch";
 import { deviceStudy, type DeviceNote } from "../notes/deviceStudy";

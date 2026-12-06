@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { maskMarkdown, noteHashtags, noteLinkIndex, noteVerseRefs, noteWikiLinks, wikiLinkMatches, wikiLinkTarget, wikiTitleKey } from "../shared/noteLinks";
+import { wikiLinkMatches, wikiLinkTarget, wikiTitleKey } from "../shared/noteLinks";
+import { maskMarkdown, noteHashtags, noteLinkIndex, noteVerseRefs, noteWikiLinks } from "../convex/noteMarkdown";
 
 describe("note wiki links", () => {
   test("reads [[targets]] once each, ignoring aliases, case and code", () => {
@@ -135,7 +136,7 @@ describe("note link index", () => {
   });
   test("the editor and the index read escaped wiki delimiters the same way", () => {
     const text = "[[A\\|B]] \\[[Plan]] [[Real|shown]]";
-    const matches = wikiLinkMatches(maskMarkdown(text, { code: false }), text);
+    const matches = wikiLinkMatches(maskMarkdown(text), text);
     expect(matches.map(({ target, hasAlias }) => [target, hasAlias])).toEqual([
       ["A|B", false],
       ["Real", true],

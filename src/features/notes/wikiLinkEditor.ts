@@ -5,7 +5,7 @@ import { autocompletion, type CompletionContext, type CompletionResult } from "@
 import type { Extension, Range } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { MAX_LINK_LENGTH, maskMarkdown, wikiLinkMatches } from "../../../shared/noteLinks";
+import { MAX_LINK_LENGTH, maskWithSyntax, wikiLinkMatches } from "../../../shared/noteLinks";
 
 export type WikiLinkHandlers = {
   titles: () => { label: string; target: string; detail?: string }[];
@@ -29,22 +29,6 @@ function inCode(view: EditorView, pos: number): boolean {
   return false;
 }
 
-function withoutCodeRanges(view: EditorView, from: number, to: number, text: string): string {
-  const characters = text.split("");
-  syntaxTree(view.state).iterate({
-    from,
-    to,
-    enter: (node) => {
-      if (!/Code/.test(node.name)) return;
-      for (let position = Math.max(node.from, from); position < Math.min(node.to, to); position++) {
-        if (characters[position - from] !== "\n") characters[position - from] = " ";
-      }
-      return false;
-    },
-  });
-  return characters.join("");
-}
-
 function activeLines(view: EditorView): Set<number> {
   const lines = new Set<number>();
   if (!view.hasFocus) return lines;
@@ -61,7 +45,7 @@ function buildDecorations(view: EditorView): DecorationSet {
   const { doc } = view.state;
   for (const { from, to } of view.visibleRanges) {
     const text = doc.sliceString(from, to);
-    const masked = maskMarkdown(withoutCodeRanges(view, from, to, text), { code: false });
+    const masked = maskWithSyntax(text, from, syntaxTree(view.state));
     for (const link of wikiLinkMatches(masked, text)) {
       const start = from + link.start;
       const end = from + link.end;
