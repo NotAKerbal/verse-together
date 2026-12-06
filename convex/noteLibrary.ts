@@ -7,6 +7,7 @@ import { noteLinkIndex } from "./noteMarkdown";
 
 const RESPONSE_BYTES = 8_000_000;
 const PAGE_PARSE_CHARACTERS = 1_000_000;
+const PAGE_PARAGRAPH_PARSE_COST = 1_000_000;
 export const MAX_PAGE = 25;
 const encoder = new TextEncoder();
 const byteSize = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
@@ -35,7 +36,7 @@ export const listMyNoteIndex = query({
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId))
       .paginate({ ...args.paginationOpts, numItems });
     const rows = [];
-    const budget = { remaining: PAGE_PARSE_CHARACTERS };
+    const budget = { notes: PAGE_PARSE_CHARACTERS, paragraphs: PAGE_PARAGRAPH_PARSE_COST };
     for (const draft of result.page) {
       let markdown = draft.markdownBody;
       let source = draft.source ?? null;

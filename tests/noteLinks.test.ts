@@ -164,14 +164,14 @@ describe("note link index", () => {
   });
   test("a note that needs parsing past a page's budget is left out of that page's index rather than guessed", () => {
     const markdown = "a `[[x]]` b [[z]]";
-    expect(noteLinkIndex(markdown, null, [], { remaining: 0 })).toEqual({ verses: [], links: [], tags: [] });
+    expect(noteLinkIndex(markdown, null, [], { notes: 0, paragraphs: 0 })).toEqual({ verses: [], links: [], tags: [] });
     const source = { kind: "scripture", label: "John 1", href: "/browse/newtestament/john/1", volume: "newtestament", book: "john", chapter: 1 };
-    const kept = noteLinkIndex(markdown, source, ["Study"], { remaining: 0 });
+    const kept = noteLinkIndex(markdown, source, ["Study"], { notes: 0, paragraphs: 0 });
     expect([kept.verses.map((ref) => ref.book), kept.links, kept.tags]).toEqual([["john"], [], ["study"]]);
-    expect(noteLinkIndex("[[plain]] #tag", null, [], { remaining: 0 })).toEqual({ verses: [], links: ["plain"], tags: ["tag"] });
-    const budget = { remaining: 100 };
+    expect(noteLinkIndex("[[plain]] #tag", null, [], { notes: 0, paragraphs: 0 })).toEqual({ verses: [], links: ["plain"], tags: ["tag"] });
+    const budget = { notes: 100, paragraphs: 0 };
     expect(noteLinkIndex(markdown, null, [], budget).links).toEqual(["z"]);
-    expect(budget.remaining).toBe(100 - markdown.length);
+    expect(budget.notes).toBe(100 - markdown.length);
   });
 
   test("backticks in a link's address or title don't start code, and indented code inside a quote is code", () => {
@@ -217,6 +217,7 @@ describe("note link index", () => {
       `[Source](https://example.org "a \` b") [[Prayer]] #study \`x\`\n\n${"Unrelated prose. ".repeat(600)}`,
       '> [Source](https://example.org "a ` b") then\n> [[Prayer]] #study `x`',
       '- [Source](https://example.org "a ` b")\n  [[Prayer]] #study `x`',
+      "> [Source](https://example.org) `example\n-\n> [[Draft]] #draft",
       '[a](https://e.org/x_(y) "t ` u") [[Prayer]] `x`',
     ];
     for (const text of tricky) {
@@ -227,9 +228,18 @@ describe("note link index", () => {
   });
   test("notes with a link and code in each still all index within one page's budget", () => {
     const note = `# Study\n\nRead [John 1](/browse/newtestament/john/1#v-1) and \`compare\` with [[Prayer]] #study.\n\n${"Template prose line.\n".repeat(80)}`;
-    const budget = { remaining: 1_000_000 };
+    const budget = { notes: 1_000_000, paragraphs: 1_000_000 };
     const pages = Array.from({ length: 25 }, () => noteLinkIndex(note, null, [], budget));
     expect(pages.every((index) => index.links.includes("Prayer") && index.tags.includes("study") && index.verses.length === 1)).toBe(true);
+  });
+
+  test("re-reading long paragraphs with links can't push a later short note out of the page", () => {
+    const paragraph = `See [John 1](/browse/newtestament/john/1) and \`code\` ${"word ".repeat(1500)}`;
+    const long = `${paragraph}\n\n${"Prose. ".repeat(300)}`;
+    const budget = { notes: 1_000_000, paragraphs: 1_000_000 };
+    for (let index = 0; index < 5; index++) noteLinkIndex(long, null, [], budget);
+    const short = noteLinkIndex("[[Grace]] #grace `x` [John 1:1](/browse/newtestament/john/1#v-1)", null, [], budget);
+    expect([short.links, short.tags, short.verses.length]).toEqual([["Grace"], ["grace"], 1]);
   });
 
   test("an unfinished link with a long run of spaces doesn't slow the index", () => {

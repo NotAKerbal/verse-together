@@ -19,7 +19,8 @@ const INLINE_BLOCK = /^(?:Paragraph|ATXHeading\d|SetextHeading\d)$/;
 const LINK_BLOCK_LIMIT = 8_000;
 const LINK_PARSE_COST = 25;
 
-export type ParseBudget = { remaining: number };
+export type ParseBudget = { notes: number; paragraphs: number };
+type InlineElement = { type: number; from: number; to: number; children?: InlineElement[] };
 
 function needsParse(markdown: string): boolean {
   return MAY_HOLD_CODE.test(markdown);
@@ -53,6 +54,28 @@ function linkBlocks(markdown: string, tree: MarkdownSyntax): LinkBlock[] {
   return blocks.map((block) => ({ ...block, text: blockText(markdown, tree, block.from, block.to) }));
 }
 
+function blankCode(text: string): string {
+  return text.replace(/[^\n]/g, " ");
+}
+
+function inlineMask(original: string, readable: string): string {
+  const parts: string[] = [];
+  let kept = 0;
+  const visit = (elements: InlineElement[]) => {
+    for (const element of elements) {
+      if (/Code/.test(linkParser.nodeSet.types[element.type].name)) {
+        parts.push(original.slice(kept, element.from), blankCode(original.slice(element.from, element.to)));
+        kept = element.to;
+      } else if (element.children) {
+        visit(element.children);
+      }
+    }
+  };
+  visit(linkParser.parseInline(readable, 0) as unknown as InlineElement[]);
+  parts.push(original.slice(kept));
+  return maskEscapes(parts.join(""));
+}
+
 export function maskMarkdown(markdown: string, budget?: ParseBudget): string {
   if (!needsParse(markdown)) return maskEscapes(markdown);
   const tree = codeParser.parse(markdown);
@@ -62,10 +85,9 @@ export function maskMarkdown(markdown: string, budget?: ParseBudget): string {
   let kept = 0;
   for (const block of linkBlocks(markdown, tree)) {
     const cost = (block.to - block.from) * LINK_PARSE_COST;
-    if (budget && cost > budget.remaining) continue;
-    if (budget) budget.remaining -= cost;
-    const original = markdown.slice(block.from, block.to);
-    parts.push(masked.slice(kept, block.from), maskWithSyntax(original, 0, linkParser.parse(block.text)));
+    if (budget && cost > budget.paragraphs) continue;
+    if (budget) budget.paragraphs -= cost;
+    parts.push(masked.slice(kept, block.from), inlineMask(markdown.slice(block.from, block.to), block.text));
     kept = block.to;
   }
   parts.push(masked.slice(kept));
@@ -91,8 +113,8 @@ export function noteLinkIndex(
   budget?: ParseBudget
 ): NoteLinkIndex {
   if (budget && needsParse(markdown)) {
-    if (markdown.length > budget.remaining) return linkIndexIn("", "", source, tags);
-    budget.remaining -= markdown.length;
+    if (markdown.length > budget.notes) return linkIndexIn("", "", source, tags);
+    budget.notes -= markdown.length;
   }
   return linkIndexIn(markdown, maskMarkdown(markdown, budget), source, tags);
 }
