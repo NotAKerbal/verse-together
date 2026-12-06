@@ -106,3 +106,27 @@ export function watchSelectionGesture(onChange: (active: boolean) => void) {
     window.removeEventListener("keyup", onKeyUp);
   };
 }
+
+const isTouchPointer = (pointerType: unknown) => pointerType === "touch" || pointerType === "pen";
+
+export function suppressNativeSelectionMenu(ownsSelection: (range: Range) => boolean) {
+  let lastPointerType = "";
+
+  const onPointerDown = (event: PointerEvent) => {
+    lastPointerType = event.pointerType;
+  };
+  const onContextMenu = (event: MouseEvent) => {
+    if (!isTouchPointer(lastPointerType) && !isTouchPointer((event as Partial<PointerEvent>).pointerType)) return;
+    const selection = document.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+    if (ownsSelection(selection.getRangeAt(0))) event.preventDefault();
+  };
+
+  document.addEventListener("pointerdown", onPointerDown, true);
+  document.addEventListener("contextmenu", onContextMenu, true);
+
+  return () => {
+    document.removeEventListener("pointerdown", onPointerDown, true);
+    document.removeEventListener("contextmenu", onContextMenu, true);
+  };
+}

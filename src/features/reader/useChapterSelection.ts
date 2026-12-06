@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject, TouchEvent as ReactTouchEvent } from "react";
 import type { VerseActionAnchorRect } from "@/components/VerseActionBar";
-import { watchSelectionGesture } from "@/lib/selectionGesture";
+import { suppressNativeSelectionMenu, watchSelectionGesture } from "@/lib/selectionGesture";
 import { selectionAnchorRect } from "@/lib/selectionPopover";
 import { restoreVerseRange, scriptureClientRects, selectedVerseRanges } from "@/lib/verseSelection";
 import type { VerseTextRange } from "../../../convex/annotationRules";
@@ -423,6 +423,14 @@ export function useChapterSelection({
       }
     };
   }, []);
+
+  useEffect(
+    () =>
+      suppressNativeSelectionMenu(
+        (range) => buildSelectionStateFromRange(range, verseListRef.current, versesRef.current) !== null
+      ),
+    [verseListRef]
+  );
 
   useLayoutEffect(() => {
     const ranges = selectionRestoreRef.current;
