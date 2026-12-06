@@ -13,12 +13,12 @@ function installDocument(selection) {
   const dispatch = (type, event) => listenersFor(type).forEach((listener) => listener(event));
   return {
     listenerCount: () => [...listeners.values()].reduce((count, set) => count + set.size, 0),
-    press: (pointerType, target = lessonWord) => dispatch("pointerdown", { pointerType, target }),
-    lift: () => dispatch("pointerup", {}),
+    press: (pointerType, target = lessonWord, pointerId) => dispatch("pointerdown", { pointerType, target, pointerId }),
+    lift: (pointerId) => dispatch("pointerup", { pointerId }),
     key: (key, shiftKey = false) => dispatch("keydown", { key, shiftKey }),
-    openMenu: (target, pointerType = "") => {
+    openMenu: (target, pointerType = "", pointerId) => {
       let prevented = false;
-      dispatch("contextmenu", { target, pointerType, preventDefault: () => (prevented = true) });
+      dispatch("contextmenu", { target, pointerType, pointerId, preventDefault: () => (prevented = true) });
       return prevented;
     },
   };
@@ -57,7 +57,7 @@ test("the menu after a selection-handle drag is suppressed wherever the handle l
   stop();
 });
 
-test("a handle drag some time after a tap is still treated as a handle drag", (t) => {
+test("without pointer ids, a handle drag some time after a tap is still treated as a handle drag", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const page = installDocument(selectionOf(lessonRange));
   const stop = suppressNativeSelectionMenu(lesson);
@@ -68,7 +68,7 @@ test("a handle drag some time after a tap is still treated as a handle drag", (t
   stop();
 });
 
-test("a long-press that ends just before its menu opens is still a fresh press", (t) => {
+test("without pointer ids, a long-press that ends just before its menu opens is still a fresh press", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const page = installDocument(selectionOf(lessonRange));
   const stop = suppressNativeSelectionMenu(lesson);
@@ -76,6 +76,28 @@ test("a long-press that ends just before its menu opens is still a fresh press",
   page.lift();
   t.mock.timers.tick(100);
   assert.equal(page.openMenu(lessonLink), false);
+  stop();
+});
+
+test("a handle drag onto a link right after a tap on the app's menu is told apart by its pointer id", () => {
+  const page = installDocument(selectionOf(lessonRange));
+  const stop = suppressNativeSelectionMenu(lesson);
+  page.press("touch", lessonWord, 4);
+  page.lift(4);
+  assert.equal(page.openMenu(lessonLink, "mouse", 1), true);
+  stop();
+});
+
+test("a long-press reported with its own pointer id is a fresh press however late its menu opens", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
+  const page = installDocument(selectionOf(lessonRange));
+  const stop = suppressNativeSelectionMenu(lesson);
+  page.press("touch", lessonLink, 5);
+  page.lift(5);
+  t.mock.timers.tick(2000);
+  assert.equal(page.openMenu(lessonLink, "touch", 5), false);
+  page.press("touch", lessonWord, 6);
+  assert.equal(page.openMenu(lessonWord, "touch", 6), true);
   stop();
 });
 

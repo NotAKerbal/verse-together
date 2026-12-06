@@ -121,18 +121,24 @@ export type SelectionMenuOwner = {
   owns: (range: Range) => boolean;
 };
 
+type Press = { target: EventTarget | null; pointerId: number; endedAt: number | null };
+
 export function suppressNativeSelectionMenu({ contains, owns }: SelectionMenuOwner) {
   let lastPointerType = "";
-  let pressedTarget: EventTarget | null = null;
-  let pressEndedAt: number | null = null;
+  let press: Press | null = null;
 
   const onPointerDown = (event: PointerEvent) => {
     lastPointerType = event.pointerType;
-    pressedTarget = event.target;
-    pressEndedAt = null;
+    press = { target: event.target, pointerId: event.pointerId, endedAt: null };
   };
-  const onPointerEnd = () => {
-    if (pressedTarget && pressEndedAt === null) pressEndedAt = Date.now();
+  const onPointerEnd = (event: PointerEvent) => {
+    if (press && press.pointerId === event.pointerId && press.endedAt === null) press.endedAt = Date.now();
+  };
+  const openedByPress = (event: MouseEvent, opener: Press | null) => {
+    if (!opener) return false;
+    const { pointerId } = event as Partial<PointerEvent>;
+    if (typeof pointerId === "number") return pointerId === opener.pointerId;
+    return opener.endedAt === null || Date.now() - opener.endedAt <= PRESS_MENU_GRACE_MS;
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (isContextMenuKey(event)) lastPointerType = "keyboard";
@@ -142,9 +148,8 @@ export function suppressNativeSelectionMenu({ contains, owns }: SelectionMenuOwn
     return !node || !contains(node) || !!node.closest?.(TARGETS_WITH_OWN_MENU);
   };
   const onContextMenu = (event: MouseEvent) => {
-    const freshPress =
-      pressedTarget !== null && (pressEndedAt === null || Date.now() - pressEndedAt <= PRESS_MENU_GRACE_MS);
-    pressedTarget = null;
+    const freshPress = openedByPress(event, press);
+    press = null;
     if (!isTouchPointer(lastPointerType) && !isTouchPointer((event as Partial<PointerEvent>).pointerType)) return;
     if (freshPress && pressHasOwnMenu(event.target)) return;
     const selection = document.getSelection();
