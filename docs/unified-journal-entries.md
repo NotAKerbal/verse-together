@@ -227,8 +227,8 @@ copied into journal entries, and the website no longer shows or edits those fiel
   The same write reserves the device's unowned Library folders (`docs/notes-library.md`), and each uploaded note is
   acknowledged with its account id so its folder filing follows it. Claiming a note one at a time also claims its
   folder and that folder's parents in the same write. A folder holding a note that belongs to another account (or
-  is linked to one) is left for that account, and so are the folder's other notes, so a note and its folder always
-  go to the same account. When a verse or guide note's untouched copy is replaced by newer text, the new copy keeps
+  is linked to one) is left for that account, and so are the folder's other notes and its subfolders, so a note,
+  its folder and the folder's parents always go to the same account. When a verse or guide note's untouched copy is replaced by newer text, the new copy keeps
   the old copy's folder;
   if that write doesn't fit in storage, sync uploads nothing and says there isn't room to start syncing (as before
   this change). Rows that arrive after the reservation are claimed one at a time, just before each upload. Claiming a

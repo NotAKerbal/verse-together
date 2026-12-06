@@ -846,14 +846,32 @@ function linkedFolders(data: ClaimData, links: StudyRowLink[]): DeviceFolder[] {
   return [...folders.values()];
 }
 
+const blockedFolderCache = new WeakMap<ClaimData, Map<string, Set<string>>>();
+
+function foldersBlockedFor(data: ClaimData, owner: string): Set<string> {
+  let byOwner = blockedFolderCache.get(data);
+  if (!byOwner) {
+    byOwner = new Map();
+    blockedFolderCache.set(data, byOwner);
+  }
+  const cached = byOwner.get(owner);
+  if (cached) return cached;
+  const blocked = new Set<string>();
+  for (const note of data.notes) {
+    if (!note.folder_id || note.owner === owner || (note.owner === null && linksClaimableBy(data, "notes", note, owner))) continue;
+    for (const folder of folderChain(data, note.folder_id)) blocked.add(folder.id);
+  }
+  for (const folder of data.folders ?? []) {
+    if (folder.owner !== null && folder.owner !== owner) blocked.add(folder.id);
+  }
+  byOwner.set(owner, blocked);
+  return blocked;
+}
+
 function folderClaimableBy(data: ClaimData, folder: DeviceFolder, owner: string): boolean {
   if (folder.owner !== null) return folder.owner === owner;
-  return data.notes.every(
-    (note) =>
-      !folderChain(data, note.folder_id).some((row) => row.id === folder.id) ||
-      note.owner === owner ||
-      (note.owner === null && linksClaimableBy(data, "notes", note, owner))
-  );
+  const blocked = foldersBlockedFor(data, owner);
+  return !folderChain(data, folder.id).some((row) => blocked.has(row.id));
 }
 
 export function claimableBy(data: ClaimData, kind: StudyRowLink["kind"], row: { id: string; owner: string | null }, owner: string): boolean {

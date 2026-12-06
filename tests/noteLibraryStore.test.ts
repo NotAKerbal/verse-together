@@ -398,6 +398,23 @@ describe("device folders", () => {
     expect(await store.claimExclusive("notes", guest, "alice")).toBeNull();
   });
 
+  test("a child folder stays with its parent when the parent holds another account's note", async () => {
+    const store = newStore();
+    const { id: parent } = store.createFolder("Lessons");
+    store.createFolder("Empty child", parent);
+    const { id: bobs } = store.createNote({ markdownBody: "# Bob's", journalDate: "2026-12-01" });
+    store.assignNoteFolder(bobs, parent);
+    expect(await store.claimExclusive("notes", bobs, "bob")).not.toBeNull();
+
+    await store.reserveAll("alice", () => true);
+    expect(store.getSnapshot().folders?.map((row) => [row.name, row.owner])).toEqual([
+      ["Lessons", "bob"],
+      ["Empty child", null],
+    ]);
+    await store.reserveAll("bob", () => true);
+    expect(store.getSnapshot().folders?.map((row) => row.owner)).toEqual(["bob", "bob"]);
+  });
+
   test("only the records the account confirms leave the device", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;
