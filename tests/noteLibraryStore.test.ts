@@ -398,7 +398,7 @@ describe("device folders", () => {
     expect(await store.claimExclusive("notes", guest, "alice")).toBeNull();
   });
 
-  test("a child folder stays with its parent when the parent holds another account's note", async () => {
+  test("a folder tree goes to one account together, with the note that claimed it", async () => {
     const store = newStore();
     const { id: parent } = store.createFolder("Lessons");
     store.createFolder("Empty child", parent);
@@ -406,13 +406,32 @@ describe("device folders", () => {
     store.assignNoteFolder(bobs, parent);
     expect(await store.claimExclusive("notes", bobs, "bob")).not.toBeNull();
 
-    await store.reserveAll("alice", () => true);
     expect(store.getSnapshot().folders?.map((row) => [row.name, row.owner])).toEqual([
       ["Lessons", "bob"],
-      ["Empty child", null],
+      ["Empty child", "bob"],
     ]);
-    await store.reserveAll("bob", () => true);
+    await store.reserveAll("alice", () => true);
     expect(store.getSnapshot().folders?.map((row) => row.owner)).toEqual(["bob", "bob"]);
+  });
+
+  test("a late note claims its whole folder tree, so an empty child can't become another account's root", async () => {
+    const store = newStore();
+    await store.reserveAll("alice", () => true);
+    const { id: parent } = store.createFolder("Lessons");
+    const { id: child } = store.createFolder("Empty child", parent);
+    const { id: noteId } = store.createNote({ markdownBody: "# Late", journalDate: "2026-12-01" });
+    store.assignNoteFolder(noteId, parent);
+
+    expect(await store.claimExclusive("notes", noteId, "alice")).not.toBeNull();
+    expect(store.getSnapshot().folders?.map((row) => row.owner)).toEqual(["alice", "alice"]);
+    await store.reserveAll("bob", () => true);
+    expect(store.getSnapshot().folders?.map((row) => row.owner)).toEqual(["alice", "alice"]);
+    store.acknowledgeNote(noteId, "alice", "draft-late");
+    const batch = store.folderImportBatch("alice")!;
+    expect(batch.folders.map((row) => [row.id, row.parentDeviceId ?? null])).toEqual([
+      [parent, null],
+      [child, parent],
+    ]);
   });
 
   test("only the records the account confirms leave the device", async () => {

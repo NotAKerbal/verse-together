@@ -123,4 +123,9 @@ describe("note link index", () => {
     expect(index.links).toEqual([]);
     expect(index.tags).toEqual([]);
   });
+  test("an escaped character still ends a tag and still belongs to a link's address", () => {
+    expect(noteHashtags("plant\\.#faith and #hope")).toEqual(["hope"]);
+    const refs = noteVerseRefs("[John 1:1](/browse/newtestament/john/1?view=a\\&b=c#v-1)");
+    expect(refs.map((ref) => [ref.book, ref.chapter, ref.verseStart, ref.href])).toEqual([["john", 1, 1, "/browse/newtestament/john/1?view=a&b=c#v-1"]]);
+  });
 });

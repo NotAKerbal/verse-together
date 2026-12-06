@@ -509,20 +509,24 @@ export class DeviceStudyStore {
   }
   claimOne<K extends "notes" | "annotations" | "highlights">(kind: K, id: string, owner: string): DeviceStudy[K][number] | null {
     this.refresh();
-    const mine = (row: { id: string; owner: string | null }) => row.id === id && (row.owner === null || row.owner === owner);
-    const rows = this.snapshot[kind] as ReadonlyArray<{ id: string; owner: string | null }>;
-    const found = rows.find(mine);
-    if (!found) return null;
-    if (!claimableBy(this.snapshot, kind, found, owner)) return null;
-    const links = [{ kind, id }, ...linkedRows(this.snapshot.noteCopies, kind, id)];
-    const linkedOwners = links.flatMap((link) =>
-      (this.snapshot[link.kind] as ReadonlyArray<{ id: string; owner: string | null }>).filter((row) => row.id === link.id).map((row) => row.owner)
-    );
-    const folderOwners = linkedFolders(this.snapshot, links).map((folder) => folder.owner);
-    if (linkedOwners.includes(null) || folderOwners.includes(null)) {
+    const plan = (data: DeviceStudy) => {
+      const rows = data[kind] as ReadonlyArray<{ id: string; owner: string | null }>;
+      const found = rows.find((row) => row.id === id && (row.owner === null || row.owner === owner));
+      if (!found || !claimableBy(data, kind, found, owner)) return null;
+      const links = [{ kind, id }, ...linkedRows(data.noteCopies, kind, id)];
+      const rowOwners = links.flatMap((link) =>
+        (data[link.kind] as ReadonlyArray<{ id: string; owner: string | null }>).filter((row) => row.id === link.id).map((row) => row.owner)
+      );
+      const folders = folderTrees(data, linkedFolders(data, links)).filter((folder) => folder.owner === null);
+      return { links, folderIds: new Set(folders.map((folder) => folder.id)), unclaimed: rowOwners.includes(null) || folders.length > 0 };
+    };
+    const first = plan(this.snapshot);
+    if (!first) return null;
+    if (first.unclaimed) {
       this.write((data) => {
-        const links = [{ kind, id }, ...linkedRows(data.noteCopies, kind, id)];
-        const folderIds = new Set(linkedFolders(data, links).map((folder) => folder.id));
+        const current = plan(data);
+        if (!current) return data;
+        const { links, folderIds } = current;
         const claimRows = <R extends { id: string; owner: string | null }>(table: "notes" | "annotations" | "highlights", rows: R[]) =>
           rows.map((row) =>
             row.owner === null && links.some((link) => link.kind === table && link.id === row.id)
@@ -846,23 +850,32 @@ function linkedFolders(data: ClaimData, links: StudyRowLink[]): DeviceFolder[] {
   return [...folders.values()];
 }
 
-const blockedFolderCache = new WeakMap<ClaimData, Map<string, Set<string>>>();
+function folderRoot(data: Pick<DeviceStudy, "folders">, folderId: string): string {
+  return folderChain(data, folderId).at(-1)?.id ?? folderId;
+}
 
-function foldersBlockedFor(data: ClaimData, owner: string): Set<string> {
-  let byOwner = blockedFolderCache.get(data);
+function folderTrees(data: ClaimData, folders: DeviceFolder[]): DeviceFolder[] {
+  const roots = new Set(folders.map((folder) => folderRoot(data, folder.id)));
+  return (data.folders ?? []).filter((folder) => roots.has(folderRoot(data, folder.id)));
+}
+
+const blockedTreeCache = new WeakMap<ClaimData, Map<string, Set<string>>>();
+
+function treesBlockedFor(data: ClaimData, owner: string): Set<string> {
+  let byOwner = blockedTreeCache.get(data);
   if (!byOwner) {
     byOwner = new Map();
-    blockedFolderCache.set(data, byOwner);
+    blockedTreeCache.set(data, byOwner);
   }
   const cached = byOwner.get(owner);
   if (cached) return cached;
   const blocked = new Set<string>();
   for (const note of data.notes) {
     if (!note.folder_id || note.owner === owner || (note.owner === null && linksClaimableBy(data, "notes", note, owner))) continue;
-    for (const folder of folderChain(data, note.folder_id)) blocked.add(folder.id);
+    blocked.add(folderRoot(data, note.folder_id));
   }
   for (const folder of data.folders ?? []) {
-    if (folder.owner !== null && folder.owner !== owner) blocked.add(folder.id);
+    if (folder.owner !== null && folder.owner !== owner) blocked.add(folderRoot(data, folder.id));
   }
   byOwner.set(owner, blocked);
   return blocked;
@@ -870,8 +883,7 @@ function foldersBlockedFor(data: ClaimData, owner: string): Set<string> {
 
 function folderClaimableBy(data: ClaimData, folder: DeviceFolder, owner: string): boolean {
   if (folder.owner !== null) return folder.owner === owner;
-  const blocked = foldersBlockedFor(data, owner);
-  return !folderChain(data, folder.id).some((row) => blocked.has(row.id));
+  return !treesBlockedFor(data, owner).has(folderRoot(data, folder.id));
 }
 
 export function claimableBy(data: ClaimData, kind: StudyRowLink["kind"], row: { id: string; owner: string | null }, owner: string): boolean {

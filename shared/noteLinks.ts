@@ -35,7 +35,9 @@ const INLINE_CODE = /(`+)[\s\S]*?\1/g;
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(?:\|[^\[\]\n]*)?\]\]/g;
 const HASHTAG = /(^|[\s(,;])#([\p{L}\p{N}_][\p{L}\p{N}_/-]*)/gu;
 const MARKDOWN_LINK = /\[([^\]\n]*)\]\(<?(\/browse\/[^)\s>]+)>?(?:\s+"[^"]*")?\)/g;
-const ESCAPED_CHARACTER = /\\[!-/:-@[-`{-~]/g;
+const ESCAPED_CHARACTER = /\\([!-/:-@[-`{-~])/g;
+const ESCAPE_BASE = 0xe000;
+const HELD_ESCAPE = /[\ue021-\ue07e]/g;
 const BROWSE_HREF = /^(\/browse\/([^/?#]+)\/([^/?#]+)\/(\d+)(?:\?[^#]*)?)(?:#v-([1-9]\d*))?$/;
 const MAX_TAG_LENGTH = 64;
 export const MAX_LINK_LENGTH = 1000;
@@ -92,14 +94,18 @@ export function withoutCode(markdown: string): string {
 }
 
 function indexableText(markdown: string): string {
-  return withoutCode(markdown).replace(ESCAPED_CHARACTER, " ");
+  return withoutCode(markdown).replace(ESCAPED_CHARACTER, (_, character: string) => String.fromCharCode(ESCAPE_BASE + character.charCodeAt(0)));
+}
+
+function unescaped(text: string): string {
+  return text.replace(HELD_ESCAPE, (held) => String.fromCharCode(held.charCodeAt(0) - ESCAPE_BASE));
 }
 
 export function noteWikiLinks(markdown: string): string[] {
   const seen = new Set<string>();
   const links: string[] = [];
   for (const match of indexableText(markdown).matchAll(WIKI_LINK)) {
-    const target = match[1].trim();
+    const target = unescaped(match[1]).trim();
     const key = wikiTitleKey(target);
     if (!key || target.length > MAX_LINK_LENGTH || seen.has(key)) continue;
     seen.add(key);
@@ -185,7 +191,7 @@ export function noteVerseRefs(markdown: string, source?: ScriptureSource | null)
   const fromSource = refFromSource(source);
   if (fromSource) add(fromSource);
   for (const match of indexableText(markdown).matchAll(MARKDOWN_LINK)) {
-    refsFromBrowseLink(match[2], match[1]).forEach(add);
+    refsFromBrowseLink(unescaped(match[2]), unescaped(match[1])).forEach(add);
   }
   return refs;
 }

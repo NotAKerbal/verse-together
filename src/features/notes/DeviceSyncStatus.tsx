@@ -30,6 +30,7 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
   const importAnnotation = useMutation(api.annotations.upsertVerseAnnotation);
   const importHighlight = useMutation(api.annotations.saveGuideHighlight);
   const logReading = useMutation(api.readingProgress.logReading);
+  const openReading = useMutation(api.insights.openReadingEntry);
   const importFolders = useMutation(api.noteFolders.importDeviceFolders);
   const [syncing, setSyncing] = useState(false);
   const [syncedOnce, setSyncedOnce] = useState(false);
@@ -78,19 +79,22 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
               const note = await deviceStudy.claimExclusive("notes", id, owner, () => !cancelled && ownerRef.current === owner);
               if (!note || cancelled || ownerRef.current !== owner) return;
               const automatic = note.id.replace(/^device-/, "");
-              let imported: { id: unknown };
-              if (untouchedAutoReading(note, automatic) && !note.folder_id) {
-                imported = await logReading({
+              if (untouchedAutoReading(note, automatic)) {
+                const logged = await logReading({
                   source: note.source!,
                   journalDate: note.journal_date!,
                   requestId: automatic,
                   expectedOwner: owner,
                   readAt: note.reading_at ? Date.parse(note.reading_at) : undefined,
                 });
-              } else {
-                const verseAnchor = verseCopyAnchor(deviceStudy.getSnapshot(), note.id);
-                imported = await importNote({ ...deviceNoteImport(note), ...(verseAnchor ? { verseAnchor } : {}), expectedOwner: owner });
+                const entry = note.folder_id ? await openReading({ readingId: logged.id }).catch(() => null) : null;
+                deviceStudy.markUploaded("notes", note);
+                if (entry) deviceStudy.acknowledgeNote(note.id, owner, String(entry.id));
+                else deviceStudy.acknowledge("notes", note.id, owner);
+                return;
               }
+              const verseAnchor = verseCopyAnchor(deviceStudy.getSnapshot(), note.id);
+              const imported = await importNote({ ...deviceNoteImport(note), ...(verseAnchor ? { verseAnchor } : {}), expectedOwner: owner });
               deviceStudy.markUploaded("notes", note);
               deviceStudy.acknowledgeNote(note.id, owner, String(imported.id));
             });
@@ -155,7 +159,7 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
     return () => {
       cancelled = true;
     };
-  }, [ready, ownerId, loaded, attempt, importNote, importAnnotation, importHighlight, logReading, importFolders]);
+  }, [ready, ownerId, loaded, attempt, importNote, importAnnotation, importHighlight, logReading, openReading, importFolders]);
   const waiting = !!ownerId && (hasOwnedRows(deviceData, ownerId) || folderWorkFor(deviceData, ownerId));
   useEffect(() => {
     if (waiting && syncedOnce && ready && loaded && !syncing && !error) retry();
