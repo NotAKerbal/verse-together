@@ -87,7 +87,10 @@ function CopySelection({ text }: { text: string }) {
   };
   return (
     <button type="button" onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onClick={() => void copy()}>
-      <span aria-live="polite">{notice === "copied" ? "Copied" : notice === "failed" ? "Retry" : "Copy"}</span>
+      <span className={styles.copyLabel}>
+        <span aria-hidden="true" className={styles.copyLabelReserve}>Copied</span>
+        <span aria-live="polite">{notice === "copied" ? "Copied" : notice === "failed" ? "Retry" : "Copy"}</span>
+      </span>
     </button>
   );
 }

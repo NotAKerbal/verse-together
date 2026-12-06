@@ -31,6 +31,7 @@ function element(area, ownMenu = false) {
 const lessonWord = element("lesson");
 const lessonLink = element("lesson", true);
 const elsewhere = element("elsewhere");
+const appMenuButton = element("menu", true);
 const lessonRange = { area: "lesson" };
 const selectionOf = (range) => ({ isCollapsed: !range, rangeCount: range ? 1 : 0, getRangeAt: () => range });
 const lesson = { contains: (node) => node.area === "lesson", owns: (range) => range.area === "lesson" };
@@ -106,6 +107,9 @@ test("a stylus long-press on a link keeps its menu even when the menu reports a 
   const stop = suppressNativeSelectionMenu(lesson);
   page.press("pen", lessonLink, 3);
   assert.equal(page.openMenu(lessonLink, "pen", 8), false);
+  page.press("pen", appMenuButton, 3);
+  page.lift(3);
+  assert.equal(page.openMenu(lessonLink, "pen", 8), true);
   page.press("pen", lessonWord, 3);
   page.lift(3);
   assert.equal(page.openMenu(lessonLink, "mouse", 1), true);

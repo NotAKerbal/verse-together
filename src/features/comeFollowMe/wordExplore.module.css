@@ -20,6 +20,19 @@
   overflow-wrap: anywhere;
 }
 
+.copyLabel {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.copyLabel > * {
+  grid-area: 1 / 1;
+}
+
+.copyLabelReserve {
+  visibility: hidden;
+}
+
 .selection button:hover {
   background: var(--surface-button-hover);
 }

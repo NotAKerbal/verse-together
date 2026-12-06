@@ -137,9 +137,11 @@ export function suppressNativeSelectionMenu({ contains, owns }: SelectionMenuOwn
   const openedByPress = (event: MouseEvent, opener: Press | null) => {
     if (!opener) return false;
     const { pointerId, pointerType } = event as Partial<PointerEvent>;
+    const recent = opener.endedAt === null || Date.now() - opener.endedAt <= PRESS_MENU_GRACE_MS;
+    if (typeof pointerId !== "number") return recent;
+    if (pointerId === opener.pointerId) return true;
     const penGesture = opener.pointerType === "pen" && pointerType === "pen";
-    if (typeof pointerId === "number" && !penGesture) return pointerId === opener.pointerId;
-    return opener.endedAt === null || Date.now() - opener.endedAt <= PRESS_MENU_GRACE_MS;
+    return penGesture && recent && opener.target === event.target;
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (isContextMenuKey(event)) lastPointerType = "keyboard";
