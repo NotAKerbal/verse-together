@@ -177,7 +177,7 @@ describe("note link index", () => {
       links: ["Prayer"],
       tags: ["study"],
     });
-    expect(noteWikiLinks('![Art](/a.png "a ` b") [[Seen]]\n\n[ref]: /x "c ` d"\n\n[[Also]]')).toEqual(["Seen", "Also"]);
+    expect(noteWikiLinks('![Art](/a.png "a ` b") [[Seen]]\n\n[ref]: /x "c ` d"\n\n[[Also]] `e`')).toEqual(["Seen", "Also"]);
     expect(noteLinkIndex(">     [[Prayer]] #study")).toEqual({ verses: [], links: [], tags: [] });
     expect(noteWikiLinks(" \t[[Tabbed]]")).toEqual([]);
   });
@@ -201,6 +201,13 @@ describe("note link index", () => {
       "A `\n\n[[Keep]] #keep\n\nB `",
       "<!-- \\[[Plan]] --> [[Real]]",
       "x](a `[[Hidden]]` c) [[Shown]]",
+      "[John 1:1]: See `[[Draft]]` for context. [[Real]]",
+      "\\[a](b `[[Draft]]` c) [[Real]]",
+      "[a](See `[[Draft]]` here) [[Real]]",
+      "-     [[Prayer]] #study",
+      "> 1.     [[Prayer]] #study",
+      '[x]: /url "a ` b"\n\n[[After]] `c`',
+      '[Source](<https://example.org/a b> "t ` u") [[Prayer]] `x`',
     ];
     for (const text of tricky) {
       const editor = maskWithSyntax(text, 0, parser.parse(text));

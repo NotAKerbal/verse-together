@@ -12,9 +12,9 @@ import {
 } from "../shared/noteLinks";
 
 const codeParser = parser.configure({ remove: ["Link", "Image", "LinkEnd", "Emphasis"] });
-const MAY_HOLD_CODE = /`|~~~|\t|^[> ]*? {4}/m;
-const LINK_TAIL = /\[[^[\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
-const REFERENCE_DEFINITION = /^ {0,3}(?:> ?)*\[[^\]\n]+\]:[^\n]*/gm;
+const MAY_HOLD_CODE = /`|~~~|\t|^[> \-*+.)\d]*? {4}/m;
+const LINK_TAIL =
+  /(?<!\\)\[[^[\]\n]*\]\(\s*(?:<[^<>\n]*>|[^\s()<>]*(?:\([^\s()]*\)[^\s()<>]*)*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)/g;
 const NO_INDEX: NoteLinkIndex = { verses: [], links: [], tags: [] };
 
 export type ParseBudget = { remaining: number };
@@ -25,9 +25,7 @@ function withoutBackticksAfter(match: string, marker: string): string {
 }
 
 function linkSafe(markdown: string): string {
-  return markdown
-    .replace(LINK_TAIL, (match) => withoutBackticksAfter(match, "]("))
-    .replace(REFERENCE_DEFINITION, (match) => withoutBackticksAfter(match, "]:"));
+  return markdown.replace(LINK_TAIL, (match) => withoutBackticksAfter(match, "]("));
 }
 
 function needsParse(markdown: string): boolean {
