@@ -40,6 +40,10 @@ Final prompt:
 
 Used for the Hosea 1–6; 10–14; Joel week, for its olive trees and terraced fields (Hosea 14:6; 10:12). The existing generated asset is reused unchanged: no new generation, AI edits, or new file. It is the same image as the fallback cover, given its own entry with a lesson-specific alt text and CSS focus 15% 45%; the 2.4:1, 16:9, 1.35:1, 1:1 and 4:5 crops were checked and keep the olive tree and path in frame. No people and no depiction of the Savior.
 
+### zion-dawn.webp (reused for December 7, 2026)
+
+Used for the Haggai 1–2; Zechariah 1–4; 7–14 week, for its hilltop city of pale stone at dawn (Zechariah 8:3–5). The existing generated asset (1536×1024, 487,524 bytes, SHA-256 `c55f86bdc2b3a8e43e817c43c1f6b465193cdc881fd286d2052407c8ffd715c1`) is reused unchanged: no new generation, AI edits, or new file. It keeps its October 12 entry and gains its own entry with a lesson-specific alt text and CSS focus 100% 45%; the 2.4:1, 16:9, 3:2, 1.35:1, 1:1 and 4:5 crops were checked and keep the city and the large building on its heights in frame (the olive tree is cut at 1:1 and 4:5). It is a devotional landscape, not a reconstruction of Jerusalem or its temple in Haggai's and Zechariah's day: the city walls were not rebuilt until Nehemiah, so the alt text names neither the city nor the building. No people and no depiction of the Savior.
+
 ## Historical painting covers
 
 ### rembrandt-jeremiah.webp

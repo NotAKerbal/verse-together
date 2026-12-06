@@ -43,7 +43,8 @@ const SOURCE_FILES = {
   "content/cfm/2026-11-16-hosea-1-6-10-14-joel.md": ["5284a088f0fe3b6d404e7ebab849e60d4240f23968812cba516d5593bbaf5f0c", 171522],
   "content/cfm/2026-11-23-amos-obadiah-jonah.md": ["5bc5cce39bc1f459b23f3b30abba906ed4a09734f031d93cdd7fcc146f00270c", 153738],
   "content/cfm/2026-11-30-micah-nahum-habakkuk-zephaniah.md": ["b3a90294a03a5d0649e3c3100179e28e79131f91dc8749347317d859b46dc743", 209434],
-  "content/cfm/guides.json": ["bc461ea06c64ca05c48eb8d324c4c201c0f4deab2ead9598524614c010e92423", 6146],
+  "content/cfm/2026-12-07-haggai-zechariah.md": ["f7c3230000d4186661a6edbc3899dbdaa7779554568d8c7ff4d74354814e98ec", 197381],
+  "content/cfm/guides.json": ["1a9075ff5a6068ab8895bf1af16a9aa1c9731bdb382fd93ad8530ccc717d469e", 6998],
   "public/cfm/art/bloch-gethsemane.webp": ["662fae8d460212a7463c5ac3a8eaedd9baef03fa6ef08604eeb4de00f19ce1a2", 71832],
   "public/cfm/art/tissot-good-shepherd.webp": ["c12267233200e7b1a19bc7712a231282d390f1ad1ef26d0e9a506eab802bf463", 49526],
 };
@@ -60,6 +61,7 @@ const daniel = parsed.get("2026-11-09-daniel-1-7");
 const hosea = parsed.get("2026-11-16-hosea-1-6-10-14-joel");
 const amos = parsed.get("2026-11-23-amos-obadiah-jonah");
 const micah = parsed.get("2026-11-30-micah-nahum-habakkuk-zephaniah");
+const haggai = parsed.get("2026-12-07-haggai-zechariah");
 
 test("scripture-first fragments retain every reader byte, anchor, source, and artwork in source order", () => {
   for (const guide of parsed.values()) {
@@ -194,7 +196,7 @@ test("every guide splits into introduction, reader, and closing sections, losing
   const closes = (html) => (html.match(/<\/section>/g) ?? []).length;
   const opens = (guide, chapter, item) =>
     `<section class="cfm-section" data-kind="chapter" data-chapter="${chapter}" aria-labelledby="${item.id}">`;
-  assert.equal(parsed.size, 10);
+  assert.equal(parsed.size, 11);
   for (const guide of parsed.values()) {
     const name = guide.title;
     const parts = { introduction: guide.introductionHtml, reader: guide.readerHtml, closing: guide.closingHtml };
@@ -1302,5 +1304,62 @@ test("the November 30 guide pairs Micah 1–7, Nahum 1–3, Habakkuk 1–3 and Z
     assert.ok(bookKeys.size > 0, book);
     for (const key of bookKeys) assert.ok(keys.includes(key), `${book} ${key}`);
   }
+  assert.ok(locals.length > 0, `${locals.length} local links`);
+});
+
+test("the December 7 guide pairs Haggai 1–2 and Zechariah 1–4 and 7–14, covering each of their 223 verses once", () => {
+  const bundle = oldTestament();
+  const { entries } = haggai.range;
+  const zechariah = [1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14].map((chapter) => rangeKey(1, chapter));
+  assert.equal(getComeFollowMeWeekByStart("2026-12-07").block, "Haggai 1–2; Zechariah 1–4; 7–14");
+  assert.equal(guides.find((guide) => guide.slug === "2026-12-07-haggai-zechariah").scripture, "Haggai 1–2; Zechariah 1–4; 7–14");
+  const expected = [1, 2].map((chapter) => ["Haggai", chapter]).concat([1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14].map((chapter) => ["Zechariah", chapter]));
+  assert.deepEqual(entries.map((entry) => [entry.book, entry.chapter]), expected);
+  assert.deepEqual(haggai.range.chapters, [1, 2, ...zechariah]);
+  for (const chapter of [5, 6]) assert.ok(!haggai.range.chapters.includes(rangeKey(1, chapter)), `Zechariah ${chapter}`);
+  assert.deepEqual(haggai.readerSections.filter((section) => section.chapter != null).map((section) => section.chapter), haggai.range.chapters);
+  for (const section of haggai.readerSections) {
+    for (const block of section.blocks) {
+      if (block.passage) assert.equal(block.passage.chapter, section.chapter, block.id);
+    }
+  }
+  for (const entry of entries) {
+    const item = haggai.toc.find((toc) => toc.kind === "chapter" && toc.book === entry.book && Number(toc.number) === entry.chapter);
+    assert.ok(item, `${entry.book} ${entry.chapter}`);
+    assert.equal(item.part, "reader", `${entry.book} ${entry.chapter}`);
+  }
+  const paired = Array.from(haggai.html.matchAll(/<section class="cfm-section" data-kind="chapter" data-chapter="(\d+)"/g), (match) => Number(match[1]));
+  assert.deepEqual(paired, entries.map((entry) => entry.key));
+  assert.equal(haggai.html, haggai.introductionHtml + haggai.readerHtml + haggai.closingHtml);
+  for (const outside of [haggai.introductionHtml, haggai.closingHtml]) {
+    assert.ok(!/data-chapter="\d+" aria-labelledby/.test(outside));
+    assert.ok(!outside.includes("data-cfm-passage"));
+  }
+  assert.equal(haggai.passages.length, 72);
+  const counts = entries.map((entry) => verseCount(bundle, entry.book, entry.chapter));
+  assert.deepEqual(counts, [15, 23, 21, 13, 10, 14, 14, 23, 17, 12, 17, 14, 9, 21]);
+  assert.equal(counts.reduce((sum, count) => sum + count, 0), 223);
+  const covered = new Map();
+  for (const passage of haggai.passages) {
+    const index = entries.findIndex((entry) => entry.key === passage.chapter);
+    assert.ok(index >= 0, passage.id);
+    assert.ok(passage.first >= 1 && passage.last >= passage.first && passage.last <= counts[index], passage.id);
+    assert.ok(haggai.readerHtml.includes(` id="${passage.id}"`), passage.id);
+    for (let verse = passage.firstHalf === "b" ? passage.first + 1 : passage.first; verse <= passage.last; verse += 1) {
+      const name = `${entries[index].slug} ${entries[index].chapter}:${verse}`;
+      covered.set(name, (covered.get(name) ?? 0) + 1);
+    }
+  }
+  entries.forEach((entry, index) => {
+    for (let verse = 1; verse <= counts[index]; verse += 1) {
+      assert.equal(covered.get(`${entry.slug} ${entry.chapter}:${verse}`), 1, `${entry.book} ${entry.chapter}:${verse}`);
+    }
+  });
+  assert.equal(covered.size, 223);
+  const locals = Array.from(haggai.html.matchAll(/data-cfm-local href="#([^"]+)" data-chapter="(\d+)"/g), ([, anchor, key]) => [anchor, Number(key)]);
+  for (const [anchor, key] of locals) assert.equal(parseRangeAnchor(anchor, entries)?.chapter, key, anchor);
+  const zechariahKeys = new Set(locals.filter(([anchor]) => anchor.startsWith("scripture-zechariah-")).map(([, key]) => key));
+  assert.ok(zechariahKeys.size > 0);
+  for (const key of zechariahKeys) assert.ok(zechariah.includes(key), `zechariah ${key}`);
   assert.ok(locals.length > 0, `${locals.length} local links`);
 });
