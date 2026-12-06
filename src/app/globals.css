@@ -740,7 +740,8 @@ mark {
 }
 
 /* Log opens the shared Log and Notes panel; it stays pressed while the panel shows Log. */
-.reader-toolbar-log[aria-expanded="true"] {
+.reader-toolbar-log[aria-expanded="true"],
+.reader-toolbar-log[aria-expanded="true"]:hover:not(:disabled) {
   background: var(--surface-button-active);
   color: var(--surface-button-active-text);
 }
@@ -956,42 +957,34 @@ a.reader-toolbar-crumb {
   gap: 1.5rem;
 }
 
-@media (min-width: 1024px) {
-  body:has([data-notes-panel="reader"]) {
-    --reader-notes-width: 440px;
-    --reader-notes-measure: var(--reader-comfortable-measure);
-    --reader-notes-inset: max(2rem, calc((100% - var(--reader-notes-measure) - var(--reader-notes-width) - 2rem) / 2));
+@media (min-width: 64rem) {
+  body {
+    --journal-panel-default: 440px;
+    --journal-panel-max: max(20rem, min(60rem, calc(100vw - 30rem)));
+    --journal-panel-width: clamp(20rem, var(--journal-panel-chosen, var(--journal-panel-default)), var(--journal-panel-max));
   }
 
-  body:has([data-notes-panel="reader"]):has(.reader-column[data-comparing="true"]) {
-    --reader-notes-measure: var(--reader-comparison-measure);
+  body:has(.reader-layout[data-sidebar-open="true"]) {
+    --journal-panel-max: max(20rem, min(60rem, calc(100vw - 60rem)));
   }
 
-  body:has([data-notes-panel="reader"]):has(.reader-layout[data-sidebar-open="true"]) {
-    --reader-notes-measure: 72rem;
+  body:has([data-notes-panel]) .app-main {
+    padding-right: calc(var(--journal-panel-width) + 2rem);
   }
 
-  body:has([data-notes-panel="reader"]):has(.reader-column[data-text-width="wide"]) {
-    --reader-notes-measure: var(--shell-max-width-wide);
+  :root body:has([data-notes-panel]) .app-main:has([data-lesson-page]) {
+    padding-right: var(--journal-panel-width);
   }
 
-  body:has([data-notes-panel="reader"]):has(.reader-column[data-text-width="full"]) {
-    --reader-notes-measure: 100%;
-  }
-
-  body:has([data-notes-panel="reader"]) .app-main {
-    padding-left: var(--reader-notes-inset);
-    padding-right: calc(var(--reader-notes-inset) + var(--reader-notes-width) + 2rem);
-  }
-
-  [data-notes-panel="reader"] {
-    right: var(--reader-notes-inset);
+  body:has(.journal-panel-resizer[data-dragging="true"]) {
+    cursor: col-resize;
+    user-select: none;
   }
 }
 
-@media (min-width: 1280px) {
-  body:has([data-notes-panel="reader"]) {
-    --reader-notes-width: 480px;
+@media (min-width: 80rem) {
+  body {
+    --journal-panel-default: 480px;
   }
 }
 
@@ -2686,7 +2679,7 @@ a.reader-toolbar-crumb {
 .selection-popover {
   position: fixed;
   z-index: 40;
-  width: min(calc(100vw - 1.5rem), 27.5rem);
+  width: min(calc(100vw - 1.5rem), 22rem);
   max-height: calc(100dvh - 100px);
   visibility: hidden;
   font-family: var(--font-dm-sans), sans-serif;
@@ -2701,7 +2694,9 @@ a.reader-toolbar-crumb {
   display: flex;
   flex-direction: column;
   max-height: inherit;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--surface-border);
   border-radius: 20px;
   background: var(--surface-card-strong);
@@ -2713,14 +2708,13 @@ a.reader-toolbar-crumb {
 
 .selection-popover[data-placement="bottom"] .selection-card { transform-origin: top center; }
 
-/* Top row: the reader's mark presets (account settings choose them) and the close button. */
-.selection-quickbar {
+.selection-markbar {
   display: flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 6px 2px 10px;
+  gap: 6px;
+  padding: 6px 4px 4px 8px;
 }
 
 .selection-quickmarks {
@@ -2728,15 +2722,13 @@ a.reader-toolbar-crumb {
   min-width: 0;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
-
-/* With no presets chosen in account settings, only the close button is left, at the right. */
-.selection-quickbar[data-empty="true"] { justify-content: flex-end; padding-block: 2px 0; }
 
 .selection-quickmarks[aria-busy="true"] { cursor: progress; }
 
-.selection-preset {
+.selection-preset,
+.selection-more-marks {
   display: inline-flex;
   width: 36px;
   height: 36px;
@@ -2748,19 +2740,30 @@ a.reader-toolbar-crumb {
   transition: background-color 140ms ease, box-shadow 140ms ease;
 }
 
-.selection-preset:hover:not([aria-disabled="true"]) { background: var(--surface-card-soft); }
+.selection-preset:hover:not([aria-disabled="true"]),
+.selection-more-marks:hover { background: var(--surface-card-soft); }
 .selection-quickmarks[data-status="loading"] .selection-preset { opacity: 0.55; cursor: progress; }
-
-/* Every selected verse has this mark: a full ring. Only some do: a thin one. */
 .selection-preset[aria-pressed="true"] { background: var(--surface-card-soft); box-shadow: inset 0 0 0 2px var(--foreground); }
 .selection-preset[aria-pressed="mixed"] { box-shadow: inset 0 0 0 1px var(--foreground-soft); }
 
+.selection-more-marks { color: var(--foreground-soft); box-shadow: inset 0 0 0 1px var(--surface-border); }
+.selection-more-marks svg { width: 16px; height: 16px; }
+.selection-more-marks[aria-expanded="true"] { background: var(--surface-card-soft); color: var(--foreground); box-shadow: inset 0 0 0 1px var(--foreground-soft); }
+
+.selection-marks-blocked { min-width: 0; margin: 0; padding-inline: 6px; color: var(--foreground-soft); font-size: 12px; line-height: 1.35; }
+
 .selection-quick-error {
   margin: 0;
-  padding: 0 18px 4px;
+  padding: 0 14px 6px;
   color: var(--accent-rubric);
   font-size: 12px;
   line-height: 1.4;
+}
+
+.selection-quick-error a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 .selection-dismiss {
@@ -2778,164 +2781,98 @@ a.reader-toolbar-crumb {
 .selection-dismiss svg { width: 17px; height: 17px; }
 .selection-dismiss:hover { background: var(--surface-card-soft); color: var(--foreground); }
 
-/* The Annotate panel: in the menu, in place of its actions (Back returns to them). */
-.selection-annotate { display: flex; min-height: 0; flex-direction: column; }
-.selection-annotate-bar { justify-content: flex-start; padding-inline-start: 6px; }
-
-.selection-back {
-  display: inline-flex;
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  color: var(--foreground-soft);
-  cursor: pointer;
-}
-
-.selection-back svg { width: 19px; height: 19px; }
-.selection-back:hover { background: var(--surface-card-soft); color: var(--foreground); }
-
-.selection-annotate-title { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; }
-
-.selection-annotate-body {
+.selection-custom {
   display: grid;
-  gap: 14px;
-  padding: 2px 14px 12px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  flex-shrink: 0;
+  gap: 10px;
+  padding: 4px 12px 12px;
 }
 
-.selection-annotate-body[aria-busy="true"] { cursor: progress; }
-.selection-annotate-section { display: grid; min-width: 0; gap: 7px; }
+.selection-custom[aria-busy="true"] { cursor: progress; }
 
-.selection-annotate-label {
-  margin: 0;
-  color: var(--foreground-soft);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  line-height: 1.3;
-  text-transform: uppercase;
-}
-
-.selection-annotate-presets { display: flex; flex-wrap: wrap; gap: 6px; }
-
-.selection-annotate-preset,
-.selection-annotate-apply {
+.selection-custom-apply {
   display: inline-flex;
+  width: fit-content;
   max-width: 100%;
   min-height: 40px;
   align-items: center;
   gap: 7px;
   padding: 4px 12px 4px 5px;
-  border: 1px solid var(--surface-border);
+  border: 1px solid var(--foreground-soft);
   border-radius: 10px;
   font-size: 12px;
+  font-weight: 600;
   line-height: 1.3;
   text-align: left;
   cursor: pointer;
-  transition: background-color 140ms ease, box-shadow 140ms ease;
+  transition: background-color 140ms ease;
 }
 
-.selection-annotate-preset-label { min-width: 0; overflow-wrap: anywhere; }
-.selection-annotate-preset:hover:not([aria-disabled="true"]),
-.selection-annotate-apply:hover:not([aria-disabled="true"]) { background: var(--surface-card-soft); }
-.selection-annotate-preset[aria-pressed="true"] { background: var(--surface-card-soft); box-shadow: inset 0 0 0 1px var(--foreground); border-color: var(--foreground); }
-.selection-annotate-preset[aria-pressed="mixed"] { border-color: var(--foreground-soft); }
+.selection-custom-apply:hover:not([aria-disabled="true"]) { background: var(--surface-card-soft); }
+.selection-custom[data-status="loading"] .selection-custom-apply,
+.selection-custom-apply[aria-disabled="true"] { opacity: 0.55; cursor: progress; }
 
-.selection-annotate-apply-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.selection-annotate-apply { border-color: var(--foreground-soft); font-weight: 600; }
-.selection-annotate-state { color: var(--foreground-soft); font-size: 11px; line-height: 1.35; }
-
-.selection-annotate-body[data-status="loading"] :is(.selection-annotate-preset, .selection-annotate-apply) { opacity: 0.55; cursor: progress; }
-.selection-annotate-empty { margin: 0; color: var(--foreground-soft); font-size: 12px; line-height: 1.4; }
-
-.selection-annotate-note { min-height: 58px; border-color: var(--surface-border); }
-.selection-annotate-note[aria-disabled="true"] { color: var(--foreground-soft); cursor: not-allowed; }
-.selection-annotate-note[aria-disabled="true"]:hover { background: transparent; border-color: var(--surface-border); }
-.selection-annotate-note[aria-disabled="true"]:hover .selection-action-icon { transform: none; color: inherit; }
+.selection-saved { display: grid; min-width: 0; gap: 6px; }
+.selection-saved-label { margin: 0; color: var(--foreground-soft); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; line-height: 1.3; text-transform: uppercase; }
+.selection-saved-hint { margin: 0; color: var(--foreground-soft); font-size: 12px; line-height: 1.4; }
 
 .selection-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  padding: 6px 10px 12px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 4px 6px 6px;
+  border-top: 1px solid var(--rule);
 }
 
 .selection-action {
   display: flex;
-  min-height: 70px;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 10px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
-}
-
-.selection-action:hover:not(:disabled) { background: var(--surface-card-soft); border-color: var(--surface-border); }
-.selection-action:active:not(:disabled) { background: var(--surface-button-hover); }
-.selection-action:disabled { color: var(--foreground-soft); cursor: not-allowed; }
-
-.selection-action-icon {
-  display: inline-flex;
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
+  min-width: 0;
+  min-height: 54px;
+  flex: 1 1 0;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--surface-border);
+  gap: 3px;
+  padding: 6px 4px;
   border-radius: 10px;
-  background: var(--surface-card);
-  transition: color 140ms ease, background-color 140ms ease, transform 140ms ease;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
-.selection-action-icon svg { width: 19px; height: 19px; }
-.selection-action:hover:not(:disabled) .selection-action-icon { transform: translateY(-1px); color: var(--accent-rubric); }
-.selection-action-label { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
-.selection-action-title { font-size: 13px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.selection-action-description { display: -webkit-box; overflow: hidden; color: var(--foreground-soft); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.selection-action svg { width: 19px; height: 19px; }
+.selection-action:hover:not(:disabled) { background: var(--surface-card-soft); }
+.selection-action:hover:not(:disabled) svg { color: var(--accent-rubric); }
+.selection-action:disabled { color: var(--foreground-soft); cursor: progress; }
+.selection-action[aria-expanded="true"] { background: var(--surface-card-soft); }
+.selection-action[data-notice="copied"] { color: var(--accent-rubric); }
 
-.selection-action[data-featured="true"] {
-  border-color: color-mix(in srgb, var(--accent-rubric) 18%, var(--surface-border));
-  background: color-mix(in srgb, var(--accent-rubric) 5%, var(--surface-card-strong));
-}
-
-.selection-action[data-featured="true"] .selection-action-icon {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--accent-rubric) 10%, var(--surface-card-strong));
-  color: var(--accent-rubric);
-}
-
-.selection-action[data-featured="true"]:hover {
-  border-color: var(--accent-rubric-line);
-  background: color-mix(in srgb, var(--accent-rubric) 9%, var(--surface-card-strong));
-}
-
-.selection-card-footer {
-  display: flex;
-  min-height: 45px;
+.selection-more {
+  display: grid;
   flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 16px 0 10px;
+  gap: 2px;
+  padding: 4px 6px 6px;
   border-top: 1px solid var(--rule);
-  background: var(--surface-card);
 }
 
-.selection-copy { display: inline-flex; min-height: 44px; align-items: center; gap: 7px; padding: 0 8px; border-radius: 8px; font-size: 12px; font-weight: 500; cursor: pointer; }
-.selection-copy svg { width: 15px; height: 15px; }
-.selection-copy:hover { color: var(--accent-rubric); }
-.selection-copy[data-notice="copied"] { color: var(--accent-rubric); }
-.selection-footer-reference { min-width: 0; margin: 0; font-family: var(--font-serif-text); font-size: 15px; font-weight: 500; line-height: 1.3; text-align: right; overflow-wrap: anywhere; }
+.selection-more-item {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.selection-more-item svg { width: 18px; height: 18px; color: var(--foreground-soft); }
+.selection-more-item:hover { background: var(--surface-card-soft); }
+.selection-more-item:hover svg { color: var(--accent-rubric); }
 
 .selection-popover :is(button, a):focus-visible { outline: 2px solid var(--accent-rubric); outline-offset: -2px; }
 
@@ -2961,19 +2898,13 @@ a.reader-toolbar-crumb {
 }
 
 @media (max-width: 639px) {
-  .selection-popover { max-height: calc(100dvh - 188px); }
-  .selection-annotate-body { padding-inline: 10px; }
-  .selection-action { gap: 8px; padding-inline: 8px; }
-  .selection-action-icon { width: 30px; height: 30px; border-radius: 9px; }
-  .selection-action-title { font-size: 12px; }
-  .selection-action-description { font-size: 10px; }
+  .selection-popover { max-height: max(min(15rem, calc(100dvh - 1.5rem)), calc(100dvh - 188px)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .selection-popover, .selection-action, .selection-action-icon, .selection-preset,
-  .selection-annotate-preset, .selection-annotate-apply, .mark-picker-kind, .mark-picker-color { transition: none; }
+  .selection-popover, .selection-action, .selection-preset, .selection-more-marks,
+  .selection-custom-apply, .mark-picker-kind, .mark-picker-color { transition: none; }
   .selection-card { animation: none; }
-  .selection-action:hover:not(:disabled) .selection-action-icon { transform: none; }
 }
 
 /*

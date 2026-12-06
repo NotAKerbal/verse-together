@@ -46,6 +46,7 @@ export default function NotesSheet({
     document.body.style.overflow = "hidden";
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
         onCloseRef.current();
         return;
       }

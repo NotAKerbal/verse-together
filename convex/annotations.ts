@@ -1,6 +1,6 @@
-import { v } from "convex/values";
+import { v, type ObjectType } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type MutationCtx } from "./_generated/server";
 import { getViewerClerkId, requireClerkId } from "./utils";
 import {
   annotationProblem,
@@ -26,6 +26,13 @@ import {
 } from "./annotationRules";
 import { findDeviceImportReceipt, recordDeviceImportReceipt } from "./deviceImports";
 import { markColorValidator, verseTextMarkValidator, verseTextRangeValidator } from "./markValidators";
+
+const EARLIEST_DEVICE_TIME = Date.UTC(2024, 0, 1);
+
+function importedCreatedAt(deviceImportId: string | undefined, deviceCreatedAt: number | undefined, now: number): number {
+  if (!deviceImportId || deviceCreatedAt === undefined || !Number.isFinite(deviceCreatedAt)) return now;
+  return Math.min(now, Math.max(EARLIEST_DEVICE_TIME, deviceCreatedAt));
+}
 
 function toIso(ts: number): string {
   return new Date(ts).toISOString();
@@ -98,6 +105,7 @@ export const upsertVerseAnnotation = mutation({
     textMarks: v.optional(v.array(verseTextMarkValidator)),
     deviceImportId: v.optional(v.string()),
     deviceImportOwner: v.optional(v.string()),
+    deviceCreatedAt: v.optional(v.number()),
     volume: v.string(),
     book: v.string(),
     chapter: v.number(),
@@ -189,8 +197,8 @@ export const upsertVerseAnnotation = mutation({
       highlightColor: args.highlightColor,
       underline: underline || undefined,
       underlineColor,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: importedCreatedAt(args.deviceImportId, args.deviceCreatedAt, now),
+      updatedAt: importedCreatedAt(args.deviceImportId, args.deviceCreatedAt, now),
     });
     if (args.deviceImportId) {
       await recordDeviceImportReceipt(ctx, clerkId, args.deviceImportId, id);
@@ -345,58 +353,67 @@ function sameGuideAnnotation(
   );
 }
 
+export const saveGuideHighlightArgs = {
+  deviceImportId: v.optional(v.string()),
+  deviceImportOwner: v.optional(v.string()),
+  deviceCreatedAt: v.optional(v.number()),
+  ...guideAnchorArgs,
+  highlightColor: v.optional(markColorValidator),
+  underlineColor: v.optional(markColorValidator),
+  body: v.optional(v.string()),
+};
+
+export async function saveGuideHighlightFor(ctx: MutationCtx, clerkId: string, args: ObjectType<typeof saveGuideHighlightArgs>) {
+  if (args.deviceImportId) {
+    const existingRecordId = await findDeviceImportReceipt(ctx, clerkId, args.deviceImportId, args.deviceImportOwner);
+    if (existingRecordId) return { id: existingRecordId };
+  }
+  const problem = guideHighlightProblem(args) ?? guidePatchProblem(args);
+  if (problem) throw new Error(problem);
+  const rows = await ctx.db
+    .query("guideHighlights")
+    .withIndex("by_user_guide", (q) => q.eq("clerkId", clerkId).eq("guide", args.guide))
+    .collect();
+  const now = Date.now();
+  const existing = rows.find((row) => sameGuideAnchor(row, args));
+  const incoming = { body: args.body, highlightColor: args.highlightColor, underlineColor: args.underlineColor };
+  if (existing) {
+    const imported = mergeGuideImport(existing, incoming);
+    const next = !args.deviceImportId
+      ? applyGuidePatch(existing, incoming)
+      : !normalizeAnnotationBody(incoming.body ?? "")
+        ? { ...imported, body: existing.body ?? "" }
+        : imported;
+    const bodyProblem = annotationProblem(next.body, next.highlightColor, !!next.underlineColor);
+    if (bodyProblem) throw new Error(bodyProblem);
+    if (!sameGuideAnnotation(existing, next)) {
+      await ctx.db.patch(existing._id, { ...guideAnnotationFields(next), updatedAt: now });
+    }
+    if (args.deviceImportId) {
+      await recordDeviceImportReceipt(ctx, clerkId, args.deviceImportId, existing._id);
+    }
+    return { id: existing._id };
+  }
+  const next = applyGuidePatch(null, incoming);
+  const emptyProblem = annotationProblem(next.body, next.highlightColor, !!next.underlineColor);
+  if (emptyProblem) throw new Error(emptyProblem);
+  if (rows.length >= GUIDE_HIGHLIGHTS_PER_GUIDE) throw new Error("Too many highlights in this guide");
+  const id = await ctx.db.insert("guideHighlights", {
+    clerkId,
+    ...guideAnchor(args),
+    ...guideAnnotationFields(next),
+    createdAt: importedCreatedAt(args.deviceImportId, args.deviceCreatedAt, now),
+    updatedAt: importedCreatedAt(args.deviceImportId, args.deviceCreatedAt, now),
+  });
+  if (args.deviceImportId) {
+    await recordDeviceImportReceipt(ctx, clerkId, args.deviceImportId, id);
+  }
+  return { id };
+}
+
 export const saveGuideHighlight = mutation({
-  args: {
-    deviceImportId: v.optional(v.string()),
-    deviceImportOwner: v.optional(v.string()),
-    ...guideAnchorArgs,
-    highlightColor: v.optional(markColorValidator),
-    underlineColor: v.optional(markColorValidator),
-    body: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const clerkId = await requireClerkId(ctx);
-    if (args.deviceImportId) {
-      const existingRecordId = await findDeviceImportReceipt(ctx, clerkId, args.deviceImportId, args.deviceImportOwner);
-      if (existingRecordId) return { id: existingRecordId };
-    }
-    const problem = guideHighlightProblem(args) ?? guidePatchProblem(args);
-    if (problem) throw new Error(problem);
-    const rows = await ctx.db
-      .query("guideHighlights")
-      .withIndex("by_user_guide", (q) => q.eq("clerkId", clerkId).eq("guide", args.guide))
-      .collect();
-    const now = Date.now();
-    const existing = rows.find((row) => sameGuideAnchor(row, args));
-    const incoming = { body: args.body, highlightColor: args.highlightColor, underlineColor: args.underlineColor };
-    if (existing) {
-      const next = args.deviceImportId ? mergeGuideImport(existing, incoming) : applyGuidePatch(existing, incoming);
-      const bodyProblem = annotationProblem(next.body, next.highlightColor, !!next.underlineColor);
-      if (bodyProblem) throw new Error(bodyProblem);
-      if (!sameGuideAnnotation(existing, next)) {
-        await ctx.db.patch(existing._id, { ...guideAnnotationFields(next), updatedAt: now });
-      }
-      if (args.deviceImportId) {
-        await recordDeviceImportReceipt(ctx, clerkId, args.deviceImportId, existing._id);
-      }
-      return { id: existing._id };
-    }
-    const next = applyGuidePatch(null, incoming);
-    const emptyProblem = annotationProblem(next.body, next.highlightColor, !!next.underlineColor);
-    if (emptyProblem) throw new Error(emptyProblem);
-    if (rows.length >= GUIDE_HIGHLIGHTS_PER_GUIDE) throw new Error("Too many highlights in this guide");
-    const id = await ctx.db.insert("guideHighlights", {
-      clerkId,
-      ...guideAnchor(args),
-      ...guideAnnotationFields(next),
-      createdAt: now,
-      updatedAt: now,
-    });
-    if (args.deviceImportId) {
-      await recordDeviceImportReceipt(ctx, clerkId, args.deviceImportId, id);
-    }
-    return { id };
-  },
+  args: saveGuideHighlightArgs,
+  handler: async (ctx, args) => saveGuideHighlightFor(ctx, await requireClerkId(ctx), args),
 });
 
 function guideAnchor(args: GuideAnchorFields & { guide: string }) {

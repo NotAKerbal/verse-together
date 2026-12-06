@@ -21,15 +21,22 @@ export function hasReaderNote(draft: InsightDraftSummary & { has_reflection?: bo
 }
 
 /** Merge overlapping and adjoining logs against the verses actually present in this chapter. */
-export function chapterReadPassages(readings: readonly ReadingLogRow[], chapter: Chapter, verses: readonly number[]) {
+export function chapterReadPassages(
+  readings: readonly ReadingLogRow[],
+  chapter: Chapter,
+  verses: readonly number[],
+  hiddenAt: (reading: ReadingLogRow, verse: number) => boolean = () => false
+) {
   const byVerse = new Map<number, ReadingLogRow[]>();
+  const covers = (reading: ReadingLogRow, verse: number) => {
+    const { verseStart, verseEnd } = reading.source;
+    if (verseStart === undefined) return true;
+    return Math.min(verseStart, verseEnd ?? verseStart) <= verse && verse <= Math.max(verseStart, verseEnd ?? verseStart);
+  };
   for (const reading of readings) {
     if (!sourceMatchesChapter(reading.source, chapter)) continue;
-    const { verseStart, verseEnd } = reading.source;
-    const start = verseStart === undefined ? -Infinity : Math.min(verseStart, verseEnd ?? verseStart);
-    const end = verseStart === undefined ? Infinity : Math.max(verseStart, verseEnd ?? verseStart);
     for (const verse of verses) {
-      if (verse < start || verse > end) continue;
+      if (!covers(reading, verse) || hiddenAt(reading, verse)) continue;
       const rows = byVerse.get(verse) ?? [];
       if (!rows.some(row => row.id === reading.id)) rows.push(reading);
       byVerse.set(verse, rows);
@@ -37,8 +44,11 @@ export function chapterReadPassages(readings: readonly ReadingLogRow[], chapter:
   }
   const passages = new Map<number, ReadPassage>();
   let passage: ReadPassage | undefined;
+  const boundary = (previous: number, verse: number) =>
+    byVerse.get(verse)!.some((reading) => covers(reading, previous) && hiddenAt(reading, previous)) ||
+    byVerse.get(previous)!.some((reading) => covers(reading, verse) && hiddenAt(reading, verse));
   for (const verse of [...byVerse.keys()].sort((a, b) => a - b)) {
-    if (!passage || verse !== passage.end + 1) passage = { start: verse, end: verse, readings: [] };
+    if (!passage || verse !== passage.end + 1 || boundary(passage.end, verse)) passage = { start: verse, end: verse, readings: [] };
     passage.end = verse;
     for (const reading of byVerse.get(verse)!) {
       if (!passage.readings.some(row => row.id === reading.id)) passage.readings.push(reading);

@@ -5,7 +5,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowUp, faBookBible, faBookOpen, faFeather, faHighlighter, faShareNodes, type IconDefinition, } from "@fortawesome/free-solid-svg-icons";
 import CopySectionLink from "@/features/featureGuide/CopySectionLink";
 import GuideClipPlayer from "@/features/featureGuide/GuideClipPlayer";
-import { clipMedia, clipPosterSrc, coverOrigin, formatClipDuration, GUIDE_GROUPS, GUIDE_SECTIONS, sectionDuration, sectionsInGroup, type GuideGroupId, type GuideSection, } from "@/features/featureGuide/guide";
+import { clipMedia, clipPosterSrc, coverOrigin, formatClipDuration, GUIDE_GROUPS, GUIDE_SECTIONS, playableClips, sectionDuration, sectionsInGroup, type GuideGroupId, type GuideSection, } from "@/features/featureGuide/guide";
 import styles from "@/features/featureGuide/featureGuide.module.css";
 export const metadata: Metadata = {
     title: "Feature guide · Verse Together",
@@ -20,7 +20,10 @@ const GROUP_ICONS: Record<GuideGroupId, IconDefinition> = {
     more: faShareNodes,
 };
 const GROUP_TITLES = Object.fromEntries(GUIDE_GROUPS.map((group) => [group.id, group.title])) as Record<GuideGroupId, string>;
-const clipCount = (section: GuideSection) => `${section.clips.length} ${section.clips.length === 1 ? "clip" : "clips"}`;
+const clipCount = (section: GuideSection) => {
+    const count = playableClips(section).length;
+    return count ? `${count} ${count === 1 ? "clip" : "clips"} · ${sectionDuration(section)}` : null;
+};
 function GroupMark({ group, className }: {
     group: GuideGroupId;
     className?: string;
@@ -45,7 +48,7 @@ function TopicCard({ section }: {
             {GROUP_TITLES[section.group]}
           </span>
           <span className={styles.cardMeta}>
-            {clipCount(section)} · {sectionDuration(section)}
+            {clipCount(section)}
             {section.latterDaySaint ? <LatterDaySaintLabel /> : null}
           </span>
         </span>
@@ -66,9 +69,7 @@ function Section({ section }: {
         <p className={styles.kicker}>
           <GroupMark group={section.group} className={styles.kickerMark}/>
           <span className={styles.kickerGroup}>{GROUP_TITLES[section.group]}</span>
-          <span className={styles.kickerMeta}>
-            {clipCount(section)} · {sectionDuration(section)}
-          </span>
+          {clipCount(section) ? <span className={styles.kickerMeta}>{clipCount(section)}</span> : null}
         </p>
         <h3 id={titleId} className={styles.sectionTitle}>
           <a href={`#${section.id}`}>{section.title}</a>
@@ -82,10 +83,10 @@ function Section({ section }: {
             const media = clipMedia(clip.id);
             const stepsId = `${clip.id}-steps`;
             return (<figure key={clip.id} className={styles.clip}>
-              <GuideClipPlayer id={clip.id} title={clip.title} durationSeconds={media.durationSeconds} width={media.width} height={media.height} describedBy={stepsId}/>
+              {clip.outdated ? null : <GuideClipPlayer id={clip.id} title={clip.title} durationSeconds={media.durationSeconds} width={media.width} height={media.height} describedBy={stepsId}/>}
               <figcaption className={styles.clipText}>
                 <h4 className={styles.clipTitle}>
-                  {clip.title} <span className={styles.duration}>{formatClipDuration(media.durationSeconds)}</span>
+                  {clip.title} {clip.outdated ? null : <span className={styles.duration}>{formatClipDuration(media.durationSeconds)}</span>}
                 </h4>
                 <ol id={stepsId} className={styles.steps}>
                   {clip.steps.map((step) => (<li key={step}>{step}</li>))}

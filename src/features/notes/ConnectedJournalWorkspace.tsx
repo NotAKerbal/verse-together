@@ -20,6 +20,7 @@ import { restartEntryDraft } from "./entryDraft";
 import { useJournalEntryActions } from "./useJournalEntryActions";
 import {
   localDateKey,
+  isUnchangedAutoReading,
   readingEntryFromRow,
   type JournalEntry,
   type JournalReadingEntry,
@@ -69,7 +70,7 @@ export default function ConnectedJournalWorkspace() {
   } = useInsightBuilder();
   const { openReadingEntry } = useJournalEntryActions();
   const device = useDeviceStudy();
-  const cloudJournal = useQuery(api.insights.listMyJournal, ready ? {} : "skip") as JournalEntry[] | undefined;
+  const cloudJournal = useQuery(api.insights.listMyJournal, ready ? { includeAutomatic: true } : "skip") as JournalEntry[] | undefined;
   const journal = useMemo(() => user ? cloudJournal : device.loaded ? deviceJournal(device.data) : undefined, [user, cloudJournal, device.loaded, device.data]);
   const readingLog = useMyReadingLog() as ReadingLogRow[] | undefined;
   const goals = useQuery(api.users.getJournalGoals, ready ? {} : "skip");
@@ -190,16 +191,24 @@ export default function ConnectedJournalWorkspace() {
     return user?.fullName || user?.email || "You";
   }, [journal, user?.fullName, user?.email]);
 
-  const entries = useMemo<JournalEntry[]>(
-    () => [
-      ...(journal ?? []).filter((entry) => entry.kind !== "reading"),
+  const entries = useMemo<JournalEntry[]>(() => {
+    const automaticNotes = new Set((readingLog ?? []).filter((row) => row.note_id && isUnchangedAutoReading(row)).map((row) => row.note_id));
+    return [
+      ...(journal ?? [])
+        .filter((entry) => entry.kind !== "reading")
+        .map((entry) => (entry.kind === "note" && automaticNotes.has(entry.id) ? { ...entry, automatic: true } : entry)),
       // A reading that belongs to an entry is that entry, which the journal already lists: counted and shown once.
       ...(readingLog ?? []).filter((row) => !row.note_id).map((row) => readingEntryFromRow(row, viewerLabel)),
-    ],
-    [journal, readingLog, viewerLabel]
-  );
+    ];
+  }, [journal, readingLog, viewerLabel]);
 
-  const searchable = useMemo(() => (journal ?? []).filter(isSearchable), [journal]);
+  const searchable = useMemo(
+    () =>
+      entries
+        .filter(isSearchable)
+        .filter((entry) => !(entry.kind === "note" && !entry.has_reflection && (entry.automatic || isUnchangedAutoReading(entry)))),
+    [entries]
+  );
   const groups = useMemo(() => sourceGroups(searchable), [searchable]);
   const terms = useMemo(() => searchTerms(searchQuery), [searchQuery]);
   const searching = terms.length > 0 || searchGroup !== "";

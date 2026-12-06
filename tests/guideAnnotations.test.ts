@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
-import { DeviceStudyStore, guideHighlightImport } from "../src/features/notes/deviceStudy";
+import { DeviceStudyStore, guideHighlightImport, guideNoteImport } from "../src/features/notes/deviceStudy";
 import { readGuideHighlight } from "../src/features/comeFollowMe/guideAnchors";
 import { newBackend, signInAs } from "./convexAuthHarness";
 
@@ -160,7 +160,7 @@ describe("guide annotations on a guest's device", () => {
     expect(() => reopened.setGuideAnnotation(span, { body: "x" }, "device-missing")).toThrow();
   });
 
-  test("sign-in imports every guest span (old highlight-only ones too) once, keeping what the account has", async () => {
+  test("sign-in imports every guest span (old highlight-only ones too) once, keeping what the account has; guest notes become journal entries", async () => {
     const { alice, bob } = await setup();
     await alice.mutation(api.annotations.setGuideAnnotation, { ...span, highlightColor: "blue", body: "Account note" });
     const disk = storage();
@@ -191,24 +191,26 @@ describe("guide annotations on a guest's device", () => {
       "account changed"
     );
     for (const row of claimed) {
-      const args = guideHighlightImport(row, "alice");
-      await alice.mutation(api.annotations.saveGuideHighlight, args);
-      await alice.mutation(api.annotations.saveGuideHighlight, args);
+      const note = guideNoteImport(row);
+      if (note) {
+        await alice.mutation(api.insights.importDeviceNote, { ...note, expectedOwner: "alice" });
+        await alice.mutation(api.insights.importDeviceNote, { ...note, expectedOwner: "alice" });
+      }
+      const args = guideHighlightImport(row, "alice", { marksOnly: true });
+      if (args.body || args.highlightColor || args.underlineColor) {
+        await alice.mutation(api.annotations.saveGuideHighlight, args);
+        await alice.mutation(api.annotations.saveGuideHighlight, args);
+      }
       device.acknowledge("highlights", row.id, "alice");
     }
     expect(device.getSnapshot().highlights).toEqual([]);
     const saved = await rows(alice);
-    expect(saved).toHaveLength(3);
-    // Existing account highlight kept, missing underline added, notes merged once.
-    expect(saved.find((row) => row.exact === span.exact)).toMatchObject({
-      highlightColor: "blue",
-      underlineColor: "red",
-      body: "Account note\n\nGuest note",
-    });
-    expect(saved.find((row) => row.exact === phrase.exact)).toMatchObject({ highlightColor: null, underlineColor: null, body: "Only a note" });
+    expect(saved).toHaveLength(2);
+    expect(saved.find((row) => row.exact === span.exact)).toMatchObject({ highlightColor: "blue", underlineColor: "red", body: "Account note" });
     expect(saved.find((row) => row.exact === legacy.exact)).toMatchObject({ highlightColor: "green", underlineColor: null, body: "" });
-    // A later quick mark on the merged span keeps its note exactly (paragraph break included).
-    await alice.mutation(api.annotations.setGuideAnnotation, { ...span, underlineColor: "green" });
-    expect((await rows(alice)).find((row) => row.exact === span.exact)?.body).toBe("Account note\n\nGuest note");
+    const journal = await alice.query(api.insights.listMyJournal, {});
+    const guestNotes = journal.filter((entry) => entry.kind === "note" && /Guest note|Only a note/.test(entry.excerpt ?? ""));
+    expect(guestNotes).toHaveLength(2);
+    expect(guestNotes.every((entry) => entry.source?.href === `/come-follow-me/${guide}`)).toBe(true);
   });
 });

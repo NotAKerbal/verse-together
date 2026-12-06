@@ -9,6 +9,7 @@ import type {
   VerseMarksPatch,
 } from "../annotations/verseAnnotations";
 import { annotationChapter } from "../annotations/verseAnnotations";
+import { getBookLabel } from "../reading/scriptureCatalog";
 import type { GuideHighlightRecord } from "../comeFollowMe/guideAnchors";
 import {
   sameGuideAnchor,
@@ -16,27 +17,90 @@ import {
   applyGuidePatch,
   applyVerseMarks,
   DEFAULT_UNDERLINE_COLOR,
+  GUIDE_KEY_PATTERN,
   guideHighlightProblem,
   guidePatchProblem,
   verseMarksProblem,
   type GuideAnchorFields,
   type GuideAnnotationPatch,
 } from "../../../convex/annotationRules";
-import { deriveNoteTitle, markdownExcerpt, NOTE_MARKDOWN_MAX } from "../../../convex/noteJournal";
-import { localDateKey, newRequestId, type NoteSource, type JournalEntry } from "./journal";
+import { deriveNoteTitle, hashText, legacyNoteText, markdownExcerpt, markdownLink, NOTE_MARKDOWN_MAX, quoteLines, scriptureSource } from "../../../convex/noteJournal";
+import { guideNoteLink } from "../../../shared/guideNoteLink";
+import { autoReadKey, isAutoReading, localDateKey, newRequestId, type NoteSource, type JournalEntry } from "./journal";
+import { normalizeScriptureVolume } from "../../lib/scriptureVolumes";
 import { RevisionConflictError } from "./journalOutbox";
 import { journalGoalsProblem, type JournalGoals } from "../../lib/journalGoals";
 
 export const DEVICE_STUDY_KEY = "vt_device_study_v1";
+const DEVICE_STUDY_CLAIM_LOCK = "vt_device_study_claim";
 type Owned = { owner: string | null };
-export type DeviceNote = InsightDraft & Owned & { entry_snapshot?: string };
+export type DeviceVerseAnchor = { volume: string; book: string; chapter: number; verse: number };
+export type DeviceNote = InsightDraft & Owned & { entry_snapshot?: string; verse_anchor?: DeviceVerseAnchor };
 function entryFingerprint(note: DeviceNote): string {
   return JSON.stringify([note.markdown_body, note.markdown_revision, note.journal_date, note.source, note.reading_at]);
 }
 
-export type DeviceAnnotation = VerseAnnotation & AnnotationVerse & Owned;
+export type NoteCopy = { id: string; bodyHash: string; contentHash: string };
+type NoteCopies = Record<string, NoteCopy>;
+
+function copyKey(kind: "verse" | "guide", rowId: string): string {
+  return `${kind}:${rowId}`;
+}
+
+function copiedBody(copies: NoteCopies | undefined, kind: "verse" | "guide", row: { id: string; body?: string | null }): boolean {
+  return copies?.[copyKey(kind, row.id)]?.bodyHash === hashText((row.body ?? "").trim());
+}
+
+function liveCopies(copies: NoteCopies, data: { annotations: { id: string }[]; highlights: { id: string }[] }): NoteCopies {
+  const rows = new Set([...data.annotations.map((row) => copyKey("verse", row.id)), ...data.highlights.map((row) => copyKey("guide", row.id))]);
+  return Object.fromEntries(Object.entries(copies).filter(([key]) => rows.has(key)));
+}
+
+type StudyRowLink = { kind: "notes" | "annotations" | "highlights"; id: string };
+
+function linkedRows(copies: NoteCopies | undefined, kind: StudyRowLink["kind"], id: string): StudyRowLink[] {
+  if (!copies) return [];
+  if (kind === "annotations") return copies[copyKey("verse", id)] ? [{ kind: "notes", id: copies[copyKey("verse", id)].id }] : [];
+  if (kind === "highlights") return copies[copyKey("guide", id)] ? [{ kind: "notes", id: copies[copyKey("guide", id)].id }] : [];
+  return Object.entries(copies)
+    .filter(([, copy]) => copy.id === id)
+    .map(([key]) => ({ kind: key.startsWith("verse:") ? "annotations" : "highlights", id: key.slice(key.indexOf(":") + 1) }));
+}
+
+function noteContentHash(note: Pick<DeviceNote, "markdown_body" | "journal_date" | "source" | "reading_at">): string {
+  return hashText(JSON.stringify([note.markdown_body ?? "", note.journal_date ?? null, note.source ?? null, note.reading_at ?? null]));
+}
+
+function copyVersion(
+  notes: DeviceNote[],
+  copy: NoteCopy | undefined,
+  row: { id: string; owner: string | null; body?: string | null },
+  prefix: string,
+  markdownFor: (body: string) => string,
+  source: NoteSource | null,
+  createdAt: string,
+  updatedAt: string,
+  extra: Partial<DeviceNote> = {},
+): NoteCopy & { created: boolean } {
+  const body = (row.body ?? "").trim();
+  const markdown = markdownFor(body);
+  const previous = copy ? notes.findIndex((note) => note.id === copy.id) : -1;
+  if (
+    previous >= 0 &&
+    copy &&
+    notes[previous].owner === row.owner &&
+    noteContentHash(notes[previous]) === copy.contentHash
+  ) {
+    notes.splice(previous, 1);
+  }
+  const note = { ...migratedNote(`${prefix}${row.id}-${newRequestId()}`, markdown, source, createdAt, updatedAt), ...extra, owner: row.owner };
+  notes.unshift(note);
+  return { id: note.id, bodyHash: hashText(body), contentHash: noteContentHash(note), created: true };
+}
+
+export type DeviceAnnotation = VerseAnnotation & AnnotationVerse & Owned & { journal_import?: true; note_imported?: string };
 /** A guest's annotated guide span: rows saved before guide underlines and notes have a highlight alone. */
-export type DeviceHighlight = GuideHighlightRecord & Owned;
+export type DeviceHighlight = GuideHighlightRecord & Owned & { journal_import?: true };
 export type DeviceStudy = {
   version: 1;
   notes: DeviceNote[];
@@ -44,6 +108,8 @@ export type DeviceStudy = {
   highlights: DeviceHighlight[];
   /** Guest targets stay on this device; signed-in accounts use their private cloud targets. */
   journalGoals?: JournalGoals;
+  dismissedAutoReads?: string[];
+  noteCopies?: NoteCopies;
 };
 export const EMPTY_DEVICE_STUDY: DeviceStudy = { version: 1, notes: [], annotations: [], highlights: [] };
 type StoragePort = Pick<Storage, "getItem" | "setItem">;
@@ -53,6 +119,7 @@ export class DeviceStudyStore {
   private snapshot = EMPTY_DEVICE_STUDY;
   private raw: string | null = null;
   private listeners = new Set<() => void>();
+  private uploaded = new Set<string>();
   constructor(private storage: () => StoragePort) {}
   getSnapshot = () => this.snapshot;
   subscribe = (listener: () => void) => {
@@ -84,7 +151,8 @@ export class DeviceStudyStore {
   };
   private write(change: (data: DeviceStudy) => DeviceStudy) {
     this.refresh();
-    const next = change(this.snapshot);
+    const changed = change(this.snapshot);
+    const next = changed.noteCopies ? { ...changed, noteCopies: liveCopies(changed.noteCopies, changed) } : changed;
     const raw = JSON.stringify(next);
     this.storage().setItem(DEVICE_STUDY_KEY, raw);
     this.raw = raw;
@@ -102,10 +170,11 @@ export class DeviceStudyStore {
     journalDate?: string;
     source?: NoteSource;
     logReading?: boolean;
+    readAt?: string;
   }, autosave = false) {
     const id = `device-${input.requestId ?? newRequestId()}`;
     this.write((data) => {
-      if (data.notes.some((note) => note.id === id)) return data;
+      if (data.notes.some((note) => note.id === id) || data.dismissedAutoReads?.includes(id)) return data;
       const now = new Date().toISOString();
       const text = input.markdownBody ?? "";
       if (text.length > NOTE_MARKDOWN_MAX) throw new Error("This note is too long.");
@@ -122,7 +191,7 @@ export class DeviceStudyStore {
         markdown_canonical: true,
         journal_date: input.journalDate ?? localDateKey(),
         source: input.source ?? null,
-        reading_at: input.logReading ? now : null,
+        reading_at: input.logReading ? (input.readAt ?? now) : null,
         created_at: now,
         updated_at: now,
         last_active_at: now,
@@ -207,7 +276,14 @@ export class DeviceStudyStore {
     }));
   }
   remove(kind: "notes" | "annotations" | "highlights", id: string) {
-    this.write((data) => ({ ...data, [kind]: data[kind].filter((row) => row.id !== id || row.owner !== null) }));
+    this.write((data) => {
+      const filtered = { ...data, [kind]: data[kind].filter((row) => row.id !== id || row.owner !== null) };
+      const next = data.noteCopies ? { ...filtered, noteCopies: liveCopies(data.noteCopies, filtered) } : filtered;
+      if (kind !== "notes" || !isAutoReading({ id })) return next;
+      const recent = localDateKey(new Date(Date.now() - 2 * 24 * 60 * 60 * 1000));
+      const kept = (data.dismissedAutoReads ?? []).filter((dismissed) => (dismissed.split(":")[1] ?? "") >= recent);
+      return { ...next, dismissedAutoReads: [...kept, id] };
+    });
   }
   /** The full editor's save: the verse's note, highlight, and underline as given (an omitted mark is none). */
   saveAnnotation(target: AnnotationVerse, body: string, marks: { highlightColor?: MarkColor; underlineColor?: MarkColor } = {}) {
@@ -345,6 +421,134 @@ export class DeviceStudyStore {
     });
     return { id: result };
   }
+  private pruneCopies() {
+    const copies = this.snapshot.noteCopies;
+    if (copies && Object.keys(liveCopies(copies, this.snapshot)).length !== Object.keys(copies).length) this.write((data) => data);
+  }
+  migrateVerseNotes(owner: string | null = null): number {
+    this.refresh();
+    const eligible = (row: DeviceAnnotation) =>
+      (row.owner === null || row.owner === owner) && !!row.body.trim() && !copiedBody(this.snapshot.noteCopies, "verse", row);
+    if (!this.snapshot.annotations.some(eligible)) {
+      this.pruneCopies();
+      return 0;
+    }
+    let created = 0;
+    this.write((data) => {
+      const notes = [...data.notes];
+      const copies: NoteCopies = { ...data.noteCopies };
+      for (const row of data.annotations) {
+        if (!(row.owner === null || row.owner === owner) || !row.body.trim() || copiedBody(copies, "verse", row)) continue;
+        const { source, markdownFor } = verseNoteParts(row);
+        const key = copyKey("verse", row.id);
+        const verse_anchor = { volume: row.volume, book: row.book, chapter: row.chapter, verse: row.verse };
+        const copy = copyVersion(notes, copies[key], row, VERSE_NOTE_PREFIX, markdownFor, source, row.created_at, row.updated_at, { verse_anchor });
+        if (copy.created) created += 1;
+        copies[key] = { id: copy.id, bodyHash: copy.bodyHash, contentHash: copy.contentHash };
+      }
+      return { ...data, notes, noteCopies: liveCopies(copies, data) };
+    });
+    return created;
+  }
+  migrateGuideNotes(guide: string | null, source: NoteSource | null, owner: string | null = null): number {
+    this.refresh();
+    const eligible = (row: DeviceHighlight) =>
+      (row.owner === null || row.owner === owner) &&
+      (guide === null || row.guide === guide) &&
+      !!row.body?.trim() &&
+      !copiedBody(this.snapshot.noteCopies, "guide", row);
+    if (!this.snapshot.highlights.some(eligible)) {
+      this.pruneCopies();
+      return 0;
+    }
+    let created = 0;
+    this.write((data) => {
+      const notes = [...data.notes];
+      const copies: NoteCopies = { ...data.noteCopies };
+      for (const row of data.highlights) {
+        if (!eligible(row) || copiedBody(copies, "guide", row)) continue;
+        const updatedAt = Number.isNaN(Date.parse(row.updatedAt)) ? new Date().toISOString() : row.updatedAt;
+        const noteSource = source ?? guideNoteSource(row.guide);
+        const key = copyKey("guide", row.id);
+        const copy = copyVersion(notes, copies[key], row, GUIDE_NOTE_PREFIX, guideMarkdown(row), noteSource, updatedAt, updatedAt);
+        if (copy.created) created += 1;
+        copies[key] = { id: copy.id, bodyHash: copy.bodyHash, contentHash: copy.contentHash };
+      }
+      return { ...data, notes, noteCopies: liveCopies(copies, data) };
+    });
+    return created;
+  }
+  claimOne<K extends "notes" | "annotations" | "highlights">(kind: K, id: string, owner: string): DeviceStudy[K][number] | null {
+    this.refresh();
+    const mine = (row: { id: string; owner: string | null }) => row.id === id && (row.owner === null || row.owner === owner);
+    const rows = this.snapshot[kind] as ReadonlyArray<{ id: string; owner: string | null }>;
+    const found = rows.find(mine);
+    if (!found) return null;
+    const links = [{ kind, id }, ...linkedRows(this.snapshot.noteCopies, kind, id)];
+    const linkedOwners = links.flatMap((link) =>
+      (this.snapshot[link.kind] as ReadonlyArray<{ id: string; owner: string | null }>).filter((row) => row.id === link.id).map((row) => row.owner)
+    );
+    if (linkedOwners.some((rowOwner) => rowOwner !== null && rowOwner !== owner)) return null;
+    if (linkedOwners.includes(null)) {
+      this.write((data) => {
+        const links = [{ kind, id }, ...linkedRows(data.noteCopies, kind, id)];
+        const claimRows = <R extends { id: string; owner: string | null }>(table: "notes" | "annotations" | "highlights", rows: R[]) =>
+          rows.map((row) =>
+            row.owner === null && links.some((link) => link.kind === table && link.id === row.id)
+              ? { ...row, owner, ...(table === "notes" ? {} : { journal_import: true as const }) }
+              : row
+          );
+        return {
+          ...data,
+          notes: claimRows("notes", data.notes),
+          annotations: claimRows("annotations", data.annotations),
+          highlights: claimRows("highlights", data.highlights),
+        };
+      });
+    }
+    const claimed = (this.snapshot[kind] as ReadonlyArray<{ id: string; owner: string | null }>).find((row) => row.id === id && row.owner === owner);
+    return (claimed ?? null) as DeviceStudy[K][number] | null;
+  }
+  async claimExclusive<K extends "notes" | "annotations" | "highlights">(
+    kind: K,
+    id: string,
+    owner: string,
+    stillOwner: () => boolean = () => true,
+  ): Promise<DeviceStudy[K][number] | null> {
+    const claim = () => (stillOwner() ? this.claimOne(kind, id, owner) : null);
+    const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+    if (!locks) return claim();
+    return await locks.request(DEVICE_STUDY_CLAIM_LOCK, claim);
+  }
+  async reserveAll(owner: string, stillOwner: () => boolean): Promise<void> {
+    const reserve = () => {
+      if (!stillOwner()) return;
+      this.refresh();
+      const reservable =
+        (data: DeviceStudy, kind: StudyRowLink["kind"]) =>
+        (row: { id: string; owner: string | null }) =>
+          row.owner === null && claimableBy(data, kind, row, owner);
+      const current = this.snapshot;
+      if (
+        !current.notes.some(reservable(current, "notes")) &&
+        !current.annotations.some(reservable(current, "annotations")) &&
+        !current.highlights.some(reservable(current, "highlights"))
+      ) {
+        return;
+      }
+      this.write((data) => {
+        return {
+          ...data,
+          notes: data.notes.map((row) => (reservable(data, "notes")(row) ? { ...row, owner } : row)),
+          annotations: data.annotations.map((row) => (reservable(data, "annotations")(row) ? { ...row, owner, journal_import: true as const } : row)),
+          highlights: data.highlights.map((row) => (reservable(data, "highlights")(row) ? { ...row, owner, journal_import: true as const } : row)),
+        };
+      });
+    };
+    const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+    if (!locks) return reserve();
+    await locks.request(DEVICE_STUDY_CLAIM_LOCK, reserve);
+  }
   /** Claim before uploading, so retries after sign-out can never send these records to another account. */
   claim(owner: string) {
     this.write((data) => ({
@@ -354,9 +558,86 @@ export class DeviceStudyStore {
       highlights: data.highlights.map((row) => ({ ...row, owner: row.owner ?? owner })),
     }));
   }
-  acknowledge(kind: "notes" | "annotations" | "highlights", id: string, owner: string) {
-    this.write((data) => ({ ...data, [kind]: data[kind].filter((row) => row.id !== id || row.owner !== owner) }));
+  recordNoteImport(id: string, owner: string, body: string): boolean {
+    this.uploaded.add(`annotations:${id}:note:${hashText(body)}`);
+    try {
+      this.write((data) => ({
+        ...data,
+        annotations: data.annotations.map((row) =>
+          row.id === id && row.owner === owner && row.body.trim() === body ? { ...row, note_imported: hashText(body) } : row
+        ),
+      }));
+      return true;
+    } catch {
+      return false;
+    }
   }
+  markUploaded(kind: "notes" | "annotations", row: { id: string }) {
+    this.uploaded.add(uploadKey(kind, row));
+  }
+  wasUploaded(kind: "notes" | "annotations", row: { id: string }): boolean {
+    return this.uploaded.has(uploadKey(kind, row));
+  }
+  noteImported(row: DeviceAnnotation): boolean {
+    const hash = hashText(row.body.trim());
+    return row.note_imported === hash || this.uploaded.has(`annotations:${row.id}:note:${hash}`);
+  }
+  acknowledge(kind: "notes" | "annotations" | "highlights", id: string, owner: string) {
+    this.write((data) => {
+      const next = { ...data, [kind]: data[kind].filter((row) => row.id !== id || row.owner !== owner) };
+      return data.noteCopies ? { ...next, noteCopies: liveCopies(data.noteCopies, next) } : next;
+    });
+  }
+}
+
+const UPLOAD_BOOKKEEPING = new Set(["owner", "journal_import", "note_imported"]);
+
+function uploadContent(row: object): string {
+  return JSON.stringify(Object.entries(row).filter(([key]) => !UPLOAD_BOOKKEEPING.has(key)).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function uploadKey(kind: "notes" | "annotations", row: { id: string }): string {
+  return `${kind}:${row.id}:${hashText(uploadContent(row))}`;
+}
+
+export function claimableBy(
+  data: Pick<DeviceStudy, "notes" | "annotations" | "highlights" | "noteCopies">,
+  kind: StudyRowLink["kind"],
+  row: { id: string; owner: string | null },
+  owner: string
+): boolean {
+  if (row.owner !== null && row.owner !== owner) return false;
+  return !linkedRows(data.noteCopies, kind, row.id).some((link) =>
+    (data[link.kind] as ReadonlyArray<{ id: string; owner: string | null }>).some(
+      (linked) => linked.id === link.id && linked.owner !== null && linked.owner !== owner
+    )
+  );
+}
+
+function migratedNote(id: string, markdown: string, source: NoteSource | null, createdAt: string, updatedAt: string): DeviceNote {
+  return {
+    id,
+    owner: null,
+    title: deriveNoteTitle(markdown),
+    status: "draft",
+    visibility: "private",
+    tags: [],
+    blocks: [],
+    markdown_body: markdown,
+    markdown_revision: 0,
+    markdown_canonical: true,
+    journal_date: localDateKey(new Date(createdAt)),
+    source,
+    reading_at: null,
+    created_at: createdAt,
+    updated_at: updatedAt,
+    last_active_at: updatedAt,
+  };
+}
+
+export function guideNoteSource(guide: string): NoteSource | null {
+  const link = guideNoteLink(guide);
+  return link ? { kind: link.kind, label: link.label, href: link.href } : null;
 }
 
 /** This device's own (unclaimed) annotation on a verse. */
@@ -375,15 +656,82 @@ function findDeviceAnnotation(rows: DeviceAnnotation[], chapter: AnnotationChapt
  * The account import of one claimed device annotation: its note, highlight, and underline (in its color). The
  * account keeps any mark it already has on the verse; rows saved before guest underlines have none.
  */
-export function annotationImport(row: DeviceAnnotation, owner: string) {
+const VERSE_NOTE_PREFIX = "device-verse-note-";
+const GUIDE_NOTE_PREFIX = "device-guide-note-";
+
+function verseNoteParts(row: DeviceAnnotation) {
+  const source = scriptureSource({
+    volume: row.volume,
+    book: row.book,
+    chapter: row.chapter,
+    verseStart: row.verse,
+    verseEnd: row.verse,
+    reference: `${getBookLabel(row.volume, row.book)} ${row.chapter}:${row.verse}`,
+  });
+  return { source, markdownFor: (body: string) => `${markdownLink(source.label, source.href)}\n\n${legacyNoteText(body)}` };
+}
+
+function guideMarkdown(row: DeviceHighlight) {
+  return (body: string) => `${quoteLines(legacyNoteText(row.exact))}\n\n${legacyNoteText(body)}`;
+}
+
+function time(iso: string, fallback: number): number {
+  const value = Date.parse(iso);
+  return Number.isNaN(value) ? fallback : value;
+}
+
+export type DeviceNoteImport = {
+  deviceId: string;
+  markdownBody: string;
+  journalDate: string;
+  source?: NoteSource;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export function verseNoteImport(row: DeviceAnnotation, copies?: NoteCopies): DeviceNoteImport | null {
+  const body = row.body.trim();
+  if (!body || copiedBody(copies, "verse", row)) return null;
+  const { source, markdownFor } = verseNoteParts(row);
+  const markdown = markdownFor(body);
+  const now = Date.now();
+  const createdAt = time(row.created_at, now);
+  return {
+    deviceId: `${VERSE_NOTE_PREFIX}${row.id}-${hashText(body)}-${hashText(row.updated_at)}`,
+    markdownBody: markdown,
+    journalDate: localDateKey(new Date(createdAt)),
+    source,
+    createdAt,
+    updatedAt: time(row.updated_at, createdAt),
+  };
+}
+
+export function guideNoteImport(row: DeviceHighlight, copies?: NoteCopies): DeviceNoteImport | null {
+  const body = row.body?.trim() ?? "";
+  const source = guideNoteSource(row.guide) ?? undefined;
+  if (!body || copiedBody(copies, "guide", row)) return null;
+  const updatedAt = time(row.updatedAt, Date.now());
+  const markdown = guideMarkdown(row)(body);
+  return {
+    deviceId: `${GUIDE_NOTE_PREFIX}${row.id}-${hashText(body)}-${hashText(row.updatedAt)}`,
+    markdownBody: markdown,
+    journalDate: localDateKey(new Date(updatedAt)),
+    source,
+    createdAt: updatedAt,
+    updatedAt,
+  };
+}
+
+export function annotationImport(row: DeviceAnnotation, owner: string, options: { marksOnly?: boolean } = {}) {
   return {
     deviceImportId: row.id,
     deviceImportOwner: owner,
+    ...(Number.isNaN(Date.parse(row.created_at)) ? {} : { deviceCreatedAt: Date.parse(row.created_at) }),
     volume: row.volume,
     book: row.book,
     chapter: row.chapter,
     verse: row.verse,
-    body: row.body,
+    body: options.marksOnly ? "" : row.body,
     ...(row.text_marks ? { textMarks: row.text_marks } : {}),
     highlightColor: row.highlight_color ?? undefined,
     underlineColor: row.underline ? (row.underline_color ?? DEFAULT_UNDERLINE_COLOR) : undefined,
@@ -394,10 +742,11 @@ export function annotationImport(row: DeviceAnnotation, owner: string) {
  * The account import of one claimed device guide span: its anchor, marks, and note. Rows saved before guide
  * underlines and notes have a highlight alone. The account keeps any mark it already has on the span.
  */
-export function guideHighlightImport(row: DeviceHighlight, owner: string) {
+export function guideHighlightImport(row: DeviceHighlight, owner: string, options: { marksOnly?: boolean } = {}) {
   return {
     deviceImportId: row.id,
     deviceImportOwner: owner,
+    ...(Number.isNaN(Date.parse(row.updatedAt)) ? {} : { deviceCreatedAt: Date.parse(row.updatedAt) }),
     guide: row.guide,
     part: row.part,
     startBlock: row.startBlock,
@@ -409,8 +758,57 @@ export function guideHighlightImport(row: DeviceHighlight, owner: string) {
     suffix: row.suffix,
     highlightColor: row.highlightColor ?? undefined,
     underlineColor: row.underlineColor ?? undefined,
-    body: row.body || undefined,
+    body: (!options.marksOnly && row.body) || undefined,
   };
+}
+
+
+export function verseRowImport(row: DeviceAnnotation, owner: string, copies?: NoteCopies) {
+  const note = verseNoteImport(row, copies);
+  const legacy = !row.journal_import && !!note;
+  const imported = !!note && !legacy && row.note_imported === hashText(row.body.trim());
+  return { legacy, note: legacy || imported ? null : note, annotation: annotationImport(row, owner, { marksOnly: !legacy }) };
+}
+
+export function verseNotePending(row: DeviceAnnotation, copies?: NoteCopies): boolean {
+  if (!verseNoteImport(row, copies)) return false;
+  return !row.journal_import || row.note_imported !== hashText(row.body.trim());
+}
+
+export function deviceNoteImport(note: DeviceNote) {
+  return {
+    deviceId: note.id,
+    markdownBody: note.markdown_body ?? "",
+    journalDate: note.journal_date!,
+    source: note.source ?? undefined,
+    createdAt: Date.parse(note.created_at),
+    updatedAt: Date.parse(note.updated_at),
+    readingAt: note.reading_at ? Date.parse(note.reading_at) : undefined,
+    ...(note.verse_anchor ? { verseAnchor: note.verse_anchor } : {}),
+  };
+}
+
+export function guideRowImport(row: DeviceHighlight, owner: string, copies?: NoteCopies) {
+  const markable = GUIDE_KEY_PATTERN.test(row.guide);
+  const note = guideNoteImport(row, copies);
+  const legacy = markable && !row.journal_import && !!note;
+  return { legacy, note: legacy ? null : note, highlight: markable ? guideHighlightImport(row, owner, { marksOnly: !legacy }) : null };
+}
+
+export function verseCopyAnchor(data: Pick<DeviceStudy, "notes" | "annotations" | "noteCopies">, noteId: string): DeviceVerseAnchor | undefined {
+  const own = data.notes.find((note) => note.id === noteId)?.verse_anchor;
+  if (own) return own;
+  const entry = Object.entries(data.noteCopies ?? {}).find(([key, copy]) => key.startsWith("verse:") && copy.id === noteId);
+  const row = entry ? data.annotations.find((annotation) => `verse:${annotation.id}` === entry[0]) : undefined;
+  return row ? { volume: row.volume, book: row.book, chapter: row.chapter, verse: row.verse } : undefined;
+}
+
+export function untouchedAutoReading(note: DeviceNote, requestId: string): boolean {
+  const source = note.source;
+  if (!isAutoReading({ id: note.id }) || note.markdown_body?.trim() || !note.reading_at || !note.journal_date) return false;
+  if (!source || source.kind !== "scripture" || !source.volume || !source.book || source.chapter === undefined) return false;
+  if (source.verseStart !== undefined || source.verseEnd !== undefined) return false;
+  return autoReadKey(note.journal_date, normalizeScriptureVolume(source.volume), source.book, source.chapter) === requestId;
 }
 
 export const deviceStudy = new DeviceStudyStore(() => window.localStorage);
@@ -435,7 +833,7 @@ export function deviceJournal(data: DeviceStudy): JournalEntry[] {
       updated_at: note.updated_at,
     }));
   const annotations: JournalEntry[] = data.annotations
-    .filter((row) => row.owner === null && row.body.trim())
+    .filter((row) => row.owner === null && row.body.trim() && !copiedBody(data.noteCopies, "verse", row))
     .map((row) => ({
       kind: "verse_annotation",
       id: row.id,
@@ -458,5 +856,21 @@ export function deviceJournal(data: DeviceStudy): JournalEntry[] {
       created_at: row.created_at,
       updated_at: row.updated_at,
     }));
-  return [...notes, ...annotations];
+  const guideNotes: JournalEntry[] = data.highlights
+    .filter((row) => row.owner === null && !!row.body?.trim() && !copiedBody(data.noteCopies, "guide", row))
+    .map((row) => ({
+      kind: "verse_annotation",
+      id: row.id,
+      title: null,
+      body: `${row.body!.trim()}\n\n“${row.exact.trim()}”`,
+      journal_date: localDateKey(new Date(time(row.updatedAt, Date.now()))),
+      source: guideNoteSource(row.guide) ?? { kind: "guide", label: "Come, Follow Me", href: "/come-follow-me" },
+      highlight_color: row.highlightColor ?? null,
+      origin: "guide",
+      read_only: true,
+      author_label: "You",
+      created_at: row.updatedAt,
+      updated_at: row.updatedAt,
+    }));
+  return [...notes, ...annotations, ...guideNotes];
 }

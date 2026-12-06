@@ -168,6 +168,18 @@ export function chapterQuerySuffix(overlayTranslations: string[]): string {
   return out ? `?${out}` : "";
 }
 
+export function withComparisonQuery(href: string, search: string): string {
+  const current = new URLSearchParams(search);
+  const kept = new URLSearchParams();
+  for (const name of ["translation", "compare"]) current.getAll(name).forEach((value) => kept.append(name, value));
+  const query = kept.toString();
+  if (!query) return href;
+  const hashAt = href.indexOf("#");
+  const path = hashAt >= 0 ? href.slice(0, hashAt) : href;
+  const hash = hashAt >= 0 ? href.slice(hashAt) : "";
+  return `${path}${path.includes("?") ? "&" : "?"}${query}${hash}`;
+}
+
 export type ChapterCrumb = { label: string; href?: string };
 
 /** Everything a chapter page shows around its text, known from the URL and the catalog before the text loads. */

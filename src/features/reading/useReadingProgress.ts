@@ -30,7 +30,7 @@ export function useLastPosition() {
 export function useMyReadingLog() {
   const { user, ready } = useConvexSignedIn();
   const device = useDeviceStudy();
-  const remote = useQuery(api.readingProgress.listMyReadingLog, ready ? {} : "skip");
+  const remote = useQuery(api.readingProgress.listMyReadingLog, ready ? { includeAutomatic: true } : "skip");
   if (user) return remote;
   if (!device.loaded) return undefined;
   return device.data.notes.filter(note => note.owner === null && note.reading_at && note.source).map((note): ReadingLogRow => ({

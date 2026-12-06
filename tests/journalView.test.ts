@@ -265,6 +265,8 @@ describe("Notes workspace stages", () => {
   });
 });
 
+const readLineOf = (html: string) => html.match(/<p class="[^"]*readLine[^"]*"[^>]*>[\s\S]*?<\/p>/)?.[0] ?? null;
+
 /** The markup of each list item in the day's list, in order. */
 const cardsOf = (html: string) => [...html.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
 
@@ -293,18 +295,20 @@ describe("Notes entry cards", () => {
     expect(current[0]).toContain("Morning thought");
   });
 
-  test("a reading card is a single link to what was read, covering its label, reader and time", () => {
+  test("the day's reading is one quiet Read line under its notes, each name a link to what was read", () => {
     const html = render("desktop", { stage: "day", date: today, noteId: null });
-    const reading = cardsOf(html).find((card) => card.includes("Reading"))!;
-    expect(countOf(reading, "<a ")).toBe(1);
-    expect(reading).toMatch(/^<a [^>]*href="\/browse\/bookofmormon\/1-nephi\/2">[\s\S]*Reading[\s\S]*1 Nephi 2[\s\S]*<time dateTime="2026-10-21T07:00:00Z"[\s\S]*<\/a>$/);
+    expect(cardsOf(html).some((card) => card.includes("Reading"))).toBe(false);
+    const line = readLineOf(html)!;
+    expect(line).toMatch(/>Read<\/span>/);
+    expect(line).toMatch(/<a [^>]*href="\/browse\/bookofmormon\/1-nephi\/2"[^>]*>1 Nephi 2<\/a>/);
+    expect(html.indexOf(line)).toBeGreaterThan(html.indexOf("Morning thought"));
   });
 
-  test("a reading whose source isn't a safe in-app path is shown without any link", () => {
+  test("a reading whose source isn't a safe in-app path is named without any link", () => {
     const html = render("desktop", { stage: "day", date: "2026-10-17", noteId: null });
-    const reading = cardsOf(html).find((card) => card.includes("Odd source"))!;
-    expect(reading).toContain("Read by Reader");
-    expect(reading).not.toContain("<a ");
+    const line = readLineOf(html)!;
+    expect(line).toContain("Odd source");
+    expect(line).not.toContain("<a ");
     expect(html).not.toContain("javascript:");
   });
 });
@@ -350,16 +354,16 @@ describe("unified journal entries in the workspace", () => {
     const readingOnly = { ...note("only", "Untitled note", "2026-10-15", "2026-10-15T09:00:00Z"), reading_at: "2026-10-15T09:00:00Z" };
     const html = render("desktop", { stage: "day", date: "2026-10-15", noteId: null }, { entries: [both, readingOnly] });
     expect(countOf(html, "Reading with a thought")).toBe(1);
-    expect(countOf(html, "Reading logged")).toBe(1);
-    expect(html).toContain("Read 1 Nephi 2");
+    expect(cardsOf(html)).toHaveLength(1);
+    expect(readLineOf(html)).toMatch(/<button type="button"[^>]*>1 Nephi 2<\/button>/);
     expect(html).toContain('aria-label="Thursday, October 15, 2026, 2 entries"');
     expect(html).not.toMatch(/\d readings?/);
   });
 
   test("with onOpenReading an older reading opens as an entry (a button), instead of linking away", () => {
     const html = render("desktop", { stage: "day", date: today, noteId: null }, { onOpenReading: noop });
-    const reading = cardsOf(html).find((card) => card.includes("Open to add a note or edit"))!;
-    expect(reading).toMatch(/^<button type="button"/);
-    expect(countOf(reading, "<a ")).toBe(0);
+    const line = readLineOf(html)!;
+    expect(line).toMatch(/<button type="button"[^>]*>1 Nephi 2<\/button>/);
+    expect(countOf(line, "<a ")).toBe(0);
   });
 });

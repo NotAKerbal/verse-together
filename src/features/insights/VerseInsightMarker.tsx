@@ -12,6 +12,7 @@ export type VerseInsightRef = {
   verseStart: number;
   verseEnd: number;
   status: "draft" | "published";
+  hasReflection?: boolean;
 };
 
 /**

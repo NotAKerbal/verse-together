@@ -22,6 +22,12 @@ export function normalizeScriptureVolume(volume: string): string {
   return VOLUME_ALIAS_MAP[volume] ?? volume;
 }
 
+export function scriptureVolumeSpellings(volume: string): string[] {
+  const canonical = normalizeScriptureVolume(volume);
+  const aliases = Object.entries(VOLUME_ALIAS_MAP).filter(([, target]) => target === canonical).map(([alias]) => alias);
+  return [...new Set([volume, canonical, toScriptureVolumeUrlSlug(canonical), ...aliases])];
+}
+
 export function toScriptureVolumeUrlSlug(volume: string): string {
   const canonical = normalizeScriptureVolume(volume);
   return VOLUME_SHORT_SLUG_MAP[canonical] ?? canonical;

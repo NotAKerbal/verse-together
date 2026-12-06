@@ -3,10 +3,10 @@
 Run `npx vite --config vite.qa.annotations.config.mjs` and open
 `http://127.0.0.1:4191/qa/annotations/index.html`.
 
-This isolated harness renders the production `VerseAnnotationEditor`, `VerseMarkedText`, and global
-marking CSS against synthetic Ruth 1:7 text and nested word/footnote markup. Only its Vite configuration
-aliases `convex/react` to in-memory mutations. Saves reset on reload and never reach a deployed backend.
-The production readers' query and routing integration is outside this fixture.
+This isolated harness renders the production `VerseActionBar` and `VerseMarkedText` with the global marking CSS
+against synthetic Ruth 1:7 text and nested word/footnote markup. Marks change in memory only; Note counts presses in
+the output line. Since 2026-12-04 there is no separate verse-note dialog: notes are journal entries
+(`docs/unified-journal-entries.md`). The records below describe earlier versions of the harness.
 
 Verified October 25, 2026, in the local working tree based on `df90f53`:
 

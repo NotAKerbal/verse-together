@@ -24,6 +24,28 @@ describe("reader logged passages", () => {
     expect(chapterReadPassages([reading("a", 1, 2), reading("b", 3, 4)], chapter, verses).get(1)?.end).toBe(4);
   });
 
+  test("a reading hidden only where its note is marked still shows on its other verses", () => {
+    const result = chapterReadPassages([reading("noted", 5, 8)], chapter, verses, (row, verse) => row.note_id === "noted" && verse === 2);
+    expect(result.get(5)).toMatchObject({ start: 5, end: 8 });
+    const covered = chapterReadPassages([reading("noted", 5, 8)], chapter, verses, (_row, verse) => verse === 6);
+    expect([...covered.keys()]).toEqual([5, 7, 8]);
+  });
+
+  test("a reading hidden where its note is marked isn't merged back in beside that note", () => {
+    const noted = reading("noted", 1, 10);
+    const other = reading("other", 1, 5);
+    const result = chapterReadPassages([noted, other], chapter, verses, (row, verse) => row.id === "noted" && verse <= 5);
+    expect(result.get(1)).toEqual({ start: 1, end: 5, readings: [other] });
+    expect(result.get(6)).toEqual({ start: 6, end: 9, readings: [noted] });
+  });
+
+  test("a note marked outside a reading's own verses doesn't split it from the reading beside it", () => {
+    const noted = reading("noted", 1, 1);
+    const manual = reading("manual", 2, 2);
+    const result = chapterReadPassages([noted, manual], chapter, verses, (row, verse) => row.id === "noted" && verse === 2);
+    expect(result.get(1)).toEqual({ start: 1, end: 2, readings: [noted, manual] });
+  });
+
   test("supports full chapters, single verses, reversed ranges, and canonical scripture aliases", () => {
     const whole = reading("chapter");
     whole.source.volume = "old-testament";

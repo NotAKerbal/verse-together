@@ -16,6 +16,8 @@ export type NotebookShellContextValue = {
   editorFocus: EditorFocusRequest;
   setIsMobileOpen: (open: boolean) => void;
   setIsPanelOpen: (open: boolean) => void;
+  restorePanelOpen: (open: boolean) => void;
+  panelRequestCount: () => number;
   setPanelViewRaw: (view: NotebookPanelView) => void;
   setPanelView: (view: NotebookPanelView) => void;
   setSheetOpen: (open: boolean) => void;
@@ -38,13 +40,21 @@ const NotebookShellContext = createContext<NotebookShellContextValue | null>(nul
 export function NotebookShellProvider({ children }: { children: React.ReactNode }) {
   const canUseInsights = true;
   const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [isPanelOpen, setIsPanelOpen] = useState(false);
+  const [isPanelOpen, setPanelOpenState] = useState(false);
   const [panelView, setPanelViewRaw] = useState<NotebookPanelView>("notes");
   const [isSheetOpen, setSheetOpenRaw] = useState(false);
   const [editorFocus, setEditorFocus] = useState<EditorFocusRequest>({ token: 0, at: 0, target: null });
 
   const draftEditors = useRef(new Set<object>());
   const navigation = useRef(0);
+  const panelRequests = useRef(0);
+
+  const setIsPanelOpen = useCallback((open: boolean) => {
+    panelRequests.current += 1;
+    setPanelOpenState(open);
+  }, []);
+  const restorePanelOpen = useCallback((open: boolean) => setPanelOpenState(open), []);
+  const panelRequestCount = useCallback(() => panelRequests.current, []);
 
   const markNavigation = useCallback(() => {
     navigation.current += 1;
@@ -71,21 +81,21 @@ export function NotebookShellProvider({ children }: { children: React.ReactNode 
   const openPanel = useCallback((view: NotebookPanelView) => {
     setPanelViewRaw(view);
     setIsPanelOpen(true);
-  }, []);
+  }, [setIsPanelOpen]);
 
   const openBuilder = useCallback(() => {
     markNavigation();
     setPanelViewRaw("notes");
     setIsMobileOpen(true);
     setIsPanelOpen(true);
-  }, [markNavigation]);
+  }, [markNavigation, setIsPanelOpen]);
 
   const closeBuilder = useCallback(() => {
     markNavigation();
     setIsMobileOpen(false);
     setIsPanelOpen(false);
     setSheetOpenRaw(false);
-  }, [markNavigation]);
+  }, [markNavigation, setIsPanelOpen]);
 
   const toggleMobileBuilder = useCallback(() => {
     setIsMobileOpen((prev) => !prev);
@@ -94,7 +104,7 @@ export function NotebookShellProvider({ children }: { children: React.ReactNode 
   const togglePanel = useCallback(() => {
     if (isPanelOpen) markNavigation();
     setIsPanelOpen(!isPanelOpen);
-  }, [isPanelOpen, markNavigation]);
+  }, [isPanelOpen, markNavigation, setIsPanelOpen]);
 
   const dismissMobile = useCallback(() => {
     setIsMobileOpen(false);
@@ -125,6 +135,8 @@ export function NotebookShellProvider({ children }: { children: React.ReactNode 
       editorFocus,
       setIsMobileOpen,
       setIsPanelOpen,
+      restorePanelOpen,
+      panelRequestCount,
       setPanelViewRaw,
       setPanelView,
       setSheetOpen,
@@ -148,6 +160,9 @@ export function NotebookShellProvider({ children }: { children: React.ReactNode 
       panelView,
       isSheetOpen,
       editorFocus,
+      setIsPanelOpen,
+      restorePanelOpen,
+      panelRequestCount,
       setPanelView,
       setSheetOpen,
       openPanel,
