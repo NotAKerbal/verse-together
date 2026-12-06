@@ -165,6 +165,9 @@ describe("note link index", () => {
   test("a note that needs parsing past a page's budget is left out of that page's index rather than guessed", () => {
     const markdown = "a `[[x]]` b [[z]]";
     expect(noteLinkIndex(markdown, null, [], { remaining: 0 })).toEqual({ verses: [], links: [], tags: [] });
+    const source = { kind: "scripture", label: "John 1", href: "/browse/newtestament/john/1", volume: "newtestament", book: "john", chapter: 1 };
+    const kept = noteLinkIndex(markdown, source, ["Study"], { remaining: 0 });
+    expect([kept.verses.map((ref) => ref.book), kept.links, kept.tags]).toEqual([["john"], [], ["study"]]);
     expect(noteLinkIndex("[[plain]] #tag", null, [], { remaining: 0 })).toEqual({ verses: [], links: ["plain"], tags: ["tag"] });
     const budget = { remaining: 100 };
     expect(noteLinkIndex(markdown, null, [], budget).links).toEqual(["z"]);
@@ -210,11 +213,19 @@ describe("note link index", () => {
       '[Source](<https://example.org/a b> "t ` u") [[Prayer]] `x`',
       "[Source](https://example.org 'A writer\\'s ` example') [[Prayer]] #study `example`",
       '[Source](https://example.org/a\\(b "say \\"hi\\" ` now") [[Prayer]] `x`',
+      "Write an unfinished link (e.g. `[label](url`) then see [[Prayer]] #study and `preview`.",
+      '[a](https://e.org/x_(y) "t ` u") [[Prayer]] `x`',
     ];
     for (const text of tricky) {
       const editor = maskWithSyntax(text, 0, parser.parse(text));
       const index = maskMarkdown(text);
       expect([wikiLinksIn(text, index), hashtagsIn(index)], text).toEqual([wikiLinksIn(text, editor), hashtagsIn(editor)]);
     }
+  });
+  test("an unfinished link with a long run of spaces doesn't slow the index", () => {
+    const markdown = `[a](${" ".repeat(50_000)} \`code\` [[After]]`;
+    const started = performance.now();
+    expect(noteWikiLinks(markdown)).toEqual(["After"]);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

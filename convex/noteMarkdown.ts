@@ -11,30 +11,29 @@ import {
   type ScriptureSource,
 } from "../shared/noteLinks";
 
-const codeParser = parser.configure({ remove: ["Link", "Image", "LinkEnd", "Emphasis"] });
+const linkParser = parser.configure({ remove: ["HardBreak"] });
+const codeParser = parser.configure({ remove: ["Link", "Image", "LinkEnd", "Emphasis", "HardBreak"] });
 const MAY_HOLD_CODE = /`|~~~|\t|^[> \-*+.)\d]*? {4}/m;
-const LINK_TAIL =
-  /(?<!\\)\[[^[\]\n]*\]\(\s*(?:<(?:[^<>\n\\]|\\.)*>|(?:[^\s()<>\\]|\\.)*(?:\((?:[^\s()\\]|\\.)*\)(?:[^\s()<>\\]|\\.)*)*)(?:\s+(?:"(?:[^"\n\\]|\\.)*"|'(?:[^'\n\\]|\\.)*'|\((?:[^()\n\\]|\\.)*\)))?\s*\)/g;
-const NO_INDEX: NoteLinkIndex = { verses: [], links: [], tags: [] };
+const FULL_PARSE_LIMIT = 8_000;
+const FULL_PARSE_COST = 25;
 
 export type ParseBudget = { remaining: number };
-
-function withoutBackticksAfter(match: string, marker: string): string {
-  const cut = match.indexOf(marker) + marker.length;
-  return match.slice(0, cut) + match.slice(cut).replace(/`/g, " ");
-}
-
-function linkSafe(markdown: string): string {
-  return markdown.replace(LINK_TAIL, (match) => withoutBackticksAfter(match, "]("));
-}
 
 function needsParse(markdown: string): boolean {
   return MAY_HOLD_CODE.test(markdown);
 }
 
+function linksCanHoldBackticks(markdown: string): boolean {
+  return markdown.length <= FULL_PARSE_LIMIT && markdown.includes("](") && markdown.includes("`");
+}
+
+function parseCost(markdown: string): number {
+  return linksCanHoldBackticks(markdown) ? markdown.length * FULL_PARSE_COST : markdown.length;
+}
+
 export function maskMarkdown(markdown: string): string {
   if (!needsParse(markdown)) return maskEscapes(markdown);
-  return maskWithSyntax(markdown, 0, codeParser.parse(linkSafe(markdown)));
+  return maskWithSyntax(markdown, 0, (linksCanHoldBackticks(markdown) ? linkParser : codeParser).parse(markdown));
 }
 
 export function noteWikiLinks(markdown: string): string[] {
@@ -56,8 +55,9 @@ export function noteLinkIndex(
   budget?: ParseBudget
 ): NoteLinkIndex {
   if (budget && needsParse(markdown)) {
-    if (markdown.length > budget.remaining) return NO_INDEX;
-    budget.remaining -= markdown.length;
+    const cost = parseCost(markdown);
+    if (cost > budget.remaining) return linkIndexIn("", "", source, tags);
+    budget.remaining -= cost;
   }
   return linkIndexIn(markdown, maskMarkdown(markdown), source, tags);
 }
