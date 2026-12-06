@@ -62,6 +62,7 @@ export type JournalWorkspaceProps = {
   notePane?: ReactNode;
   /** Phone page-level controls at the top right (the account control). Desktop leaves the account to the app header. */
   headerAccessory?: ReactNode;
+  modeSwitch?: ReactNode;
   /** Shown under the selected day's New note (its unsaved entry, once started). */
   dayActions?: ReactNode;
   search?: ReactNode;
@@ -393,6 +394,7 @@ export default function JournalWorkspace({
   createError = null,
   notePane,
   headerAccessory,
+  modeSwitch,
   dayActions,
   goalControls,
   search,
@@ -551,10 +553,10 @@ export default function JournalWorkspace({
     return (
       <div className="flex flex-col gap-3">
         {title}
-        {back || headerAccessory ? (
-          <div className={`flex items-center gap-3 ${back ? "min-h-10 justify-between" : "justify-end sm:hidden"}`}>
-            {back}
-            {headerAccessory}
+        {back || headerAccessory || modeSwitch ? (
+          <div className={`flex items-center gap-3 ${back ? "min-h-10 justify-between" : "justify-between"}`}>
+            {back ?? modeSwitch}
+            <div className={back ? undefined : "sm:hidden"}>{headerAccessory}</div>
           </div>
         ) : null}
         {noteOpen ? (
@@ -611,6 +613,7 @@ export default function JournalWorkspace({
         className={`${styles.stage} min-h-0 lg:h-[calc(100dvh-var(--header-height)-3.1rem)] lg:min-h-[30rem]`}
       >
         <div className={`panel-card rounded-xl ${styles.calendar}`} inert={noteOpen}>
+          {modeSwitch ? <div className="px-4 pt-4">{modeSwitch}</div> : null}
           {search ? <div className="px-4 pt-4">{search}</div> : null}
           <MonthCalendar
             month={month}

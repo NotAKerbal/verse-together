@@ -9,11 +9,13 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { primaryNavIcons } from "@/components/primaryNavIcons";
 import { useBrowseNavHref } from "@/lib/browseNavigation";
 import { isPathActive, primaryNavItems } from "@/lib/navigation";
+import { useNotesNavHref } from "@/lib/notesNavigation";
 
 export default function MobileBottomNav() {
   const { showLdsContent } = useFaithTradition();
   const pathname = usePathname();
   const browseHref = useBrowseNavHref();
+  const notesHref = useNotesNavHref();
 
   return (
     <nav
@@ -24,7 +26,7 @@ export default function MobileBottomNav() {
       <div className="segmented-control mobile-nav-control pointer-events-auto w-full max-w-sm">
         {primaryNavItems.filter((item) => showLdsContent || !isLdsContentPath(item.href)).map((item) => {
           const active = isPathActive(pathname, item.href) || (item.href === "/browse" && pathname === "/");
-          const href = item.href === "/browse" ? browseHref : item.href;
+          const href = item.href === "/browse" ? browseHref : item.href === "/notes" ? notesHref : item.href;
           return (
             <Link
               key={item.label}

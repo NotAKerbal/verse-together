@@ -1,0 +1,119 @@
+import { describe, expect, test } from "vitest";
+import { noteHashtags, noteLinkIndex, noteVerseRefs, noteWikiLinks, wikiTitleKey } from "../shared/noteLinks";
+
+describe("note wiki links", () => {
+  test("reads [[targets]] once each, ignoring aliases, case and code", () => {
+    const body = [
+      "See [[Light of Christ]] and [[light  of christ]] again.",
+      "Also [[Covenants|my covenants note]].",
+      "`[[Not a link]]`",
+      "```",
+      "[[Also not a link]]",
+      "```",
+      "Empty [[ ]] and broken [[half",
+    ].join("\n");
+    expect(noteWikiLinks(body)).toEqual(["Light of Christ", "Covenants"]);
+  });
+
+  test("keys compare titles the way note titles are saved", () => {
+    expect(wikiTitleKey("  Light   of CHRIST ")).toBe("light of christ");
+    expect(wikiTitleKey("Study_2026")).toBe(wikiTitleKey("Study2026"));
+  });
+
+  test("long link targets are kept", () => {
+    const target = "long ".repeat(60).trim();
+    expect(noteWikiLinks(`[[${target}]]`)).toEqual([target]);
+  });
+
+  test("links that share their first 120 characters stay separate", () => {
+    const start = "word ".repeat(30);
+    expect(noteWikiLinks(`[[${start}one]] [[${start}two]]`)).toEqual([`${start}one`, `${start}two`]);
+  });
+
+  test("skips multi-line fenced code and keeps the prose after it", () => {
+    const body = ["````md", "[[In code]] #code", "```", "still code", "````", "After [[Real]] #real", "~~~", "#tilde", "~~~"].join("\n");
+    expect(noteWikiLinks(body)).toEqual(["Real"]);
+    expect(noteHashtags(body)).toEqual(["real"]);
+  });
+
+  test("a quote ends its fence, and the fence after it is its own", () => {
+    const body = ["> ~~~", "> [[Hidden]] #hidden", "", "[[Shown]] #shown", "~~~", "[[Code]]", "~~~", "[[After]]"].join("\n");
+    expect(noteWikiLinks(body)).toEqual(["Shown", "After"]);
+    expect(noteHashtags(body)).toEqual(["shown"]);
+  });
+
+  test("a fence in a nested quote ends where that quote ends", () => {
+    const body = ["> > ~~~", "> > [[Hidden]]", "> [[Shown]] #shown", "> > ~~~", "> > [[Code]]"].join("\n");
+    expect(noteWikiLinks(body)).toEqual(["Shown"]);
+    expect(noteHashtags(body)).toEqual(["shown"]);
+  });
+
+  test("a fence in a list item ends with the item", () => {
+    const body = ["- ~~~", "  [[Example]] #example", "  ~~~", "- [[Item]]", "- ~~~", "  [[Open]]", "[[Real]] #real"].join("\n");
+    expect(noteWikiLinks(body)).toEqual(["Item", "Real"]);
+    expect(noteHashtags(body)).toEqual(["real"]);
+  });
+
+  test("skips fences inside a quote", () => {
+    const body = ["> ~~~", "> [[Hidden]] #hidden", "> ~~~", "[[Shown]]"].join("\n");
+    expect(noteWikiLinks(body)).toEqual(["Shown"]);
+    expect(noteHashtags(body)).toEqual([]);
+  });
+});
+
+describe("note hashtags", () => {
+  test("reads #tags in lower case, skipping headings, numbers, link anchors and code", () => {
+    const body = [
+      "# A heading",
+      "Thinking about #Faith and #covenants, (#Questions).",
+      "Verse 4 is #4 in the list; see [John 1:4](/browse/newtestament/john/1#v-4).",
+      "`#code` stays out. Trailing #study-notes- and #faith again.",
+    ].join("\n");
+    expect(noteHashtags(body)).toEqual(["faith", "covenants", "questions", "study-notes"]);
+  });
+});
+
+describe("note verse references", () => {
+  test("reads verse links with their ranges, chapter links, and a scripture source", () => {
+    const body = [
+      "> In him was life",
+      "[John 1:4–5](/browse/new-testament/john/1#v-4)",
+      "[D&C 88:6, 8–9](/browse/dnc/sections/88#v-6)",
+      "[Mosiah 15](/browse/bookofmormon/mosiah/15)",
+      "[Elsewhere](https://example.com/browse/x/y/1)",
+      "[Again](/browse/newtestament/john/1#v-4)",
+    ].join("\n");
+    const source = { kind: "scripture", label: "Moroni 7", href: "/browse/bookofmormon/moroni/7", volume: "bookofmormon", book: "moroni", chapter: 7 };
+    const refs = noteVerseRefs(body, source).map(({ volume, book, chapter, verseStart, verseEnd }) => [volume, book, chapter, verseStart, verseEnd]);
+    expect(refs).toEqual([
+      ["bookofmormon", "moroni", 7, null, null],
+      ["newtestament", "john", 1, 4, 5],
+      ["doctrineandcovenants", "sections", 88, 6, 6],
+      ["doctrineandcovenants", "sections", 88, 8, 9],
+      ["bookofmormon", "mosiah", 15, null, null],
+      ["newtestament", "john", 1, 4, 4],
+    ]);
+  });
+
+  test("gives each verse run its own anchor and skips links it can't decode", () => {
+    const refs = noteVerseRefs("[D&C 88:6, 8–9](/browse/dnc/sections/88?view=a#v-6) [John](/browse/newtestament/%/1) [Bad](/browse/%E0%A4%A/john/1#v-2)");
+    expect(refs.map((row) => row.href)).toEqual(["/browse/dnc/sections/88?view=a#v-6", "/browse/dnc/sections/88?view=a#v-8"]);
+  });
+
+  test("ignores sources that aren't scripture", () => {
+    expect(noteVerseRefs("", { kind: "guide", label: "Lesson", href: "/come-follow-me/x" })).toEqual([]);
+  });
+});
+
+describe("note link index", () => {
+  test("keeps at most 500 links, tags and verses per note", () => {
+    const body = Array.from({ length: 600 }, (_, index) => `[[Note ${index}]] #tag${index} [v](/browse/newtestament/john/1#v-${index + 1})`).join("\n");
+    const index = noteLinkIndex(body);
+    expect([index.links.length, index.tags.length, index.verses.length]).toEqual([500, 500, 500]);
+  });
+
+  test("merges stored tags with inline ones", () => {
+    const index = noteLinkIndex("About #Faith and [[Hope]]", null, ["Lesson", "faith"]);
+    expect(index).toEqual({ verses: [], links: ["Hope"], tags: ["lesson", "faith"] });
+  });
+});

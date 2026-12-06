@@ -46,6 +46,7 @@ import type * as nativeSignInPlugin from "../nativeSignInPlugin.js";
 import type * as nativeSync from "../nativeSync.js";
 import type * as noteFolders from "../noteFolders.js";
 import type * as noteJournal from "../noteJournal.js";
+import type * as noteLibrary from "../noteLibrary.js";
 import type * as noteScriptureLinks from "../noteScriptureLinks.js";
 import type * as noteSearch from "../noteSearch.js";
 import type * as ownership from "../ownership.js";
@@ -104,6 +105,7 @@ declare const fullApi: ApiFromModules<{
   nativeSync: typeof nativeSync;
   noteFolders: typeof noteFolders;
   noteJournal: typeof noteJournal;
+  noteLibrary: typeof noteLibrary;
   noteScriptureLinks: typeof noteScriptureLinks;
   noteSearch: typeof noteSearch;
   ownership: typeof ownership;

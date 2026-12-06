@@ -30,6 +30,7 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
   const importAnnotation = useMutation(api.annotations.upsertVerseAnnotation);
   const importHighlight = useMutation(api.annotations.saveGuideHighlight);
   const logReading = useMutation(api.readingProgress.logReading);
+  const importFolders = useMutation(api.noteFolders.importDeviceFolders);
   const [syncing, setSyncing] = useState(false);
   const [syncedOnce, setSyncedOnce] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,8 +78,9 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
               const note = await deviceStudy.claimExclusive("notes", id, owner, () => !cancelled && ownerRef.current === owner);
               if (!note || cancelled || ownerRef.current !== owner) return;
               const automatic = note.id.replace(/^device-/, "");
+              let imported: { id: unknown };
               if (untouchedAutoReading(note, automatic)) {
-                await logReading({
+                imported = await logReading({
                   source: note.source!,
                   journalDate: note.journal_date!,
                   requestId: automatic,
@@ -87,10 +89,10 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
                 });
               } else {
                 const verseAnchor = verseCopyAnchor(deviceStudy.getSnapshot(), note.id);
-                await importNote({ ...deviceNoteImport(note), ...(verseAnchor ? { verseAnchor } : {}), expectedOwner: owner });
+                imported = await importNote({ ...deviceNoteImport(note), ...(verseAnchor ? { verseAnchor } : {}), expectedOwner: owner });
               }
               deviceStudy.markUploaded("notes", note);
-              deviceStudy.acknowledge("notes", note.id, owner);
+              deviceStudy.acknowledgeNote(note.id, owner, String(imported.id));
             });
           }
           for (const id of data.annotations.filter((row) => claimableBy(data, "annotations", row, owner)).map((row) => row.id)) {
@@ -130,6 +132,11 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
         if (!drained && !cancelled && hasOwnedRows(deviceStudy.getSnapshot(), owner)) {
           setError("Some study is still saved on this device and hasn't synced yet.");
         }
+        await deviceStudy.importFolders(
+          owner,
+          (batch) => importFolders({ expectedOwner: owner, ...batch }),
+          () => !cancelled && ownerRef.current === owner
+        );
       } catch {
         if (!cancelled) setError("Some study is still saved on this device and hasn't synced yet.");
       } finally {
@@ -148,7 +155,7 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
     return () => {
       cancelled = true;
     };
-  }, [ready, ownerId, loaded, attempt, importNote, importAnnotation, importHighlight, logReading]);
+  }, [ready, ownerId, loaded, attempt, importNote, importAnnotation, importHighlight, logReading, importFolders]);
   const waiting =
     !!ownerId &&
     hasOwnedRows(deviceData, ownerId);

@@ -91,8 +91,9 @@ On the web:
   Translation excerpts (`docs/joseph-smith-translation.md`).
 - **Explore**: dictionary, Bible Dictionary, Guide to the Scriptures, Topical Guide and Hebrew and Greek entries for a
   selection (`docs/explore-sources.md`).
-- **Journal** at `/notes`: Markdown notes and reading logs in one entry (`docs/unified-journal-entries.md`), folders,
-  sharing and publishing (`/insights/*`), and study without an account.
+- **Journal** at `/notes`: Markdown notes and reading logs in one entry (`docs/unified-journal-entries.md`),
+  sharing and publishing (`/insights/*`), and study without an account. Its **Library** view at `/notes/library`
+  organizes notes in folders, by tag and by scripture, with `[[links]]` between notes (`docs/notes-library.md`).
 - **Come, Follow Me** at `/come-follow-me`: weekly lessons from `content/cfm`, read beside the scripture.
 - **AI chapter guides** at `/chapter-guides/<volume>/<book>/<chapter>`, requested from the Resources panel, with
   progress, human review and a reviewer role (`docs/chapter-guides.md`).
@@ -283,6 +284,7 @@ rubric red for emphasis, hairline rules rather than boxes, and serif display and
 | Desktop sign-in and sync | `docs/native-desktop-activation.md`, `native/ACCOUNT_ACTIVATION.md` |
 | Study without an account | `docs/device-study.md` |
 | Journal entries (notes and reading) | `docs/unified-journal-entries.md` |
+| Notes Library (folders, tags, scripture index, `[[links]]`) | `docs/notes-library.md` |
 | AI chapter guides | `docs/chapter-guides.md` |
 | Chapter insight batch (study paths) | `docs/chapter-insights-batch.md` |
 | Dictionary, study helps, Hebrew and Greek | `docs/explore-sources.md`, `docs/strongs-data.md` |

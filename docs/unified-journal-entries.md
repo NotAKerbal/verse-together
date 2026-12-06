@@ -223,7 +223,9 @@ copied into journal entries, and the website no longer shows or edits those fiel
   and its last edit time, so a retry of the same row lands once and any later wording gets a new id. If an older tab
   changed the note after its copy was made and the device hasn't reconciled it yet, both versions arrive as separate
   entries. Sync first reserves the device's whole unowned backlog for the signed-in account in one write
-  (`reserveAll`, under the claim lock), so an account change partway through can't hand the rest to another account;
+  (`reserveAll`, under the claim lock), so an account change partway through can't hand the rest to another account.
+  The same write reserves the device's unowned Library folders (`docs/notes-library.md`), and each uploaded note,
+  automatic reading included, is acknowledged with its account id so its folder filing follows it;
   if that write doesn't fit in storage, sync uploads nothing and says there isn't room to start syncing (as before
   this change). Rows that arrive after the reservation are claimed one at a time, just before each upload. Claiming a
   row also claims, in the same write, the journal copy recorded for it in `noteCopies`, and claiming a copy also

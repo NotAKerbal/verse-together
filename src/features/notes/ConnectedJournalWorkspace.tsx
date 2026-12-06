@@ -40,6 +40,7 @@ import { DEFAULT_JOURNAL_GOALS } from "@/lib/journalGoals";
 import { deviceJournal, deviceStudy } from "./deviceStudy";
 import { useDeviceStudy } from "./useDeviceStudy";
 import DeviceSyncStatus from "./DeviceSyncStatus";
+import JournalLibrarySwitch from "../library/JournalLibrarySwitch";
 import UnsavedNoteRecovery from "./UnsavedNoteRecovery";
 import { searchTerms } from "../../../convex/noteSearch";
 import { JournalSearchBar, JournalSearchResults } from "./JournalSearch";
@@ -502,6 +503,7 @@ export default function ConnectedJournalWorkspace() {
       createError={createError}
       notePane={notePane}
       headerAccessory={<AccountControl variant="page" />}
+      modeSwitch={<JournalLibrarySwitch current="journal" />}
       dayActions={view.stage === "note" ? undefined : dayActions}
       search={
         <JournalSearchBar

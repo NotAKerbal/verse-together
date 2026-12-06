@@ -33,7 +33,12 @@ export default defineSchema({
     consentVersion: v.string(), signupKey: v.string(), createdAt: v.number(),
   }).index("by_signup_key", ["signupKey"]).index("by_created_at", ["createdAt"]),
   // Durable receipts make device imports safe to retry, including after the imported record is deleted.
-  deviceStudyImports: defineTable({ clerkId: v.string(), deviceId: v.string(), recordId: v.string() })
+  deviceStudyImports: defineTable({
+    clerkId: v.string(),
+    deviceId: v.string(),
+    recordId: v.string(),
+    kind: v.optional(v.union(v.literal("folder"), v.literal("filing"), v.literal("nesting"))),
+  })
     .index("by_owner_device", ["clerkId", "deviceId"]),
   // An account deletion in progress (convex/accountDeletion.ts): which owner key is being swept, so a retry after a
   // partial failure still finds it once the users row is gone. Removed when Better Auth has deleted the user.
