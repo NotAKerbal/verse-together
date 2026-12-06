@@ -103,6 +103,9 @@ export function previewRanges(tree: Tree, doc: PreviewDoc, active: ReadonlySet<n
           }
           return false;
         }
+        case "Escape":
+          if (!isActive(node.from, node.to)) hide(node.from, node.from + 1);
+          return;
         case "Blockquote":
           styleLines(node.from, node.to, "cm-md-quote");
           return;

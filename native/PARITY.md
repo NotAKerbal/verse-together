@@ -7,6 +7,10 @@ placeholder. **Full parity is not yet achieved**: see the Partial, Not ported an
 
 Legend: **Done** · **Partial** (named gaps) · **Not ported** · **Blocked** (needs a step outside this branch)
 
+On 2026-12-04 the website replaced its selection menu (no Annotate panel; Note opens the Journal), moved verse and guide
+notes into journal entries and began logging reading automatically (`docs/unified-journal-entries.md`). The desktop
+rows below describe the earlier website and have not followed yet.
+
 ## Deployment status — October 28, 2026
 
 Dev approval and sync were verified at `ab8b2b0`, alongside mobile auth and account deletion from web 2.14.0.

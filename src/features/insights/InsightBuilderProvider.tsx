@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,6 +16,7 @@ import type { InsightDraft, InsightDraftSummary, InsightVisibility } from "@/lib
 import { localDateKey, type JournalNoteDocument, type NoteSource } from "@/features/notes/journal";
 import type { JournalOutbox, OutboxEntry } from "@/features/notes/journalOutbox";
 import { useConvexSignedIn } from "@/features/notes/useConvexSignedIn";
+import { appendMarkdownChunk } from "../../../convex/noteJournal";
 import {
   isPristineEntry,
   latestEntryForPage,
@@ -25,7 +27,9 @@ import {
   type EntrySaveState,
 } from "@/features/notes/entryDraft";
 import { useEntryDraftStore, type PromotedEntry } from "@/features/notes/useEntryDraftStore";
+import { useJournalMigration } from "@/features/notes/useJournalMigration";
 import { queueExcerpt } from "@/features/notes/noteExcerpts";
+import { BELOW_LG_QUERY } from "@/features/notes/useBelowLg";
 import {
   useJournalRepository,
   type BlockUpdatePatch,
@@ -104,6 +108,7 @@ type InsightBuilderContextValue = {
   addDictionaryBlock: (payload: DictionaryPayload) => Promise<void>;
   appendScriptureBlock: (payload: ScriptureBlockPayload) => Promise<void>;
   addExcerptToNote: (markdown: string) => Promise<void>;
+  noteOnPassage: (markdown: string, source: NoteSource | null, existing?: string | null | (() => Promise<string | null>)) => Promise<boolean>;
   updateBlock: (blockId: string, patch: BlockUpdatePatch) => Promise<void>;
   removeBlock: (blockId: string) => Promise<void>;
   reorderBlocks: (fromIndex: number, toIndex: number) => Promise<void>;
@@ -137,6 +142,7 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
 
   const pageSource = usePageSource();
   const shell = useNotebookShell();
+  useJournalMigration();
 
   const [activeDraftState, setActiveDraftState] = useState<{ key: string; id: string | null }>({
     key: `${ACTIVE_DRAFT_STORAGE_PREFIX}:device`,
@@ -198,9 +204,13 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
   const { captureCurrentSource } = pageSource;
   const {
     panelView,
+    isPanelOpen,
+    isSheetOpen,
     openBuilder,
     setIsMobileOpen,
     setIsPanelOpen,
+    restorePanelOpen,
+    panelRequestCount,
     setPanelViewRaw,
     setSheetOpen,
     requestEditorFocus,
@@ -215,6 +225,16 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
       : null;
 
   const restoredStorageKeyRef = useRef<string | null>(null);
+  const panelOpenRef = useRef(isPanelOpen);
+  const sheetOpenRef = useRef(isSheetOpen);
+  const panelRequestsSeenRef = useRef(0);
+  useLayoutEffect(() => {
+    panelOpenRef.current = isPanelOpen;
+    sheetOpenRef.current = isSheetOpen;
+  }, [isPanelOpen, isSheetOpen]);
+  useLayoutEffect(() => {
+    panelRequestsSeenRef.current = panelRequestCount();
+  }, [activeDraftStorageKey, panelRequestCount]);
 
   const drafts = draftRows ?? NO_DRAFTS;
   const isLoading = draftRows === undefined || (activeDraftId !== null && activeDraft === undefined);
@@ -248,12 +268,20 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
       if (cancelled) return;
       restoredStorageKeyRef.current = activeDraftStorageKey;
       if (!activeDraftId && restoredDraftId) setActiveDraftId(restoredDraftId);
-      setIsPanelOpen(nextPanelOpen);
+      const acted = panelRequestCount() !== panelRequestsSeenRef.current;
+      panelRequestsSeenRef.current = panelRequestCount();
+      restorePanelOpen(acted ? panelOpenRef.current : nextPanelOpen);
+      if (!acted) return;
+      try {
+        window.localStorage.setItem(panelStorageKey, panelOpenRef.current ? "1" : "0");
+      } catch {
+        return;
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [activeDraftStorageKey, panelStorageKey, draftRows, activeDraftId, setActiveDraftId, setIsPanelOpen]);
+  }, [activeDraftStorageKey, panelStorageKey, draftRows, activeDraftId, setActiveDraftId, restorePanelOpen, panelRequestCount]);
 
   useEffect(() => {
     if (!activeDraftStorageKey || restoredStorageKeyRef.current !== activeDraftStorageKey || typeof window === "undefined") return;
@@ -493,12 +521,12 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
     [appendScriptureBlockInRepo, ensureActiveDraftId, openBuilder]
   );
 
-  const addExcerptToNote = useCallback(
-    async (markdown: string) => {
+  const appendExcerpt = useCallback(
+    async (markdown: string, toEntry: boolean) => {
       const excerpt = markdown.trim();
       if (!excerpt) throw new Error("Select some text to add.");
       let noteId = activeDraftId;
-      if (panelView === "log" || activeDraftId === null) {
+      if (toEntry) {
         const startsEntry = !hasLiveDraftEditors();
         noteId = await addExcerptToEntry(
           `${excerpt}\n\n`,
@@ -541,12 +569,77 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
       hasLiveDraftEditors,
       journalOutbox,
       openBuilder,
-      panelView,
       readStoredLocalNote,
       requestEditorFocus,
       setIsMobileOpen,
       setIsPanelOpen,
       setPanelViewRaw,
+    ]
+  );
+
+  const addExcerptToNote = useCallback(
+    (markdown: string) => appendExcerpt(markdown, panelView === "log" || activeDraftId === null),
+    [activeDraftId, appendExcerpt, panelView]
+  );
+
+  const noteOnPassage = useCallback(
+    async (markdown: string, source: NoteSource | null, existing?: string | null | (() => Promise<string | null>)) => {
+      const excerpt = markdown.trim();
+      if (!excerpt) throw new Error("Select some text to add.");
+      const belowLg = typeof window !== "undefined" && window.matchMedia(BELOW_LG_QUERY).matches;
+      const notebookShowing = belowLg ? isSheetOpen : isPanelOpen;
+      const entryShown = panelView === "log" || activeDraftId === null;
+      const startingEntry = getEntryDraft();
+      const entryPristine = isPristineEntry(startingEntry);
+      if (notebookShowing && !(entryShown && entryPristine)) {
+        await appendExcerpt(excerpt, entryShown);
+        return true;
+      }
+      if (!notebookShowing && !entryPristine) {
+        await appendExcerpt(excerpt, true);
+        return true;
+      }
+      const existingNoteId = typeof existing === "function" ? await existing() : existing;
+      if (typeof existing === "function") {
+        const entryNow = getEntryDraft();
+        const panelMoved = (belowLg ? sheetOpenRef.current : panelOpenRef.current) !== notebookShowing;
+        if (panelMoved || entryNow.requestId !== startingEntry.requestId || !isPristineEntry(entryNow)) return false;
+      }
+      if (existingNoteId) {
+        markNavigation();
+        setActiveDraftId(existingNoteId);
+        openBuilder();
+        requestEditorFocus(existingNoteId);
+        await markDraftActive(existingNoteId);
+        return true;
+      }
+      markNavigation();
+      updateEntryDraft((draft) => {
+        const base = restartEntryDraft(draft, { source, logReading: !!source, journalDate: localDateKey() });
+        return { ...base, text: appendMarkdownChunk(base.text, `${excerpt}\n\n`) };
+      });
+      setPanelViewRaw("log");
+      setIsPanelOpen(true);
+      setIsMobileOpen(true);
+      requestEditorFocus(DRAFT_FOCUS_TARGET);
+      return true;
+    },
+    [
+      activeDraftId,
+      appendExcerpt,
+      getEntryDraft,
+      isPanelOpen,
+      isSheetOpen,
+      markDraftActive,
+      markNavigation,
+      openBuilder,
+      panelView,
+      requestEditorFocus,
+      setActiveDraftId,
+      setIsMobileOpen,
+      setIsPanelOpen,
+      setPanelViewRaw,
+      updateEntryDraft,
     ]
   );
 
@@ -627,6 +720,7 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
       addDictionaryBlock,
       appendScriptureBlock,
       addExcerptToNote,
+      noteOnPassage,
       updateBlock: repo.updateBlock,
       removeBlock: repo.removeBlock,
       reorderBlocks,
@@ -676,6 +770,7 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
       addDictionaryBlock,
       appendScriptureBlock,
       addExcerptToNote,
+      noteOnPassage,
       reorderBlocks,
       publishDraft,
       activeNote,

@@ -18,7 +18,8 @@ import {
   type LibraryFolder,
   type LibraryNote,
 } from "../src/features/library/noteLibrary";
-import { noteWikiLinks, wikiTitleKey, type NoteVerseRef } from "../shared/noteLinks";
+import { wikiTitleKey, type NoteVerseRef } from "../shared/noteLinks";
+import { noteWikiLinks } from "../convex/noteMarkdown";
 
 function ref(volume: string, book: string, chapter: number, verseStart: number | null, verseEnd = verseStart): NoteVerseRef {
   return { volume, book, chapter, verseStart, verseEnd, label: "", href: `/browse/${volume}/${book}/${chapter}` };

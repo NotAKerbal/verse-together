@@ -303,7 +303,7 @@ function QuickMarkSettingsEditor({ syncToAccount, sessionLoading }: { syncToAcco
   const summary = loading
     ? "Loading…"
     : presets.length === 0
-      ? `None · Annotate still has every option · ${syncToAccount ? "Your account" : "This device"}`
+      ? `None · + in the menu still has every style · ${syncToAccount ? "Your account" : "This device"}`
       : `${presets.length} of ${MARK_PRESETS_MAX} · ${syncToAccount ? "Your account" : "This device"}`;
   const busy = loading || undefined;
 

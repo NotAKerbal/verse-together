@@ -1,7 +1,7 @@
 "use client";
 
-import { blockToMarkdown } from "../../convex/noteJournal";
-import { useAddToNote } from "@/features/comeFollowMe/useAddToNote";
+import { blockToMarkdown, DEFAULT_NOTE_TITLE, scriptureSource } from "../../convex/noteJournal";
+import { usePassageNote } from "@/features/notes/usePassageNote";
 import { useFaithTradition } from "@/lib/useFaithTradition";
 
 import { faGear } from "@fortawesome/free-solid-svg-icons";
@@ -10,7 +10,6 @@ import { Suspense, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef
 import type { CSSProperties, ReactNode, TouchEvent as ReactTouchEvent } from "react";
 import { flushSync } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
-import { useQuery } from "convex/react";
 import VerseResourcesPanel, { DESKTOP_QUERY as RESOURCES_SIDEBAR_QUERY } from "./VerseResourcesPanel";
 import VerseActionBar from "./VerseActionBar";
 import { useChapterNavigation, usePageCoveredByChapterNavigation } from "./ChapterNavigation";
@@ -25,7 +24,6 @@ import {
 } from "./ChapterReaderChrome";
 import WordStudyPanel from "./WordStudyPanel";
 import ChapterDesktopNav from "./ChapterDesktopNav";
-import { useAuth } from "@/lib/auth";
 import type { Footnote } from "@/lib/openscripture";
 import { loadChapter } from "@/lib/chapterClient";
 import { runIdleQueue } from "@/lib/chapterRequestCache";
@@ -44,30 +42,29 @@ import ReaderSettings from "./ReaderSettings";
 import { useReaderPreferences } from "@/lib/useReaderPreferences";
 import { useInsightBuilder } from "@/features/insights/InsightBuilderProvider";
 import { useMyReadingLog, useTrackLastPosition } from "@/features/reading/useReadingProgress";
-import { scriptureLinksForChapter } from "../../convex/noteScriptureLinks";
 import { chapterReadPassages, hasReaderNote } from "@/features/notes/chapterReadStatus";
+import { useVerseNoteRefs } from "@/features/notes/useVerseNoteRefs";
+import { BELOW_LG_QUERY } from "@/features/notes/useBelowLg";
 import { useJournalEntryActions } from "@/features/notes/useJournalEntryActions";
-import type { JournalEntry, ReadingLogRow } from "@/features/notes/journal";
+import { isUnchangedAutoReading, latestDraftNote, type ReadingLogRow } from "@/features/notes/journal";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import { useAutoReadingLog } from "@/features/reading/useAutoReadingLog";
 import NoteSourceRegistrar from "@/features/notes/NoteSourceRegistrar";
 import type { ReadingLogOption } from "@/features/notes/ReadingChip";
-import { useConvexSignedIn } from "@/features/notes/useConvexSignedIn";
 import { usePassagePreview } from "@/features/comeFollowMe/PassagePreview.tsx";
 import type { PassageTarget } from "@/features/comeFollowMe/passagePreview";
-import VerseInsightMarker, { groupVerseInsightRefsByVerse, type VerseInsightRef } from "@/features/insights/VerseInsightMarker";
+import VerseInsightMarker from "@/features/insights/VerseInsightMarker";
 import { BIBLE_TRANSLATION_OPTIONS } from "@/lib/bibleCanon";
 import { FEATURED_BIBLES } from "@/lib/translationCatalog";
-import type { ChapterChrome } from "@/lib/browseRoutes";
+import { withComparisonQuery, type ChapterChrome } from "@/lib/browseRoutes";
 import { ensureBrowserScriptureStorage } from "@/lib/browserScriptureStorage";
 import { buildShareUrl, formatPassageReference } from "@/lib/passageShare";
 import { getBookLabel } from "@/features/reading/scriptureCatalog";
 import { useChapterAnnotations } from "@/features/annotations/useChapterAnnotations";
 import { useVerseQuickMarks } from "@/features/annotations/useVerseQuickMarks";
-import VerseAnnotationEditor from "@/features/annotations/VerseAnnotationEditor";
 import VerseMarkedText from "@/features/annotations/VerseMarkedText";
 import {
   annotationChapter,
-  annotationHighlightClass,
-  highlightOf,
   selectionMarks,
   verseMarkAttributes,
   type VerseAnnotation,
@@ -75,7 +72,6 @@ import {
 import { selectedVersePassages } from "@/lib/verseSelection";
 import { useChapterSelection } from "@/features/reader/useChapterSelection";
 import { parseBrowseHref, useChapterSwipeNav } from "@/features/reader/useChapterSwipeNav";
-import { api } from "../../convex/_generated/api";
 
 type Verse = { verse: number; text: string; footnotes?: Footnote[] };
 export type ChapterContent = { reference: string; translation?: string; translationNotice?: string; verses: Verse[] };
@@ -172,6 +168,7 @@ export default function ChapterReader({
   const reference = (!chrome.catalogued && content?.reference) || chrome.reference;
   const primaryTranslation = primaryTranslationProp ?? content?.translation;
   const pageCovered = usePageCoveredByChapterNavigation();
+  const { isSheetOpen, drafts } = useInsightBuilder();
   const { compareChapters, translationNotices, pendingTranslations } = useComparisonChapters(
     volume,
     book,
@@ -189,9 +186,7 @@ export default function ChapterReader({
     [jstReading]
   );
   const [showJstOmitted, setShowJstOmitted] = useState(false);
-  const { user } = useAuth();
-  const { ready: convexReady } = useConvexSignedIn();
-  const { openBuilder, activeDraftId, switchDraft, drafts, setSheetOpen, markNavigation, navigationEpoch } =
+  const { openBuilder, activeDraftId, switchDraft, setSheetOpen, markNavigation, navigationEpoch } =
     useInsightBuilder();
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -203,10 +198,6 @@ export default function ChapterReader({
   const readingLog = useMyReadingLog();
   const { openReadingEntry } = useJournalEntryActions();
   const [readingOpenError, setReadingOpenError] = useState<string | null>(null);
-  const readPassages = useMemo(
-    () => chapterReadPassages(readingLog ?? [], { volume, book, chapter }, verses.map((v) => v.verse)),
-    [readingLog, volume, book, chapter, verses]
-  );
   async function openReading(readingId: string) {
     const reading = readingLog?.find((row) => row.id === readingId);
     if (!reading) return;
@@ -221,7 +212,7 @@ export default function ChapterReader({
       if (!mountedRef.current || navigationEpoch() !== epoch) return;
       if (draftId !== activeDraftId) switchDraft(draftId).catch(failed);
       openBuilder();
-      if (window.matchMedia("(max-width: 1023px)").matches) setSheetOpen(true);
+      if (window.matchMedia(BELOW_LG_QUERY).matches) setSheetOpen(true);
     } catch {
       failed();
     }
@@ -236,7 +227,6 @@ export default function ChapterReader({
   const [openExplorer, setOpenExplorer] = useState(false);
   const [isAtTop, setIsAtTop] = useState(true);
   const [jumpHighlightVerse, setJumpHighlightVerse] = useState<number | null>(null);
-  const [annotationEditorVerse, setAnnotationEditorVerse] = useState<number | null>(null);
   const jumpHighlightTimeout = useRef<number | null>(null);
   const overlayOpen = openResources || openExplorer;
   const layoutGridRef = useRef<HTMLDivElement | null>(null);
@@ -262,29 +252,21 @@ export default function ChapterReader({
     onNavigate: navigateToChapter,
   });
 
-  const myInsightRefs = useQuery(
-    api.insights.listMyScriptureRefsForChapter,
-    convexReady ? { volume, book, chapter } : "skip"
-  ) as VerseInsightRef[] | undefined;
-  const journalEntries = useQuery(api.insights.listMyJournal, convexReady ? {} : "skip") as JournalEntry[] | undefined;
-  const insightRefsByVerse = useMemo(() => {
-    const reflections = new Map(
-      journalEntries?.flatMap((entry) => (entry.kind === "note" ? [[entry.id, entry.has_reflection] as const] : [])) ?? []
+  const verseNotes = useVerseNoteRefs(volume, book, chapter);
+  const insightRefsByVerse = verseNotes.byVerse;
+  const noteRefs = verseNotes.refs;
+  const readPassages = useMemo(() => {
+    const written = new Set(
+      drafts.filter((draft) => hasReaderNote(draft) || (!!draft.title && draft.title !== DEFAULT_NOTE_TITLE)).map((draft) => draft.id)
     );
-    const notes = new Map(
-      drafts.filter((draft) => hasReaderNote({ ...draft, has_reflection: reflections.get(draft.id) })).map((draft) => [draft.id, draft])
-    );
-    const refs = (myInsightRefs ?? []).filter((ref) => notes.has(ref.draftId));
-    if (!user) {
-      for (const draft of notes.values()) {
-        if (draft.status === "archived") continue;
-        for (const ref of scriptureLinksForChapter(draft.markdown_body ?? "", { volume, book, chapter })) {
-          refs.push({ draftId: draft.id, draftTitle: draft.title, ...ref, status: draft.status });
-        }
-      }
-    }
-    return groupVerseInsightRefsByVerse(refs);
-  }, [myInsightRefs, journalEntries, drafts, user, volume, book, chapter]);
+    const shown = (readingLog ?? []).filter((row) => !isUnchangedAutoReading(row) || (!!row.note_id && written.has(row.note_id)));
+    const notedAt = (reading: ReadingLogRow, verse: number) =>
+      !!reading.note_id &&
+      noteRefs.some(
+        (ref) => ref.draftId === reading.note_id && Math.min(ref.verseStart, ref.verseEnd) <= verse && verse <= Math.max(ref.verseStart, ref.verseEnd)
+      );
+    return chapterReadPassages(shown, { volume, book, chapter }, verses.map((v) => v.verse), notedAt);
+  }, [readingLog, drafts, noteRefs, volume, book, chapter, verses]);
 
   useEffect(() => {
     if (!textReady) return;
@@ -333,9 +315,12 @@ export default function ChapterReader({
     onVerseListPointerDown,
     beginHandleDrag,
   } = selection;
+  const phoneLayout = useMediaQuery(BELOW_LG_QUERY);
+  const resourcesAsDialog = useMediaQuery(`not all and ${RESOURCES_SIDEBAR_QUERY}`);
+  const overlayCoversReader = (phoneLayout && openExplorer && canExploreWord) || (resourcesAsDialog && openResources);
+  useAutoReadingLog({ volume, book, chapter, reference }, textReady && !pageCovered && !isSheetOpen && !overlayCoversReader);
 
   const wordStudyContext = useMemo(() => ({ volume, book, chapter }), [volume, book, chapter]);
-  const showInsightAction = hasSelection && !canExploreWord;
   const hasSidebarPanelOpen = openResources || (openExplorer && canExploreWord);
   const pathname = usePathname();
   const readingLogOptions = useMemo<ReadingLogOption[]>(
@@ -407,7 +392,7 @@ export default function ChapterReader({
     () => selectionMarks(selectedVerseNumbers.map((verse) => myAnnotationByVerse.get(verse)), selectionState?.ranges),
     [selectedVerseNumbers, myAnnotationByVerse, selectionState?.ranges]
   );
-  const { quickMarks, pending: quickMarkPending } = useVerseQuickMarks({
+  const { quickMarks } = useVerseQuickMarks({
     selectionKey: selectedVerseKey,
     marks: selectedMarks,
     writes: [{ target: annotationChapter(volume, book, chapter), verses: selectedVerseNumbers, ranges: selectionState?.ranges }],
@@ -416,45 +401,50 @@ export default function ChapterReader({
     beforeSave: queueSelectionRestore,
     onSaveError: cancelSelectionRestore,
   });
-  const noteVerse = selectedBounds?.start ?? null;
-  const noteVerseHasNote = noteVerse !== null && !!myAnnotationByVerse.get(noteVerse)?.body;
-  const noteActionLabel = noteVerseHasNote ? "Edit your note" : "Write a note";
-
-  const addToNote = useAddToNote(
+  const selectionReference = formatPassageReference(getBookLabel(volume, book), chapter, selectedVerseNumbers);
+  const existingNoteId = latestDraftNote(verseNotes.refs, selectedBounds?.start);
+  const passageNote = usePassageNote(
     JSON.stringify(selectionState?.ranges ?? []),
-    () =>
-      selectedVersePassages(selectionState?.ranges ?? [])
-        .map((passage) =>
-          blockToMarkdown({
-            type: "scripture",
-            text: passage.text,
-            scriptureRef: {
-              volume,
-              book,
-              chapter,
-              verseStart: passage.verseStart,
-              verseEnd: passage.verseEnd,
-              reference: formatPassageReference(
-                getBookLabel(volume, book),
+    {
+      excerpt: () =>
+        selectedVersePassages(selectionState?.ranges ?? [])
+          .map((passage) =>
+            blockToMarkdown({
+              type: "scripture",
+              text: passage.text,
+              scriptureRef: {
+                volume,
+                book,
                 chapter,
-                Array.from({ length: passage.verseEnd - passage.verseStart + 1 }, (_, index) => passage.verseStart + index)
-              ),
-            },
-          })
-        )
-        .join("\n\n"),
+                verseStart: passage.verseStart,
+                verseEnd: passage.verseEnd,
+                reference: formatPassageReference(
+                  getBookLabel(volume, book),
+                  chapter,
+                  Array.from({ length: passage.verseEnd - passage.verseStart + 1 }, (_, index) => passage.verseStart + index)
+                ),
+              },
+            })
+          )
+          .join("\n\n"),
+      source: () => {
+        if (!selectedBounds) return null;
+        const selected = scriptureSource({
+          volume,
+          book,
+          chapter,
+          verseStart: selectedBounds.start,
+          verseEnd: selectedBounds.end,
+          reference: selectionReference,
+        });
+        return { ...selected, href: withComparisonQuery(selected.href, window.location.search) };
+      },
+      existingNoteId,
+      resolveExisting: selectedBounds ? () => verseNotes.resolveNote(selectedBounds.start) : undefined,
+      ready: verseNotes.ready,
+    },
     clearSelection
   );
-
-  function onOpenAnnotation() {
-    if (!hasSelection || !selectedBounds) return;
-    if (!noteVerseHasNote) {
-      addToNote.onInsight();
-      return;
-    }
-    if (quickMarkPending) return;
-    setAnnotationEditorVerse(selectedBounds.start);
-  }
 
   const [prevHasSelection, setPrevHasSelection] = useState(hasSelection);
   if (prevHasSelection !== hasSelection) {
@@ -1030,16 +1020,6 @@ export default function ChapterReader({
                                       {verseInsightAction}
                                     </div>
                                   )}
-                                  {myVerseAnnotation?.body ? (
-                                    <div
-                                      className={`mt-2 rounded-md border p-2 text-sm leading-6 ${annotationHighlightClass(
-                                        highlightOf(myVerseAnnotation)
-                                      )}`}
-                                    >
-                                      <div className="text-[11px] uppercase tracking-wide text-foreground/60">Your annotation</div>
-                                      <div className="mt-1 whitespace-pre-wrap">{myVerseAnnotation.body}</div>
-                                    </div>
-                                  ) : null}
                                 </li>
                               );
                             })}
@@ -1062,7 +1042,6 @@ export default function ChapterReader({
                   overlayOpen ||
                   hasSelection ||
                   isSelectionGestureActive ||
-                  annotationEditorVerse !== null ||
                   swipe.isDragging ||
                   swipe.animTargetX !== null
                 }
@@ -1144,44 +1123,19 @@ export default function ChapterReader({
           </div>
         ) : null}
 
-        {annotationEditorVerse ? (
-          <VerseAnnotationEditor
-            key={annotationEditorVerse}
-            target={{ volume, book, chapter, verse: annotationEditorVerse }}
-            label={`Verse ${annotationEditorVerse}`}
-            rows={annotationsByVerse[annotationEditorVerse] ?? []}
-            loaded={chapterAnnotationData !== undefined}
-            onClose={() => setAnnotationEditorVerse(null)}
-          />
-        ) : null}
-
         <div className={overlayOpen ? "hidden lg:contents" : "contents"}>
           <VerseActionBar
             visible={showSelectionActions}
             anchorRect={selectionPopoverAnchor}
             hasSelection={hasSelection}
-            hasActiveInsight={addToNote.hasActiveInsight}
-            insightTarget={addToNote.insightTarget}
-            selectionReference={formatPassageReference(getBookLabel(volume, book), chapter, selectedVerseNumbers)}
+            selectionReference={selectionReference}
             selectionKey={selectedVerseKey}
             selectedText={selectedText}
             selectedWord={singleSelectedWord}
             quickMarks={quickMarks}
-            annotationTitle="Annotate"
-            annotationDescription="Highlight, underline, or note"
-            noteLabel={noteActionLabel}
-            noteDescription={!noteVerseHasNote ? "In your journal" : quickMarkPending ? "Saving marks…" : "Note and marks together"}
-            annotationDisabled={noteVerseHasNote && quickMarkPending}
-            showInsightAction={showInsightAction}
+            {...passageNote}
             showExplore={canExploreWord}
-            targetLabel="Note"
-            actionsEnabled={true}
             onClear={clearSelection}
-            onInsight={addToNote.onInsight}
-            onNewInsight={addToNote.onNewInsight}
-            insightPending={addToNote.insightPending}
-            insightError={addToNote.insightError}
-            onAnnotation={onOpenAnnotation}
             onResources={
               showLdsContent
                 ? () => {

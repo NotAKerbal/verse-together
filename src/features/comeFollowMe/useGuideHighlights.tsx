@@ -18,15 +18,17 @@ import { useMarkPresets } from "@/features/annotations/useVerseQuickMarks";
 import { markPresetLabel, quickMarkPatch, type MarkColor } from "@/features/annotations/verseAnnotations";
 import type { NoteSource } from "@/features/notes/journal";
 import { quotedExcerpt } from "@/features/notes/noteExcerpts";
+import { usePassageNote } from "@/features/notes/usePassageNote";
+import { readerTimeZone } from "@/features/notes/useJournalMigration";
+import { useConvexSignedIn } from "@/features/notes/useConvexSignedIn";
 import { useAuth } from "@/lib/auth";
 import { getDefaultPreferences, readLocalPreferences } from "@/lib/preferences";
 import { selectionAnchorRect } from "@/lib/selectionPopover";
-import { MARK_COLORS, isMarkColor, type GuideAnnotationPatch } from "../../../convex/annotationRules";
+import { GUIDE_KEY_PATTERN, MARK_COLORS, isMarkColor, type GuideAnnotationPatch } from "../../../convex/annotationRules";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { deviceStudy } from "../notes/deviceStudy";
 import { useDeviceStudy } from "../notes/useDeviceStudy";
-import GuideAnnotationEditor from "./GuideAnnotationEditor";
 import {
   describeSpan,
   guideSelectionMarks,
@@ -44,32 +46,17 @@ import {
   type TextIndex,
 } from "./guideAnchors";
 import styles from "./studyCompanion.module.css";
-import { useAddToNote } from "./useAddToNote";
 import { useHeldSelection } from "./useHeldSelection";
 import { useSelectionExplore } from "./WordExplore";
-
-/*
-  Study-guide annotations: select any of the guide's prose (the introduction, the reader's guide side, or the
-  closing sections) and the same selection menu as the scripture pane's opens beside it: the reader's quick
-  marks, Add to note, the Annotate panel (any highlight or underline color, and a note), and Copy. A mark or
-  note belongs to exactly the selected text. Marks are painted with the CSS Custom Highlight API (backgrounds
-  for highlights, text decorations for underlines), which marks DOM ranges without touching the guide's
-  markup: its text nodes, links, ids, and every measured position stay exactly as they are. Browsers without
-  that API read the guide as before and are told guide marks can't show there.
-
-  A part can be rendered in more than one element: the closing sections were once the end of the reader's
-  guide, and are still the "reader" part, read as one text after it. So highlights saved before they moved
-  out of it (and new ones in them) keep the same anchors.
-*/
 
 type Roots = Record<GuidePart, ReadonlyArray<RefObject<HTMLElement | null>>>;
 type Status = "loading" | "ready" | "unavailable";
 
 const PARTS: readonly GuidePart[] = ["introduction", "reader"];
+const GUIDE_MIGRATION_RETRIES = 5;
+const GUIDE_MIGRATION_RETRY_MS = 30_000;
 const highlightName = (color: MarkColor) => `cfm-guide-${color.replace("#", "hex-")}`;
 const underlineName = (color: MarkColor) => `cfm-guide-underline-${color.replace("#", "hex-")}`;
-/** A note on a span with no underline of its own: a dotted underline, so the note can be found again. */
-const NOTE_NAME = "cfm-guide-note";
 
 // The verse marks' colors (globals.css), so a guide's marks and a verse's look alike on both themes. An
 // underline is a text decoration: it paints under the words on every line the span runs across, and never
@@ -81,7 +68,6 @@ ${colors.map(
   (color) =>
     `::highlight(${underlineName(color)}) { text-decoration-line: underline; text-decoration-color: ${markUnderlineColor(color)}; text-decoration-thickness: max(1.5px, 0.08em); text-underline-offset: 0.22em; }`
 ).join("\n")}
-::highlight(${NOTE_NAME}) { text-decoration-line: underline; text-decoration-style: dotted; text-decoration-color: var(--cfm-muted, currentColor); text-decoration-thickness: max(1.5px, 0.08em); text-underline-offset: 0.22em; }
 @media (forced-colors: active) {
 ${colors.map((color) => `  ::highlight(${highlightName(color)}) { background-color: Mark; color: MarkText; }`).join("\n")}
 ${colors.map((color) => `  ::highlight(${underlineName(color)}) { text-decoration-color: CanvasText; }`).join("\n")}
@@ -271,18 +257,12 @@ function spanSummary(row: GuideHighlight) {
   return [
     row.highlightColor ? markPresetLabel({ kind: "highlight", color: row.highlightColor }) : null,
     row.underlineColor ? markPresetLabel({ kind: "underline", color: row.underlineColor }) : null,
-    row.body.trim() ? "note" : null,
   ]
     .filter(Boolean)
     .map((part, index) => (index === 0 ? part : part!.toLowerCase()))
     .join(", ");
 }
 
-/**
- * The saved spans touching the selection, in the Annotate panel: the selected one (if the selection is exactly
- * a saved span) marked as such, and every overlapping one, which can be selected in turn to change it. A
- * change to the selection never reaches them on its own.
- */
 function SavedPassages({
   exact,
   overlapping,
@@ -295,9 +275,9 @@ function SavedPassages({
   const items = (exact ? [exact, ...overlapping] : [...overlapping]).sort((a, b) => a.start - b.start || a.end - b.end);
   if (overlapping.length === 0) return null;
   return (
-    <section className="selection-annotate-section" aria-label="Saved passages here">
-      <h4 className="selection-annotate-label">Saved passages here</h4>
-      <p className="selection-annotate-empty">Marks apply to exactly the selected text. Select a saved passage to change it.</p>
+    <section className="selection-saved" aria-label="Saved passages here">
+      <h4 className="selection-saved-label">Saved passages here</h4>
+      <p className="selection-saved-hint">Select a saved passage to change its marks.</p>
       <ul className={styles.savedPassages}>
         {items.map((item) => {
           const current = item === exact;
@@ -335,15 +315,6 @@ function SavedPassages({
   );
 }
 
-type GuideEditing = { part: GuidePart; described: Extract<Described, { ok: true }>; rowId: string | null };
-
-/**
- * The selection menu (the shared VerseActionBar) beside a text selection in the guide's prose: the reader's
- * quick marks, Add to note (the selected text, linked to its place in the lesson), the Annotate panel (any style
- * and color, the saved passages the selection overlaps, and the full note editor), and Copy. Resources and the
- * scripture actions aren't the guide's and aren't offered. Its own component, so following a selection
- * re-renders only the menu.
- */
 function GuideSelectionMenu({
   guide,
   noteSource,
@@ -351,7 +322,6 @@ function GuideSelectionMenu({
   rows,
   status,
   painted,
-  onEdit,
 }: {
   guide: string;
   noteSource: NoteSource;
@@ -359,9 +329,9 @@ function GuideSelectionMenu({
   rows: readonly GuideHighlight[];
   status: Status;
   painted: PaintedStore;
-  onEdit: (editing: GuideEditing) => void;
 }) {
   const { user } = useAuth();
+  const { loading: authLoading } = useConvexSignedIn();
   const menuRef = useRef<HTMLDivElement>(null);
   // Until the account's presets load, this device's copy of them (the menu shows only after a selection, in the browser).
   const [fallbackPresets] = useState(() => (readLocalPreferences() ?? getDefaultPreferences()).markPresets);
@@ -445,15 +415,17 @@ function GuideSelectionMenu({
   });
   const [pending, setPending] = useState(0);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
-  // Carrying the Annotate panel across a "select this saved passage" (the panel otherwise belongs to one selection).
   const [carry, setCarry] = useState<{ from: string; to: string } | null>(null);
 
   const supported = selection ? highlightsSupported() : false;
   const key = selection?.key ?? "";
   const panelKey = carry && carry.to === key ? carry.from : key;
-  const addToNote = useAddToNote(
+  const passageNote = usePassageNote(
     key,
-    () => {
+    {
+      ready: !authLoading,
+      source: () => noteSource,
+      excerpt: () => {
       if (!selection) return "";
       // Linked to the block the selection starts in (an id in the guide's HTML), else to the lesson.
       const block = selection.described.ok ? selection.described.anchor.startBlock : "";
@@ -462,6 +434,7 @@ function GuideSelectionMenu({
         label: `${noteSource.label} · ${selection.reference}`,
         href: block ? `${lesson}#${block}` : lesson,
       });
+      },
     },
     clear
   );
@@ -546,13 +519,8 @@ function GuideSelectionMenu({
         selectedText={selection?.text ?? ""}
         {...explore}
         quickMarks={quickMarks}
-        annotationTitle="Annotate"
-        annotationDescription={blocked ?? "Highlight, underline, or note"}
-        noteLabel={exactRow?.body.trim() ? "Edit your note" : "Write a note"}
-        noteDescription={pending > 0 ? "Saving marks…" : "Note and marks together"}
-        // A mark still saving may not have a server id yet: the full editor waits for the save.
-        annotationDisabled={!ready || pending > 0}
-        annotateExtra={
+        marksBlocked={blocked}
+        markExtra={
           <SavedPassages
             exact={exact}
             overlapping={overlapping}
@@ -562,25 +530,13 @@ function GuideSelectionMenu({
             }}
           />
         }
-        {...addToNote}
+        {...passageNote}
         onClear={clear}
-        onAnnotation={() => {
-          if (!selection || !described || !ready || pending > 0) return;
-          onEdit({ part: selection.part, described, rowId: exactRow?.id ?? null });
-        }}
       />
     </div>
   );
 }
 
-/**
- * The viewer's private annotations in a guide's prose (`guide` is the guide's week start): highlights,
- * underlines, and notes on spans of its text, and Add to note for its selections (`noteSource`, the lesson,
- * is what their excerpts link to). `reader` lists the elements the reader part is rendered in, in
- * reading order; `layoutKey` changes whenever any of them may be rendered anew elsewhere (the closing sections
- * move between layouts). Returns the layer to render once on the page: the selection menu, or the annotation
- * editor.
- */
 export function useGuideHighlights(
   guide: string,
   introduction: RefObject<HTMLElement | null>,
@@ -616,17 +572,14 @@ export function useGuideHighlights(
   const [stable, setStable] = useState({ signature, rows: parsed });
   if (stable.signature !== signature) setStable({ signature, rows: parsed });
   const rows = stable.signature === signature ? stable.rows : parsed;
-  const deleteHighlight = useMutation(api.annotations.deleteGuideHighlight);
-  const saveAnnotation = useMutation(api.annotations.setGuideAnnotation);
   const [painted] = useState(createPaintedStore);
-  const [editing, setEditing] = useState<GuideEditing | null>(null);
 
   // Paint the rows over the guide as it is now, and again whenever its text is replaced (another week's
   // guide, a re-render that sets new HTML). Only this hook's own highlight names are touched.
   useEffect(() => {
     if (!highlightsSupported()) return;
     const colors = [...new Set<MarkColor>([...MARK_COLORS, ...rows.flatMap(row => [row.highlightColor, row.underlineColor]).filter(isMarkColor)])];
-    const names = [...colors.map(highlightName), ...colors.map(underlineName), NOTE_NAME];
+    const names = [...colors.map(highlightName), ...colors.map(underlineName)];
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(highlightCss(colors));
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
@@ -643,10 +596,9 @@ export function useGuideHighlights(
         for (const row of own) {
           const at = resolveAnchor(index, row);
           const areas = at ? rangesFor(index, at.start, at.end) : [];
-          if (!at || areas.length === 0) continue;
+          if (!at || areas.length === 0 || (!row.highlightColor && !row.underlineColor)) continue;
           if (row.highlightColor) ranges.get(highlightName(row.highlightColor))?.push(...areas);
           if (row.underlineColor) ranges.get(underlineName(row.underlineColor))?.push(...areas);
-          else if (row.body.trim()) ranges.get(NOTE_NAME)?.push(...areas);
           next.push({ row, start: at.start, end: at.end, ranges: areas });
         }
       }
@@ -657,8 +609,7 @@ export function useGuideHighlights(
           continue;
         }
         const highlight = new Highlight(...list);
-        // Underlines (and note marks) over highlight backgrounds, wherever spans overlap.
-        highlight.priority = name.startsWith("cfm-guide-underline-") ? 2 : name === NOTE_NAME ? 1 : 0;
+        highlight.priority = name.startsWith("cfm-guide-underline-") ? 1 : 0;
         CSS.highlights.set(name, highlight);
       }
       painted.set(next);
@@ -680,56 +631,47 @@ export function useGuideHighlights(
     };
   }, [rows, roots, layoutKey, painted]);
 
-  /** After a save or removal the selection has done its job; clear it so the marks show. */
-  const clearSelection = () => {
-    const selection = document.getSelection();
-    if (selection?.anchorNode && partOf(roots, selection.anchorNode)) selection.removeAllRanges();
-  };
-
-  let layer: ReactNode;
-  if (!editing) {
-    layer = <GuideSelectionMenu guide={guide} noteSource={noteSource} roots={roots} rows={rows} status={status} painted={painted} onEdit={setEditing} />;
-  } else {
-    const { part, described, rowId } = editing;
-    const anchor = { guide, part, ...described.anchor };
-    // The span as saved now: the one the menu found (by id), else (a span that was still saving) by its anchor.
-    const current =
-      (rowId ? rows.find((row) => row.id === rowId) : undefined) ??
-      rows.find(
-        (row) =>
-          row.part === part &&
-          row.startBlock === anchor.startBlock &&
-          row.startOffset === anchor.startOffset &&
-          row.endBlock === anchor.endBlock &&
-          row.endOffset === anchor.endOffset &&
-          row.exact === anchor.exact
-      ) ??
-      null;
-    const currentId = current && !current.id.startsWith("pending:") ? current.id : undefined;
-    layer = (
-      <GuideAnnotationEditor
-        key={`${part}:${described.start}:${described.end}`}
-        quote={described.anchor.exact}
-        current={current}
-        onSave={async (patch) => {
-          if (!user) deviceStudy.setGuideAnnotation(anchor, patch, currentId);
-          else await saveAnnotation({ ...anchor, highlightId: currentId as Id<"guideHighlights"> | undefined, ...patch });
-          clearSelection();
-        }}
-        onDelete={
-          current
-            ? async () => {
-                if (!user) deviceStudy.remove("highlights", current.id);
-                else if (currentId) await deleteHighlight({ highlightId: currentId as Id<"guideHighlights"> });
-                else throw new Error("Still saving");
-                clearSelection();
-              }
-            : null
+  const migrateGuideNotes = useMutation(api.journalMigration.migrateMyGuideNotes);
+  const guideNoteRows =
+    user === null
+      ? ""
+      : JSON.stringify(rows.filter((row) => row.body.trim() !== "" && !row.id.startsWith("pending:")).map((row) => [row.id, row.body.trim()]));
+  const migrationLabel = noteSource.label;
+  useEffect(() => {
+    if (!guideNoteRows || guideNoteRows === "[]" || !GUIDE_KEY_PATTERN.test(guide)) return;
+    let cancelled = false;
+    let wait = 0;
+    void (async () => {
+      let failures = 0;
+      while (!cancelled) {
+        const result = await migrateGuideNotes({ guide, label: migrationLabel, timeZone: readerTimeZone() }).catch(() => null);
+        if (cancelled) return;
+        if (result && !result.remaining) return;
+        if (!result) {
+          failures += 1;
+          if (failures >= GUIDE_MIGRATION_RETRIES) return;
+          await new Promise<void>((resolve) => {
+            wait = window.setTimeout(resolve, GUIDE_MIGRATION_RETRY_MS);
+          });
         }
-        onClose={() => setEditing(null)}
-      />
-    );
-  }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(wait);
+    };
+  }, [guideNoteRows, guide, migrationLabel, migrateGuideNotes]);
+
+  useEffect(() => {
+    if (user || !device.loaded) return;
+    try {
+      deviceStudy.migrateGuideNotes(guide, noteSource);
+    } catch {
+      return;
+    }
+  }, [user, device.loaded, device.data.highlights, guide, noteSource]);
+
+  const layer: ReactNode = <GuideSelectionMenu guide={guide} noteSource={noteSource} roots={roots} rows={rows} status={status} painted={painted} />;
 
   return { layer };
 }

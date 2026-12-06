@@ -12,6 +12,7 @@ export type GuideClip = {
     id: GuideClipId;
     title: string;
     steps: readonly string[];
+    outdated?: true;
 };
 export type GuideSection = {
     id: string;
@@ -252,6 +253,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
         clips: [
             {
                 id: "marks-highlight",
+                outdated: true,
                 title: "Highlight a phrase",
                 steps: [
                     "Drag across the words you want, in any verse.",
@@ -261,15 +263,17 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
             },
             {
                 id: "marks-underline",
+                outdated: true,
                 title: "Underline in any color",
                 steps: [
-                    "Select the words, then choose Annotate.",
-                    "Under Any style and color, choose Underline and a color.",
+                    "Select the words, then choose + after the colors.",
+                    "Choose Underline and a color.",
                     "Choose Apply.",
                 ],
             },
             {
                 id: "marks-remove",
+                outdated: true,
                 title: "Remove a mark",
                 steps: [
                     "Select the marked words again. The mark's button shows as pressed.",
@@ -298,8 +302,9 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
             },
             {
                 id: "quick-marks-use",
+                outdated: true,
                 title: "Use it while reading",
-                steps: ["Select words and choose Annotate.", "Your named mark is listed under Your quick marks. Choose it."],
+                steps: ["Select words in a verse.", "Your marks are the colors in the menu's top row; point at one to see its name. Choose it."],
             },
         ],
         notes: ["Each mark can be a highlight or an underline in any color. The arrows reorder them, and Restore defaults starts over."],
@@ -314,6 +319,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
         clips: [
             {
                 id: "explore-study-helps",
+                outdated: true,
                 title: "Explore a word's study helps",
                 steps: [
                     "Double-click a word (or select a few) and choose Explore.",
@@ -323,6 +329,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
             },
             {
                 id: "explore-languages",
+                outdated: true,
                 title: "Look at the Hebrew and Greek",
                 steps: [
                     "Explore a word, then open Biblical languages.",
@@ -345,34 +352,37 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
         clips: [
             {
                 id: "notes-quote",
+                outdated: true,
                 title: "Start a note with a passage",
                 steps: [
-                    "Select words in a verse and choose New Note.",
-                    "The Journal opens beside the chapter with a new note.",
-                    "Choose Add to Note. The passage is quoted, with a link back to its verse.",
+                    "Select words in a verse and choose Note.",
+                    "The Journal opens beside the chapter with the passage quoted and a link back to its verse.",
+                    "If you already wrote a note on that verse, Note opens it instead.",
                 ],
             },
             {
                 id: "notes-write",
+                outdated: true,
                 title: "Write your own thoughts",
                 steps: [
                     "Click below the quote and write.",
                     "The note saves as you type (Saved at shows when).",
-                    "Select more passages and choose Add to Note to keep collecting.",
+                    "With the note open, select more passages and choose Note to keep collecting.",
                 ],
             },
         ],
-        cover: { clip: "notes-write", center: [0.8, 0.28], zoom: 2 },
+        cover: { clip: "notes-write", center: [0.78, 0.5], zoom: 2.6 },
         tryIt: { href: "/browse/bookofmormon/alma/32", label: "Open Alma 32" },
     },
     {
         id: "log",
         group: "write",
         title: "Log your reading",
-        summary: "Record that you read a chapter, with a short reflection if you like. Logged reading counts toward your weekly goals.",
+        summary: "Reading is logged for you when you spend time in a chapter or note a passage. Logged reading counts toward your weekly goals.",
         clips: [
             {
                 id: "log-reading",
+                outdated: true,
                 title: "Log a chapter with a reflection",
                 steps: [
                     "In the reader, choose Log.",
@@ -381,7 +391,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
                 ],
             },
         ],
-        cover: { clip: "log-reading", center: [0.8, 0.24], zoom: 2.1 },
+        cover: { clip: "log-reading", center: [0.78, 0.48], zoom: 2.6 },
         tryIt: { href: "/browse/bookofmormon/alma/32", label: "Open Alma 32" },
     },
     {
@@ -458,9 +468,10 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
         clips: [
             {
                 id: "focus-share",
+                outdated: true,
                 title: "Focus a passage and share it",
                 steps: [
-                    "Select words in a verse and choose Focus scripture.",
+                    "Select words in a verse, choose More, then Focus & share.",
                     "The passage opens on its own page.",
                     "Choose Share. Your device's share sheet opens where there is one; otherwise the link is copied.",
                 ],
@@ -504,7 +515,8 @@ export function formatClipDuration(seconds: number) {
     const whole = Math.round(seconds);
     return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
-export const sectionDuration = (section: GuideSection) => formatClipDuration(section.clips.reduce((total, clip) => total + clipMedia(clip.id).durationSeconds, 0));
+export const playableClips = (section: GuideSection) => section.clips.filter((clip) => !clip.outdated);
+export const sectionDuration = (section: GuideSection) => formatClipDuration(playableClips(section).reduce((total, clip) => total + clipMedia(clip.id).durationSeconds, 0));
 export function coverOrigin({ center, zoom }: GuideCover) {
     if (zoom <= 1)
         return "50% 50%";

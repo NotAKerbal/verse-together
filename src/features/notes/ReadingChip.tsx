@@ -1,12 +1,8 @@
 "use client";
 
-// An entry's reading, as one chip: "Read 1 Nephi 2" when the entry logs reading, a dashed "Log reading" when it
-// doesn't. Choosing it opens a small editor for the passage or guide, the whole chapter or some verses, and the day,
-// with a way to remove the reading. The entry stays one entry throughout; chapter completion is never touched.
-
 import { useEffect, useId, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBookOpen, faChevronDown, faPlus } from "@fortawesome/free-solid-svg-icons";
+import { faChevronDown } from "@fortawesome/free-solid-svg-icons";
 import { scriptureCatalog } from "../../lib/scriptureCatalog";
 import type { NoteSource } from "./journal";
 
@@ -161,13 +157,8 @@ export default function ReadingChip({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={value ? `Edit reading: ${value.source.label}` : "Log reading"}
-        className={`inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border-2 px-3.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-secondary)] disabled:opacity-50 lg:min-h-9 lg:text-xs ${
-          value
-            ? "border-[color:var(--accent-secondary)] bg-[color:var(--accent-note)] text-foreground hover:bg-[color:var(--surface-button-hover)]"
-            : "border-dashed border-[color:var(--surface-border)] text-[color:var(--foreground-muted)] hover:bg-[color:var(--surface-button-hover)]"
-        }`}
+        className="-ml-2 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full px-2 text-sm font-semibold text-[color:var(--foreground-muted)] transition-colors hover:bg-[color:var(--surface-button-hover)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-secondary)] disabled:opacity-50 lg:min-h-9 lg:text-xs"
       >
-        <FontAwesomeIcon icon={value ? faBookOpen : faPlus} className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span className="truncate">{value ? `Read ${value.source.label}` : "Log reading"}</span>
         {value ? <FontAwesomeIcon icon={faChevronDown} className="h-2.5 w-2.5 shrink-0" aria-hidden="true" /> : null}
       </button>

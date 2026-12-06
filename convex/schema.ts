@@ -1,6 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { noteSourceValidator } from "./noteJournal";
+import { noteSourceValidator, verseAnchorValidator } from "./noteJournal";
 import { legacyQuickMarkValidator, markColorValidator, verseTextMarkValidator, markPresetValidator } from "./markValidators";
 import {
   chapterGuideContentValidator,
@@ -215,6 +215,7 @@ export default defineSchema({
     // YYYY-MM-DD the note belongs to in the journal.
     journalDate: v.optional(v.string()),
     source: v.optional(noteSourceValidator),
+    verseAnchor: v.optional(verseAnchorValidator),
     // When set, the entry also logs reading of `source` (with or without note text). Kept on its original value
     // while the reading is edited, so an older reading opened as an entry keeps its time.
     readingAt: v.optional(v.number()),

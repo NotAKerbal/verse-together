@@ -53,6 +53,7 @@ export type InsightDraftSummary = NoteMarkdownFields & {
   block_count?: number;
   excerpt?: string | null;
   scripture_refs?: string[];
+  has_reflection?: boolean;
 };
 
 export type InsightDraftBlock = {

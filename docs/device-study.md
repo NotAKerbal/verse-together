@@ -6,6 +6,8 @@ The journal and reader panel explain that this study stays on the device. Accoun
 
 Imports use durable receipts in `deviceStudyImports`. A lost response can be retried without duplicating a record, overwriting subsequent account edits, or recreating a deleted record. Journal dates and note/reading timestamps are retained. When a verse already has an account annotation, its text is kept and distinct local text is appended once; the existing highlight color is retained. A matching guide highlight also retains its account color.
 
+Since 2026-12-04, verse and guide notes on the device are copied into device journal entries, recorded in `noteCopies` (hashes only, removed with their row); a row whose text matches its copy imports only its marks, and a row and its copy are always claimed for the same account together. Chapters read for a while are logged as reading-only device entries. See "Verse and guide notes moved into the journal" and "Automatic reading" in `docs/unified-journal-entries.md`.
+
 Clearing site data removes local-only study. Account sharing and study plans keep their existing account requirements.
 
 Deploy the updated Convex schema and functions with the frontend. No backend deployment was performed for this change.

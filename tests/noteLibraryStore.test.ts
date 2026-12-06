@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { api } from "../convex/_generated/api";
-import { DeviceStudyStore } from "../src/features/notes/deviceStudy";
+import { DeviceStudyStore, claimableBy, folderWorkFor } from "../src/features/notes/deviceStudy";
 import { limitIndexRows } from "../convex/noteLibrary";
 import { newBackend, signInAs } from "./convexAuthHarness";
 
@@ -115,7 +115,7 @@ describe("device folders", () => {
       sent.push(batch.folders.length);
       return alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "alice", ...batch });
     });
-    expect(sent).toEqual([100, 1, 1]);
+    expect(sent).toEqual([100, 1]);
     const workspace = await alice.query(api.noteFolders.getWorkspace, {});
     const byName = new Map(workspace.folders.map((folder) => [folder.name, folder]));
     expect(byName.get("Child")?.parent_folder_id).toBe(byName.get("Parent")?.id);
@@ -345,6 +345,177 @@ describe("device folders", () => {
     expect(handled.filings).toEqual([draftId]);
     expect((await alice.query(api.noteFolders.getWorkspace, {})).assignments).toEqual([]);
     expect((await bob.query(api.noteFolders.getWorkspace, {})).assignments).toEqual([]);
+  });
+
+  test("reserving device study for an account also reserves its folders, so each note's filing travels with it", async () => {
+    const store = newStore();
+    const { id: folder } = store.createFolder("Lesson prep");
+    store.createFolder("Empty");
+    const { id: noteId } = store.createNote({ markdownBody: "# Prep", journalDate: "2026-12-01" });
+    store.assignNoteFolder(noteId, folder);
+
+    await store.reserveAll("alice", () => true);
+    expect(store.getSnapshot().folders?.map((row) => row.owner)).toEqual(["alice", "alice"]);
+    store.acknowledgeNote(noteId, "alice", "draft-1");
+    expect(store.folderImportBatch("alice")?.filings).toEqual([{ draftId: "draft-1", folderName: "Lesson prep", folderDeviceId: folder }]);
+  });
+
+  test("an account that can't reserve the device's study leaves its folders alone", async () => {
+    const store = newStore();
+    store.createFolder("Lesson prep");
+    await store.reserveAll("alice", () => false);
+    expect(store.getSnapshot().folders?.map((row) => row.owner)).toEqual([null]);
+  });
+
+  test("a note filed after the reservation brings its folder and the folder's parents with it", async () => {
+    const store = newStore();
+    await store.reserveAll("alice", () => true);
+    const { id: outer } = store.createFolder("Lessons");
+    const { id: inner } = store.createFolder("Sunday", outer);
+    const { id: noteId } = store.createNote({ markdownBody: "# Late", journalDate: "2026-12-01" });
+    store.assignNoteFolder(noteId, inner);
+
+    const claimed = await store.claimExclusive("notes", noteId, "alice");
+    expect(claimed?.owner).toBe("alice");
+    expect(store.getSnapshot().folders?.map((row) => row.owner)).toEqual(["alice", "alice"]);
+    store.acknowledgeNote(noteId, "alice", "draft-late");
+    expect(store.folderImportBatch("alice")?.filings).toEqual([{ draftId: "draft-late", folderName: "Sunday", folderDeviceId: inner }]);
+  });
+
+  test("a note claims its folder tree with the other notes filed in it, and another account can't take any of them", async () => {
+    const store = newStore();
+    const { id: folder } = store.createFolder("Shared");
+    const { id: bobs } = store.createNote({ markdownBody: "# Bob's", journalDate: "2026-12-01" });
+    const { id: guest } = store.createNote({ markdownBody: "# Guest", journalDate: "2026-12-01" });
+    store.assignNoteFolder(bobs, folder);
+    store.assignNoteFolder(guest, folder);
+    expect(await store.claimExclusive("notes", bobs, "bob")).not.toBeNull();
+
+    await store.reserveAll("alice", () => true);
+    const data = store.getSnapshot();
+    expect(data.folders?.map((row) => row.owner)).toEqual(["bob"]);
+    expect(data.notes.find((row) => row.id === guest)?.owner).toBe("bob");
+    expect(await store.claimExclusive("notes", guest, "alice")).toBeNull();
+  });
+
+  test("a folder tree goes to one account together, with the note that claimed it", async () => {
+    const store = newStore();
+    const { id: parent } = store.createFolder("Lessons");
+    store.createFolder("Empty child", parent);
+    const { id: bobs } = store.createNote({ markdownBody: "# Bob's", journalDate: "2026-12-01" });
+    store.assignNoteFolder(bobs, parent);
+    expect(await store.claimExclusive("notes", bobs, "bob")).not.toBeNull();
+
+    expect(store.getSnapshot().folders?.map((row) => [row.name, row.owner])).toEqual([
+      ["Lessons", "bob"],
+      ["Empty child", "bob"],
+    ]);
+    await store.reserveAll("alice", () => true);
+    expect(store.getSnapshot().folders?.map((row) => row.owner)).toEqual(["bob", "bob"]);
+  });
+
+  test("a late note claims its whole folder tree, so an empty child can't become another account's root", async () => {
+    const store = newStore();
+    await store.reserveAll("alice", () => true);
+    const { id: parent } = store.createFolder("Lessons");
+    const { id: child } = store.createFolder("Empty child", parent);
+    const { id: noteId } = store.createNote({ markdownBody: "# Late", journalDate: "2026-12-01" });
+    store.assignNoteFolder(noteId, parent);
+
+    expect(await store.claimExclusive("notes", noteId, "alice")).not.toBeNull();
+    expect(store.getSnapshot().folders?.map((row) => row.owner)).toEqual(["alice", "alice"]);
+    await store.reserveAll("bob", () => true);
+    expect(store.getSnapshot().folders?.map((row) => row.owner)).toEqual(["alice", "alice"]);
+    store.acknowledgeNote(noteId, "alice", "draft-late");
+    const batch = store.folderImportBatch("alice")!;
+    expect(batch.folders.map((row) => [row.id, row.parentDeviceId ?? null])).toEqual([
+      [parent, null],
+      [child, parent],
+    ]);
+  });
+
+  test("a folder whose notes were claimed together stays until those notes are uploaded", async () => {
+    const store = newStore();
+    await store.reserveAll("alice", () => true);
+    const { id: folder } = store.createFolder("Lessons");
+    const { id: first } = store.createNote({ markdownBody: "# First", journalDate: "2026-12-01" });
+    const { id: second } = store.createNote({ markdownBody: "# Second", journalDate: "2026-12-01" });
+    store.assignNoteFolder(first, folder);
+    store.assignNoteFolder(second, folder);
+
+    expect(await store.claimExclusive("notes", first, "alice")).not.toBeNull();
+    expect(store.getSnapshot().notes.map((row) => row.owner)).toEqual(["alice", "alice"]);
+    store.acknowledgeNote(first, "alice", "draft-first");
+    store.acknowledgeFolderImport("alice", { folders: [folder], filings: ["draft-first"], resolved: [{ id: folder, name: "Lessons", folderId: "account-folder" }] });
+    expect(store.getSnapshot().folders?.map((row) => [row.id, row.owner])).toEqual([[folder, "alice"]]);
+    await store.reserveAll("bob", () => true);
+    expect(store.getSnapshot().notes.find((row) => row.id === second)?.owner).toBe("alice");
+  });
+
+  test("notes already given to two accounts in one folder both still sync, and neither files into the other's folder", () => {
+    const store = newStore();
+    const { id: folder } = store.createFolder("Shared");
+    const { id: alices } = store.createNote({ markdownBody: "# Alice", journalDate: "2026-12-01" });
+    const { id: bobs } = store.createNote({ markdownBody: "# Bob", journalDate: "2026-12-01" });
+    store.assignNoteFolder(alices, folder);
+    store.assignNoteFolder(bobs, folder);
+    const raw = JSON.parse(JSON.stringify(store.getSnapshot()));
+    raw.notes = raw.notes.map((row: { id: string }) => ({ ...row, owner: row.id === alices ? "alice" : "bob" }));
+    raw.folders = raw.folders.map((row: object) => ({ ...row, owner: "bob" }));
+    const port = storage();
+    port.setItem("vt_device_study_v1", JSON.stringify(raw));
+    const split = new DeviceStudyStore(() => port);
+    split.refresh();
+    const data = split.getSnapshot();
+    expect(claimableBy(data, "notes", data.notes.find((row) => row.id === alices)!, "alice")).toBe(true);
+    expect(claimableBy(data, "notes", data.notes.find((row) => row.id === bobs)!, "bob")).toBe(true);
+    expect(split.claimOne("notes", alices, "alice")?.owner).toBe("alice");
+    split.acknowledgeNote(alices, "alice", "draft-alice");
+    expect(split.folderImportBatch("alice")).toBeNull();
+  });
+
+  test("an owned mark syncs without taking its guest copy out of another account's folder", () => {
+    const port = storage();
+    const store = new DeviceStudyStore(() => port);
+    store.saveAnnotation({ volume: "bookofmormon", book: "1nephi", chapter: 3, verse: 7 }, "A thought", { highlightColor: "yellow" });
+    store.migrateVerseNotes();
+    const { id: folder } = store.createFolder("Bob's");
+    const copy = store.getSnapshot().notes[0].id;
+    store.assignNoteFolder(copy, folder);
+    const raw = JSON.parse(JSON.stringify(store.getSnapshot()));
+    raw.annotations = raw.annotations.map((row: object) => ({ ...row, owner: "alice" }));
+    raw.folders = raw.folders.map((row: object) => ({ ...row, owner: "bob" }));
+    port.setItem("vt_device_study_v1", JSON.stringify(raw));
+    store.refresh();
+
+    const annotation = store.getSnapshot().annotations[0];
+    expect(store.claimOne("annotations", annotation.id, "alice")?.owner).toBe("alice");
+    expect(store.getSnapshot().notes.find((row) => row.id === copy)?.owner).toBeNull();
+    expect(store.claimOne("notes", copy, "alice")).toBeNull();
+  });
+
+  test("a folder already sent to one account stays on the device while a guest note still uses it, and isn't sent again", () => {
+    const port = storage();
+    const store = new DeviceStudyStore(() => port);
+    const { id: folder } = store.createFolder("Bob's");
+    const { id: guest } = store.createNote({ markdownBody: "# Guest", journalDate: "2026-12-01" });
+    store.assignNoteFolder(guest, folder);
+    const raw = JSON.parse(JSON.stringify(store.getSnapshot()));
+    raw.folders = raw.folders.map((row: object) => ({ ...row, owner: "bob" }));
+    port.setItem("vt_device_study_v1", JSON.stringify(raw));
+    store.refresh();
+
+    expect(store.folderImportBatch("bob")?.folders.map((row) => row.id)).toEqual([folder]);
+    store.acknowledgeFolderImport("bob", { folders: [folder], filings: [], resolved: [{ id: folder, name: "Bob's", folderId: "account-folder" }] });
+    expect(store.getSnapshot().folders?.map((row) => [row.owner, row.uploaded, row.account_id])).toEqual([["bob", true, "account-folder"]]);
+    expect(store.folderImportBatch("bob")).toBeNull();
+    expect(folderWorkFor(store.getSnapshot(), "bob")).toBe(false);
+    expect(store.claimOne("notes", guest, "alice")).toBeNull();
+
+    expect(store.claimOne("notes", guest, "bob")?.owner).toBe("bob");
+    store.acknowledgeNote(guest, "bob", "draft-guest");
+    expect(store.getSnapshot().folders).toEqual([]);
+    expect(store.folderImportBatch("bob")?.filings).toEqual([{ draftId: "draft-guest", folderName: "Bob's", folderId: "account-folder", folderDeviceId: folder }]);
   });
 
   test("only the records the account confirms leave the device", async () => {

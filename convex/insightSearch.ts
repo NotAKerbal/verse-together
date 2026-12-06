@@ -1,9 +1,10 @@
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { blocksToMarkdown, inferSourceFromBlocks } from "./noteJournal";
+import { blocksToMarkdown, inferSourceFromBlocks, isUnchangedAutoRead } from "./noteJournal";
 import { indexSearchText, matchesSearch, searchSnippet, searchTerms, sourceGroup } from "./noteSearch";
 
 const SEARCH_RESULTS_MAX = 50;
+const READING_HISTORY_PREFIX = "reading:";
 const SEARCH_INDEX_CANDIDATES = 200;
 const SEARCH_LIMIT = {
   scan: { bytes: 8 * 1024 * 1024, documents: 12_000 },
@@ -68,6 +69,14 @@ export async function runJournalSearch(
       blocks = read;
     }
     const markdownBody = typeof draft.markdownBody === "string" ? draft.markdownBody : blocksToMarkdown(draft.title, blocks);
+    if (!markdownBody.trim() && draft.readingHistoryKey?.startsWith(READING_HISTORY_PREFIX)) {
+      const logId = ctx.db.normalizeId("readingLogs", draft.readingHistoryKey.slice(READING_HISTORY_PREFIX.length));
+      if (logId && !budget.canRead(limit)) return false;
+      if (logId) budget.range();
+      const log = logId ? await ctx.db.get(logId) : null;
+      if (log) budget.read(log);
+      if (log && isUnchangedAutoRead(log.requestId, { journalDate: draft.journalDate, source: draft.source, markdownBody })) return true;
+    }
     const source = draft.source ?? inferSourceFromBlocks(blocks) ?? null;
     if (group && sourceGroup(source).key !== group) return true;
     if (!matchesSearch([draft.title, markdownBody, source?.label ?? ""].join(" "), terms)) {

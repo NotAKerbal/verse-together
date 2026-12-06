@@ -30,16 +30,13 @@ export default function NotebookPanel() {
   // Me lesson, with or without a guide).
   const sheetPage = readerChapter !== null || currentSource !== null;
 
-  // Reader actions ask for the notebook with isMobileOpen (the provider already made the note active). Below lg, a
-  // chapter page opens its Log sheet on that note; elsewhere the note opens full-screen on /notes. Only the phone
-  // flag is cleared, so the desktop panel's remembered state is untouched.
   useEffect(() => {
     if (!isMobileOpen || belowLg === null) return;
     dismissMobile();
     if (!belowLg || !canUseInsights || onNotesPage) return;
-    if (readerChapter) setSheetOpen(true);
+    if (sheetPage) setSheetOpen(true);
     else router.push("/notes");
-  }, [isMobileOpen, belowLg, canUseInsights, onNotesPage, readerChapter, dismissMobile, setSheetOpen, router]);
+  }, [isMobileOpen, belowLg, canUseInsights, onNotesPage, sheetPage, dismissMobile, setSheetOpen, router]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void preloadMarkdownEditor().catch(() => {}), 1500);

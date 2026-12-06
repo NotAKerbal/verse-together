@@ -137,6 +137,12 @@ describe("feature guide page", async () => {
     test("is reachable by link but kept out of search results", () => {
         expect(metadata.robots).toEqual({ index: false, follow: true });
     });
+    test("plays no clip recorded with the earlier selection menu, but keeps its steps", () => {
+        for (const clip of clips.filter((item) => item.outdated)) {
+            expect(html).not.toContain(`data-guide-clip="${clip.id}"`);
+            expect(html).toContain(`id="${clip.id}-steps"`);
+        }
+    });
     test("lists every topic and links each to its section", () => {
         for (const section of GUIDE_SECTIONS) {
             expect(html).toContain(`id="${section.id}"`);
@@ -145,7 +151,7 @@ describe("feature guide page", async () => {
     });
     test("downloads no video or poster with the page, and plays nothing by itself", () => {
         const videos = html.match(/<video[^>]*>/g) ?? [];
-        expect(videos).toHaveLength(clips.length);
+        expect(videos).toHaveLength(clips.filter((clip) => !clip.outdated).length);
         for (const video of videos) {
             expect(video).toContain('preload="none"');
             expect(video, "posters load near the screen, not with the page").not.toMatch(/poster=/);

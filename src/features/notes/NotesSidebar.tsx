@@ -9,6 +9,7 @@ import { faArrowRight, faExpand, faPlus } from "@fortawesome/free-solid-svg-icon
 import type { NotebookPanelView } from "@/features/insights/InsightBuilderProvider";
 import { LightbulbBadge } from "@/features/insights/NoteMenus";
 import JournalNoteEditor from "./JournalNoteEditor";
+import JournalPanelResizer from "./JournalPanelResizer";
 import type { ReadingOption } from "./ReadingChip";
 import type { JournalNoteDocument } from "./journal";
 
@@ -92,7 +93,7 @@ export function NotesPanelContent({
 
   return (
     <>
-      <header className="flex shrink-0 items-center gap-1 border-b border-[color:var(--surface-border)] py-1 pl-4 pr-2 lg:py-2">
+      <header className="flex shrink-0 items-center gap-1 border-b border-[color:var(--surface-border)] py-1 pl-4 pr-2 lg:py-2 lg:pl-5 lg:pr-3">
         <h2
           id={frame.titleId}
           className="flex min-w-0 flex-1 items-center gap-2 truncate font-display text-lg font-extrabold tracking-[-0.02em]"
@@ -128,11 +129,6 @@ function CollapseNotesButton({ onCollapse, label = "Collapse Journal" }: { onCol
   );
 }
 
-/**
- * The desktop Journal panel: nonmodal beside the page, which keeps room for it on chapter pages (`readerLog`). The
- * provider owns note selection and saving across every surface. Collapsed it is a pill, except on chapter pages,
- * where the reader's Log button opens it instead.
- */
 export default function NotesSidebar({
   isOpen,
   onToggle,
@@ -185,8 +181,9 @@ export default function NotesSidebar({
       tabIndex={-1}
       aria-label="Journal"
       data-notes-panel={readerLog ? "reader" : "page"}
-      className="panel-card fixed bottom-4 right-4 top-[calc(var(--header-height)+0.5rem)] z-40 hidden w-[440px] flex-col overflow-hidden rounded-[20px] font-sans outline-none lg:flex xl:w-[480px]"
+      className="journal-panel fixed bottom-0 right-0 top-[calc(var(--header-height)+0.75rem)] z-40 hidden w-[var(--journal-panel-width)] min-w-[20rem] max-w-[var(--journal-panel-max)] flex-col rounded-tl-xl border-l border-t border-[color:var(--rule-strong)] bg-[color:var(--surface-card)] font-sans outline-none lg:flex"
     >
+      <JournalPanelResizer />
       {renderContent({ closeButton: <CollapseNotesButton onCollapse={onCollapse} label="Collapse Journal" /> })}
     </aside>
   );

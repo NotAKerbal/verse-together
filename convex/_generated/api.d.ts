@@ -37,6 +37,7 @@ import type * as insightSearch from "../insightSearch.js";
 import type * as insightVisibility from "../insightVisibility.js";
 import type * as insights from "../insights.js";
 import type * as journalCleanup from "../journalCleanup.js";
+import type * as journalMigration from "../journalMigration.js";
 import type * as markValidators from "../markValidators.js";
 import type * as nativeAuth from "../nativeAuth.js";
 import type * as nativeAuthRules from "../nativeAuthRules.js";
@@ -95,6 +96,7 @@ declare const fullApi: ApiFromModules<{
   insightVisibility: typeof insightVisibility;
   insights: typeof insights;
   journalCleanup: typeof journalCleanup;
+  journalMigration: typeof journalMigration;
   markValidators: typeof markValidators;
   nativeAuth: typeof nativeAuth;
   nativeAuthRules: typeof nativeAuthRules;

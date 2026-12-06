@@ -51,7 +51,7 @@ describe("simple mode keeps the reader in place", () => {
   });
 
   test("the reader's notes panel keeps its geometry in simple mode", () => {
-    const notesRules = rules.filter((rule) => rule.selector.includes('[data-notes-panel="reader"]'));
+    const notesRules = rules.filter((rule) => rule.selector.includes("[data-notes-panel]"));
     expect(notesRules.length).toBeGreaterThan(0);
     for (const rule of notesRules) expect(rule.selector).not.toContain("data-simple");
     for (const rule of simpleRules) expect(rule.body).not.toMatch(/padding-right/);

@@ -1,10 +1,11 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type ObjectType } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { findDeviceImportReceipt, recordDeviceImportReceipt } from "./deviceImports";
 import { runJournalSearch } from "./insightSearch";
 import { canViewInsight } from "./insightVisibility";
 import { deleteDraftWithDependencies } from "./journalCleanup";
+import { deletedEntryKeysWithPrefix } from "./journalMigration";
 import { getViewerClerkId, requireClerkId } from "./utils";
 import {
   appendMarkdownChunk,
@@ -17,16 +18,23 @@ import {
   journalDateFromTimestamp,
   markdownExcerpt,
   normalizeNoteSource,
+  sourceVerseAnchor,
+  verseAnchorValidator,
   NOTE_MARKDOWN_MAX,
   noteSourceValidator,
   chapterReadHistoryKey,
   entryContentFingerprint,
   isHistoryKey,
+  isMigrationKey,
+  isUnchangedAutoRead,
   readingLogHistoryKey,
   requestIdProblem,
   scriptureSource,
+  VERSE_NOTE_KEY_PREFIX,
+  verseNoteKey,
+  hashText,
 } from "./noteJournal";
-import { scriptureLinksForChapter } from "./noteScriptureLinks";
+import { scriptureLinksForChapter, sourceVersesInChapter } from "./noteScriptureLinks";
 
 const insightBlockType = v.union(v.literal("scripture"), v.literal("text"), v.literal("quote"), v.literal("dictionary"));
 const insightVisibility = v.union(
@@ -52,6 +60,15 @@ const dictionaryMetaValidator = v.object({
 
 type AnyInsightBlock = Doc<"insightDraftBlocks"> | Doc<"publishedInsightBlocks">;
 
+const READING_HISTORY_PREFIX = "reading:";
+
+async function openedReadingRequest(ctx: QueryCtx, readingHistoryKey: string | undefined): Promise<string | undefined> {
+  if (!readingHistoryKey?.startsWith(READING_HISTORY_PREFIX)) return undefined;
+  const logId = ctx.db.normalizeId("readingLogs", readingHistoryKey.slice(READING_HISTORY_PREFIX.length));
+  const log = logId ? await ctx.db.get(logId) : null;
+  return log?.requestId;
+}
+
 function toIso(ts: number): string {
   return new Date(ts).toISOString();
 }
@@ -73,6 +90,14 @@ async function wasEntryDeleted(ctx: QueryCtx, clerkId: string, key: string): Pro
     .withIndex("by_clerk_key", (q) => q.eq("clerkId", clerkId).eq("key", key))
     .first();
   return row !== null;
+}
+
+const DEVICE_VERSE_NOTE_PREFIX = "device-verse-note-";
+
+async function deviceVerseNoteKey(ctx: QueryCtx, clerkId: string, deviceId: string, anchored: boolean): Promise<string | undefined> {
+  if (!deviceId.startsWith(DEVICE_VERSE_NOTE_PREFIX) || !anchored) return undefined;
+  const key = `${VERSE_NOTE_KEY_PREFIX}device-${hashText(deviceId)}`;
+  return (await findEntryByKey(ctx, clerkId, key)) ? undefined : key;
 }
 
 function draftExcerpt(blocks: Doc<"insightDraftBlocks">[]): string | null {
@@ -237,8 +262,7 @@ export const listMyDrafts = query({
     const rows = [];
     for (const d of drafts) {
       const blocks = await draftBlocks(ctx, d._id);
-      const { markdown_body: _body, ...journal } = noteJournalFields(d, blocks);
-      void _body;
+      const { markdown_body: body, ...journal } = noteJournalFields(d, blocks);
       rows.push({
         id: d._id,
         title: d.title,
@@ -252,6 +276,7 @@ export const listMyDrafts = query({
         excerpt: hasCanonicalMarkdown(d) ? markdownExcerpt(d.markdownBody) : draftExcerpt(blocks),
         scripture_refs: draftScriptureRefs(blocks),
         ...journal,
+        has_reflection: !!body.trim(),
         reading_at: readingAtIso(d),
       });
     }
@@ -302,23 +327,31 @@ export const listMyScriptureRefsForChapter = query({
       verseStart: number;
       verseEnd: number;
       status: "draft" | "published";
+      hasReflection: boolean;
     }> = [];
     for (const draft of drafts) {
       if (draft.status !== "draft" && draft.status !== "published") continue;
       const status = draft.status;
       const seen = new Set<string>();
+      const blocks = hasCanonicalMarkdown(draft) ? [] : await draftBlocks(ctx, draft._id);
+      const markdown = noteMarkdown(draft, blocks);
+      const hasReflection = !!markdown.trim();
       const push = (verseStart: number, verseEnd: number) => {
         const start = Math.min(verseStart, verseEnd);
         const end = Math.max(verseStart, verseEnd);
         const key = `${start}-${end}`;
         if (seen.has(key)) return;
         seen.add(key);
-        out.push({ draftId: draft._id, draftTitle: draft.title, verseStart: start, verseEnd: end, status });
+        out.push({ draftId: draft._id, draftTitle: draft.title, verseStart: start, verseEnd: end, status, hasReflection });
       };
-      const blocks = hasCanonicalMarkdown(draft) ? [] : await draftBlocks(ctx, draft._id);
-      for (const ref of scriptureLinksForChapter(noteMarkdown(draft, blocks), args)) {
-        push(ref.verseStart, ref.verseEnd);
-      }
+      const cited = scriptureLinksForChapter(markdown, args);
+      for (const ref of cited) push(ref.verseStart, ref.verseEnd);
+      const anchor = draft.entryRequestId?.startsWith(VERSE_NOTE_KEY_PREFIX)
+        ? draft.verseAnchor
+          ? sourceVersesInChapter({ kind: "scripture", ...draft.verseAnchor, verseStart: draft.verseAnchor.verse }, args)
+          : sourceVersesInChapter(draft.source, args)
+        : null;
+      if (anchor) push(anchor.verseStart, anchor.verseEnd);
     }
     return out;
   },
@@ -420,7 +453,7 @@ export const createJournalEntry = mutation({
     const clerkId = await requireClerkId(ctx);
     if (!isJournalDate(args.journalDate)) throw new Error("Journal date must be a real YYYY-MM-DD date");
     const problem = requestIdProblem(args.requestId);
-    if (problem || isHistoryKey(args.requestId)) throw new Error(problem ?? "Invalid request id");
+    if (problem || isHistoryKey(args.requestId) || isMigrationKey(args.requestId)) throw new Error(problem ?? "Invalid request id");
     if (args.markdownBody.length > NOTE_MARKDOWN_MAX) throw new Error("This note is too long");
     if (!args.logReading && !args.markdownBody.trim()) throw new Error("Add a note or log reading");
     const source = args.source ? normalizeNoteSource(args.source) : undefined;
@@ -494,37 +527,48 @@ export const createJournalEntry = mutation({
   },
 });
 
+async function openReadingEntryFor(ctx: MutationCtx, readingId: Id<"readingLogs"> | Id<"chapterReads">): Promise<{ id: Id<"insightDrafts"> } | null> {
+  const clerkId = await requireClerkId(ctx);
+  const row = await ctx.db.get(readingId);
+  if (!row || row.clerkId !== clerkId) throw new Error("Reading not found");
+  const isLog = "requestId" in row;
+  const historyKey = isLog ? readingLogHistoryKey(row) : chapterReadHistoryKey(row);
+  const existing = await findEntryByKey(ctx, clerkId, historyKey);
+  if (existing) return { id: existing._id };
+  if (await wasEntryDeleted(ctx, clerkId, historyKey)) return null;
+  const now = Date.now();
+  const id = await ctx.db.insert("insightDrafts", {
+    clerkId,
+    title: DEFAULT_NOTE_TITLE,
+    status: "draft",
+    visibility: "private",
+    tags: [],
+    markdownBody: "",
+    markdownRevision: 0,
+    source: isLog ? row.source : scriptureSource(row),
+    journalDate: isLog ? row.journalDate : journalDateFromTimestamp(row.readAt),
+    readingAt: row.readAt,
+    readingHistoryKey: historyKey,
+    entryRequestId: historyKey,
+    createdAt: row.readAt,
+    updatedAt: now,
+    lastActiveAt: now,
+  });
+  return { id };
+}
+
 export const openReadingEntry = mutation({
   args: { readingId: v.union(v.id("readingLogs"), v.id("chapterReads")) },
   handler: async (ctx, args) => {
-    const clerkId = await requireClerkId(ctx);
-    const row = await ctx.db.get(args.readingId);
-    if (!row || row.clerkId !== clerkId) throw new Error("Reading not found");
-    const isLog = "requestId" in row;
-    const historyKey = isLog ? readingLogHistoryKey(row) : chapterReadHistoryKey(row);
-    const existing = await findEntryByKey(ctx, clerkId, historyKey);
-    if (existing) return { id: existing._id };
-    if (await wasEntryDeleted(ctx, clerkId, historyKey)) throw new Error("Reading not found");
-    const now = Date.now();
-    const id = await ctx.db.insert("insightDrafts", {
-      clerkId,
-      title: DEFAULT_NOTE_TITLE,
-      status: "draft",
-      visibility: "private",
-      tags: [],
-      markdownBody: "",
-      markdownRevision: 0,
-      source: isLog ? row.source : scriptureSource(row),
-      journalDate: isLog ? row.journalDate : journalDateFromTimestamp(row.readAt),
-      readingAt: row.readAt,
-      readingHistoryKey: historyKey,
-      entryRequestId: historyKey,
-      createdAt: row.readAt,
-      updatedAt: now,
-      lastActiveAt: now,
-    });
-    return { id };
+    const opened = await openReadingEntryFor(ctx, args.readingId);
+    if (!opened) throw new Error("Reading not found");
+    return opened;
   },
+});
+
+export const openReadingEntryUnlessDeleted = mutation({
+  args: { readingId: v.union(v.id("readingLogs"), v.id("chapterReads")) },
+  handler: async (ctx, args) => ({ id: (await openReadingEntryFor(ctx, args.readingId))?.id ?? null }),
 });
 
 export const setJournalReading = mutation({
@@ -596,8 +640,8 @@ export const saveJournalNote = mutation({
 });
 
 export const listMyJournal = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { includeAutomatic: v.optional(v.boolean()) },
+  handler: async (ctx, args) => {
     const clerkId = await getViewerClerkId(ctx);
     if (!clerkId) return [];
     const me = await ctx.db
@@ -611,9 +655,15 @@ export const listMyJournal = query({
       .query("insightDrafts")
       .withIndex("by_clerk_last_active", (q) => q.eq("clerkId", clerkId))
       .collect();
+    const migratedVerseNotes = await deletedEntryKeysWithPrefix(ctx, clerkId, VERSE_NOTE_KEY_PREFIX);
     for (const draft of drafts) {
+      if (draft.entryRequestId) migratedVerseNotes.add(draft.entryRequestId);
       const blocks = await draftBlocks(ctx, draft._id);
       const fields = noteJournalFields(draft, blocks);
+      if (!args.includeAutomatic && !fields.markdown_body.trim()) {
+        const autoRequest = await openedReadingRequest(ctx, draft.readingHistoryKey);
+        if (isUnchangedAutoRead(autoRequest, { journalDate: draft.journalDate, source: draft.source, markdownBody: fields.markdown_body })) continue;
+      }
       entries.push({
         kind: "note" as const,
         id: draft._id,
@@ -639,7 +689,7 @@ export const listMyJournal = query({
       .withIndex("by_user_chapter", (q) => q.eq("clerkId", clerkId))
       .collect();
     for (const row of annotations) {
-      if (!row.body?.trim()) continue;
+      if (!row.body?.trim() || migratedVerseNotes.has(verseNoteKey(row._id, row.body))) continue;
       entries.push({
         kind: "verse_annotation" as const,
         id: row._id,
@@ -1055,46 +1105,54 @@ export const getPublishedInsightsFeed = query({
   },
 });
 
+export const importDeviceNoteArgs = {
+  deviceId: v.string(),
+  expectedOwner: v.string(),
+  markdownBody: v.string(),
+  journalDate: v.string(),
+  source: v.optional(noteSourceValidator),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+  readingAt: v.optional(v.number()),
+  verseAnchor: v.optional(verseAnchorValidator),
+};
+
+export async function importDeviceNoteFor(ctx: MutationCtx, clerkId: string, args: ObjectType<typeof importDeviceNoteArgs>) {
+  if (requestIdProblem(args.deviceId) || !isJournalDate(args.journalDate) || args.markdownBody.length > NOTE_MARKDOWN_MAX) {
+    if (clerkId !== args.expectedOwner) throw new Error("The signed-in account changed before import");
+    throw new Error("Invalid device note");
+  }
+  const existingRecordId = await findDeviceImportReceipt(ctx, clerkId, args.deviceId, args.expectedOwner);
+  if (existingRecordId) return { id: ctx.db.normalizeId("insightDrafts", existingRecordId)! };
+  const source = args.source ? normalizeNoteSource(args.source) : undefined;
+  if (args.readingAt !== undefined && !source) throw new Error("Choose what you read");
+  if (![args.createdAt, args.updatedAt, args.readingAt ?? 0].every((value) => Number.isFinite(value) && value >= 0 && value <= Date.now() + 86400000)) {
+    throw new Error("Invalid device timestamps");
+  }
+  const verseAnchor = args.verseAnchor ?? sourceVerseAnchor(source);
+  const spanKey = await deviceVerseNoteKey(ctx, clerkId, args.deviceId, !!verseAnchor);
+  const id = await ctx.db.insert("insightDrafts", {
+    clerkId,
+    status: "draft",
+    visibility: "private",
+    tags: [],
+    title: deriveNoteTitle(args.markdownBody),
+    markdownBody: args.markdownBody,
+    markdownRevision: 0,
+    journalDate: args.journalDate,
+    source,
+    readingAt: args.readingAt,
+    ...(spanKey ? { entryRequestId: spanKey } : {}),
+    ...(spanKey && verseAnchor ? { verseAnchor } : {}),
+    createdAt: args.createdAt,
+    updatedAt: args.updatedAt,
+    lastActiveAt: args.updatedAt,
+  });
+  await recordDeviceImportReceipt(ctx, clerkId, args.deviceId, id);
+  return { id };
+}
+
 export const importDeviceNote = mutation({
-  args: {
-    deviceId: v.string(),
-    expectedOwner: v.string(),
-    markdownBody: v.string(),
-    journalDate: v.string(),
-    source: v.optional(noteSourceValidator),
-    createdAt: v.number(),
-    updatedAt: v.number(),
-    readingAt: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    const clerkId = await requireClerkId(ctx);
-    if (requestIdProblem(args.deviceId) || !isJournalDate(args.journalDate) || args.markdownBody.length > NOTE_MARKDOWN_MAX) {
-      if (clerkId !== args.expectedOwner) throw new Error("The signed-in account changed before import");
-      throw new Error("Invalid device note");
-    }
-    const existingRecordId = await findDeviceImportReceipt(ctx, clerkId, args.deviceId, args.expectedOwner);
-    if (existingRecordId) return { id: ctx.db.normalizeId("insightDrafts", existingRecordId)! };
-    const source = args.source ? normalizeNoteSource(args.source) : undefined;
-    if (args.readingAt !== undefined && !source) throw new Error("Choose what you read");
-    if (![args.createdAt, args.updatedAt, args.readingAt ?? 0].every((value) => Number.isFinite(value) && value >= 0 && value <= Date.now() + 86400000)) {
-      throw new Error("Invalid device timestamps");
-    }
-    const id = await ctx.db.insert("insightDrafts", {
-      clerkId,
-      status: "draft",
-      visibility: "private",
-      tags: [],
-      title: deriveNoteTitle(args.markdownBody),
-      markdownBody: args.markdownBody,
-      markdownRevision: 0,
-      journalDate: args.journalDate,
-      source,
-      readingAt: args.readingAt,
-      createdAt: args.createdAt,
-      updatedAt: args.updatedAt,
-      lastActiveAt: args.updatedAt,
-    });
-    await recordDeviceImportReceipt(ctx, clerkId, args.deviceId, id);
-    return { id };
-  },
+  args: importDeviceNoteArgs,
+  handler: async (ctx, args) => importDeviceNoteFor(ctx, await requireClerkId(ctx), args),
 });
