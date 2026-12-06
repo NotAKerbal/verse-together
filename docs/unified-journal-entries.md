@@ -230,7 +230,8 @@ copied into journal entries, and the website no longer shows or edits those fiel
   under it) always goes to one account as a whole: claiming a note one at a time claims, in the same write, its folder's
   whole tree together with the tree's other unowned notes and the marks linked to them, so a folder is never
   acknowledged while a note in it is still waiting. A tree that holds another account's folder or note (or a note linked to one) is left for that
-  account, with its other notes. Each claim is checked again against storage as it is written, so another tab's
+  account, with its other notes. A note the device has already given to an account always syncs to that account;
+  if its folder belongs to another account, it arrives without that filing. Each claim is checked again against storage as it is written, so another tab's
   change in between can't split a tree. When a verse or guide note's untouched copy is replaced by newer text, the
   new copy keeps the old copy's folder.
   Rows that arrive after the reservation are claimed one at a time, just before each upload. Claiming a

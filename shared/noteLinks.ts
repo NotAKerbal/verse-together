@@ -31,14 +31,12 @@ type ScriptureSource = {
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
 const QUOTE_MARKER = /^ {0,3}>\s?/;
 const LIST_MARKER = /^( {0,3}(?:[-*+]|\d{1,9}[.)]) {1,4})(?=\S)/;
-const INLINE_CODE = /(`+)[\s\S]*?\1/g;
-const WIKI_LINK = /\[\[([^\[\]\n|]+)(?:\|[^\[\]\n]*)?\]\]/g;
+const WIKI_LINK = /\[\[([^\[\]\n|]+)(\|[^\[\]\n]*)?\]\]/g;
 const HASHTAG = /(^|[\s(,;])#([\p{L}\p{N}_][\p{L}\p{N}_/-]*)/gu;
 const MARKDOWN_LINK = /\[([^\]\n]*)\]\(<?(\/browse\/[^)\s>]+)>?(?:\s+"[^"]*")?\)/g;
 const ESCAPED_CHARACTER = /\\([!-/:-@[-`{-~])/g;
-const PRIVATE_USE_START = 0xe000;
-const PRIVATE_USE_BLOCKS = 50;
-const PRIVATE_USE_BLOCK = 128;
+const ESCAPABLE = /[!-/:-@[-`{-~]/;
+const MASKED = "\u0000";
 const BROWSE_HREF = /^(\/browse\/([^/?#]+)\/([^/?#]+)\/(\d+)(?:\?[^#]*)?)(?:#v-([1-9]\d*))?$/;
 const MAX_TAG_LENGTH = 64;
 export const MAX_LINK_LENGTH = 1000;
@@ -71,70 +69,118 @@ function indentOf(text: string): number {
   return /^ */.exec(text)?.[0].length ?? 0;
 }
 
-export function withoutCode(markdown: string): string {
+function blank(text: string): string {
+  return text.replace(/[^\n]/g, " ");
+}
+
+function maskFences(markdown: string): string {
   let fence: { char: string; length: number; depth: number; indent: number } | null = null;
-  const kept = markdown.split(/\r?\n/).map((line) => {
+  const kept = markdown.split("\n").map((raw) => {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
     const { depth, rest } = quoteDepth(line);
     if (fence && depth < fence.depth) fence = null;
     if (fence && fence.indent > 0 && rest.trim() && indentOf(rest) < fence.indent) fence = null;
     if (fence) {
       const close = new RegExp(`^ {0,3}${fence.char === "`" ? "`" : "~"}{${fence.length},}\\s*$`);
       if (close.test(stripQuotes(line, fence.depth).slice(Math.min(fence.indent, indentOf(stripQuotes(line, fence.depth)))))) fence = null;
-      return "";
+      return blank(raw);
     }
     const item = LIST_MARKER.exec(rest);
     const content = item ? rest.slice(item[1].length) : rest;
     const open = FENCE_OPEN.exec(content);
     if (open && !(open[1][0] === "`" && content.slice(open[0].length).includes("`"))) {
       fence = { char: open[1][0], length: open[1].length, depth, indent: item ? item[1].length : 0 };
-      return "";
+      return blank(raw);
     }
-    return line;
+    return raw;
   });
-  return kept.join("\n").replace(INLINE_CODE, " ");
+  return kept.join("\n");
 }
 
-type IndexableText = { text: string; unescape: (value: string) => string };
-
-function heldEscapeBase(markdown: string): number | null {
-  const used = new Set<number>();
-  for (const character of markdown) {
-    const code = character.codePointAt(0)!;
-    const block = Math.floor((code - PRIVATE_USE_START) / PRIVATE_USE_BLOCK);
-    if (block >= 0 && block < PRIVATE_USE_BLOCKS) used.add(block);
+function backtickRuns(text: string): Map<number, number[]> {
+  const runs = new Map<number, number[]>();
+  for (let index = 0; index < text.length; ) {
+    if (text[index] !== "`") {
+      index += 1;
+      continue;
+    }
+    let length = 1;
+    while (text[index + length] === "`") length += 1;
+    const starts = runs.get(length);
+    if (starts) starts.push(index);
+    else runs.set(length, [index]);
+    index += length;
   }
-  for (let block = 0; block < PRIVATE_USE_BLOCKS; block++) {
-    if (!used.has(block)) return PRIVATE_USE_START + block * PRIVATE_USE_BLOCK;
-  }
-  return null;
+  return runs;
 }
 
-function indexableText(markdown: string): IndexableText {
-  const base = heldEscapeBase(markdown);
-  if (base === null) return { text: withoutCode(markdown), unescape: wikiLinkTarget };
-  const held = markdown.replace(ESCAPED_CHARACTER, (_, character: string) => String.fromCharCode(base + character.charCodeAt(0)));
-  const first = base + 0x21;
-  const last = base + 0x7e;
-  return {
-    text: withoutCode(held),
-    unescape: (value) =>
-      Array.from(value, (character) => {
-        const code = character.charCodeAt(0);
-        return code >= first && code <= last ? String.fromCharCode(code - base) : character;
-      }).join(""),
-  };
+function firstAfter(starts: number[] | undefined, after: number): number {
+  if (!starts) return -1;
+  let low = 0;
+  let high = starts.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (starts[middle] < after) low = middle + 1;
+    else high = middle;
+  }
+  return low < starts.length ? starts[low] : -1;
+}
+
+export function maskMarkdown(markdown: string, options: { code?: boolean } = {}): string {
+  const code = options.code ?? true;
+  const text = code ? maskFences(markdown) : markdown;
+  const runs = code ? backtickRuns(text) : new Map<number, number[]>();
+  const out: string[] = [];
+  for (let index = 0; index < text.length; ) {
+    const character = text[index];
+    if (character === "\\" && index + 1 < text.length && ESCAPABLE.test(text[index + 1])) {
+      out.push(MASKED, MASKED);
+      index += 2;
+      continue;
+    }
+    if (code && character === "`") {
+      let length = 1;
+      while (text[index + length] === "`") length += 1;
+      const close = firstAfter(runs.get(length), index + length);
+      if (close !== -1) {
+        out.push(blank(text.slice(index, close + length)));
+        index = close + length;
+        continue;
+      }
+      out.push(text.slice(index, index + length));
+      index += length;
+      continue;
+    }
+    out.push(character);
+    index += 1;
+  }
+  return out.join("");
+}
+
+export function unescapeMarkdown(raw: string): string {
+  return raw.replace(ESCAPED_CHARACTER, "$1");
 }
 
 export function wikiLinkTarget(raw: string): string {
-  return raw.replace(ESCAPED_CHARACTER, "$1").trim();
+  return unescapeMarkdown(raw).trim();
+}
+
+export type WikiLinkMatch = { start: number; end: number; targetEnd: number; target: string; hasAlias: boolean };
+
+export function wikiLinkMatches(masked: string, original: string): WikiLinkMatch[] {
+  return Array.from(masked.matchAll(WIKI_LINK), (match) => {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    const targetEnd = start + 2 + match[1].length;
+    const alias = match[2] ? original.slice(targetEnd + 1, end - 2) : "";
+    return { start, end, targetEnd, target: wikiLinkTarget(original.slice(start + 2, targetEnd)), hasAlias: alias.trim() !== "" };
+  });
 }
 
 export function noteWikiLinks(markdown: string): string[] {
   const seen = new Set<string>();
   const links: string[] = [];
-  const { text, unescape } = indexableText(markdown);
-  for (const match of text.matchAll(WIKI_LINK)) {
-    const target = unescape(match[1]).trim();
+  for (const { target } of wikiLinkMatches(maskMarkdown(markdown), markdown)) {
     const key = wikiTitleKey(target);
     if (!key || target.length > MAX_LINK_LENGTH || seen.has(key)) continue;
     seen.add(key);
@@ -150,7 +196,7 @@ export function normalizeTag(tag: string): string {
 export function noteHashtags(markdown: string): string[] {
   const seen = new Set<string>();
   const tags: string[] = [];
-  for (const match of indexableText(markdown).text.matchAll(HASHTAG)) {
+  for (const match of maskMarkdown(markdown).matchAll(HASHTAG)) {
     const tag = normalizeTag(match[2]).replace(/[/-]+$/, "");
     if (!tag || tag.length > MAX_TAG_LENGTH || !/\p{L}/u.test(tag) || seen.has(tag)) continue;
     seen.add(tag);
@@ -219,9 +265,12 @@ export function noteVerseRefs(markdown: string, source?: ScriptureSource | null)
   };
   const fromSource = refFromSource(source);
   if (fromSource) add(fromSource);
-  const { text, unescape } = indexableText(markdown);
-  for (const match of text.matchAll(MARKDOWN_LINK)) {
-    refsFromBrowseLink(unescape(match[2]), unescape(match[1])).forEach(add);
+  for (const match of maskMarkdown(markdown).matchAll(MARKDOWN_LINK)) {
+    const start = match.index ?? 0;
+    const labelStart = start + 1;
+    const hrefStart = labelStart + match[1].length + 2 + (match[0][match[1].length + 3] === "<" ? 1 : 0);
+    const label = unescapeMarkdown(markdown.slice(labelStart, labelStart + match[1].length));
+    refsFromBrowseLink(unescapeMarkdown(markdown.slice(hrefStart, hrefStart + match[2].length)), label).forEach(add);
   }
   return refs;
 }

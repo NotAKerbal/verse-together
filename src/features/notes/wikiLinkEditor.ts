@@ -5,7 +5,7 @@ import { autocompletion, type CompletionContext, type CompletionResult } from "@
 import type { Extension, Range } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { MAX_LINK_LENGTH, wikiLinkTarget } from "../../../shared/noteLinks";
+import { MAX_LINK_LENGTH, maskMarkdown, wikiLinkMatches } from "../../../shared/noteLinks";
 
 export type WikiLinkHandlers = {
   titles: () => { label: string; target: string; detail?: string }[];
@@ -14,7 +14,6 @@ export type WikiLinkHandlers = {
 
 export const WikiLinkContext = createContext<WikiLinkHandlers | null>(null);
 
-const WIKI_LINK = /\[\[([^\[\]\n|]+)(\|[^\[\]\n]*)?\]\]/g;
 const HASHTAG = /(^|[\s(,;])(#[\p{L}\p{N}_][\p{L}\p{N}_/-]*)/gu;
 const OPEN_TITLE = "Ctrl-click or ⌘-click to open";
 const MAX_COMPLETIONS = 30;
@@ -46,24 +45,23 @@ function buildDecorations(view: EditorView): DecorationSet {
   const { doc } = view.state;
   for (const { from, to } of view.visibleRanges) {
     const text = doc.sliceString(from, to);
-    for (const match of text.matchAll(WIKI_LINK)) {
-      const start = from + (match.index ?? 0);
-      const end = start + match[0].length;
+    const masked = maskMarkdown(text, { code: false });
+    for (const link of wikiLinkMatches(masked, text)) {
+      const start = from + link.start;
+      const end = from + link.end;
       if (inCode(view, start)) continue;
-      const title = wikiLinkTarget(match[1]);
-      if (title.length > MAX_LINK_LENGTH) continue;
-      const targetEnd = start + 2 + match[1].length;
-      const alias = match[2] && match[2].slice(1).trim() ? match[2] : null;
+      if (link.target.length > MAX_LINK_LENGTH) continue;
+      const targetEnd = from + link.targetEnd;
       const lineActive = active.has(doc.lineAt(start).number);
-      const shownStart = !lineActive && alias ? targetEnd + 1 : start + 2;
-      const shownEnd = alias && !lineActive ? end - 2 : targetEnd;
+      const shownStart = !lineActive && link.hasAlias ? targetEnd + 1 : start + 2;
+      const shownEnd = link.hasAlias && !lineActive ? end - 2 : targetEnd;
       if (!lineActive) decorations.push(hiddenBracket.range(start, shownStart));
       decorations.push(
-        Decoration.mark({ class: "cm-md-link cm-md-wiki", attributes: { "data-wiki": title, title: OPEN_TITLE } }).range(shownStart, shownEnd)
+        Decoration.mark({ class: "cm-md-link cm-md-wiki", attributes: { "data-wiki": link.target, title: OPEN_TITLE } }).range(shownStart, shownEnd)
       );
       if (!lineActive) decorations.push(hiddenBracket.range(shownEnd, end));
     }
-    for (const match of text.matchAll(HASHTAG)) {
+    for (const match of masked.matchAll(HASHTAG)) {
       const start = from + (match.index ?? 0) + match[1].length;
       if (inCode(view, start)) continue;
       decorations.push(tagMark.range(start, start + match[2].length));

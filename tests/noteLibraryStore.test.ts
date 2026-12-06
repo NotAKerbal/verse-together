@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { api } from "../convex/_generated/api";
-import { DeviceStudyStore } from "../src/features/notes/deviceStudy";
+import { DeviceStudyStore, claimableBy } from "../src/features/notes/deviceStudy";
 import { limitIndexRows } from "../convex/noteLibrary";
 import { newBackend, signInAs } from "./convexAuthHarness";
 
@@ -450,6 +450,28 @@ describe("device folders", () => {
     expect(store.getSnapshot().folders?.map((row) => [row.id, row.owner])).toEqual([[folder, "alice"]]);
     await store.reserveAll("bob", () => true);
     expect(store.getSnapshot().notes.find((row) => row.id === second)?.owner).toBe("alice");
+  });
+
+  test("notes already given to two accounts in one folder both still sync, and neither files into the other's folder", () => {
+    const store = newStore();
+    const { id: folder } = store.createFolder("Shared");
+    const { id: alices } = store.createNote({ markdownBody: "# Alice", journalDate: "2026-12-01" });
+    const { id: bobs } = store.createNote({ markdownBody: "# Bob", journalDate: "2026-12-01" });
+    store.assignNoteFolder(alices, folder);
+    store.assignNoteFolder(bobs, folder);
+    const raw = JSON.parse(JSON.stringify(store.getSnapshot()));
+    raw.notes = raw.notes.map((row: { id: string }) => ({ ...row, owner: row.id === alices ? "alice" : "bob" }));
+    raw.folders = raw.folders.map((row: object) => ({ ...row, owner: "bob" }));
+    const port = storage();
+    port.setItem("vt_device_study_v1", JSON.stringify(raw));
+    const split = new DeviceStudyStore(() => port);
+    split.refresh();
+    const data = split.getSnapshot();
+    expect(claimableBy(data, "notes", data.notes.find((row) => row.id === alices)!, "alice")).toBe(true);
+    expect(claimableBy(data, "notes", data.notes.find((row) => row.id === bobs)!, "bob")).toBe(true);
+    expect(split.claimOne("notes", alices, "alice")?.owner).toBe("alice");
+    split.acknowledgeNote(alices, "alice", "draft-alice");
+    expect(split.folderImportBatch("alice")).toBeNull();
   });
 
   test("only the records the account confirms leave the device", async () => {

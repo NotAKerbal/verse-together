@@ -512,7 +512,7 @@ export class DeviceStudyStore {
     const plan = (data: DeviceStudy) => {
       const found = (data[kind] as ReadonlyArray<OwnedRow>).find((row) => row.id === id && (row.owner === null || row.owner === owner));
       if (!found || !claimableBy(data, kind, found, owner)) return null;
-      const { links, folderIds } = claimGroup(data, kind, id);
+      const { links, folderIds } = claimGroup(data, kind, id, owner);
       const { rows } = claimIndex(data);
       const unclaimed = folderIds.size > 0 || links.some((link) => (rows[link.kind].get(link.id) ?? []).some((row) => row.owner === null));
       return { links, folderIds, unclaimed };
@@ -830,9 +830,15 @@ type ClaimIndex = {
 
 const claimIndexes = new WeakMap<ClaimData, ClaimIndex>();
 
+function addTo<K, V>(map: Map<K, V[]>, key: K, value: V) {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
 function byId<R extends OwnedRow>(rows: readonly R[]): Map<string, R[]> {
   const map = new Map<string, R[]>();
-  for (const row of rows) map.set(row.id, [...(map.get(row.id) ?? []), row]);
+  for (const row of rows) addTo(map, row.id, row);
   return map;
 }
 
@@ -842,28 +848,35 @@ function claimIndex(data: ClaimData): ClaimIndex {
   const sources = new Map<string, StudyRowLink[]>();
   for (const [key, copy] of Object.entries(data.noteCopies ?? {})) {
     const link: StudyRowLink = { kind: key.startsWith("verse:") ? "annotations" : "highlights", id: key.slice(key.indexOf(":") + 1) };
-    sources.set(copy.id, [...(sources.get(copy.id) ?? []), link]);
+    addTo(sources, copy.id, link);
   }
   const folders = new Map((data.folders ?? []).map((folder) => [folder.id, folder]));
   const roots = new Map<string, string>();
   for (const folder of folders.values()) {
+    const path: string[] = [];
     const seen = new Set<string>();
     let root = folder.id;
     for (let current: DeviceFolder | undefined = folder; current && !seen.has(current.id); current = current.parent_id ? folders.get(current.parent_id) : undefined) {
+      const known = roots.get(current.id);
+      if (known) {
+        root = known;
+        break;
+      }
       seen.add(current.id);
+      path.push(current.id);
       root = current.id;
     }
-    roots.set(folder.id, root);
+    for (const id of path) roots.set(id, root);
   }
   const treeNotes = new Map<string, DeviceNote[]>();
   for (const note of data.notes) {
     const root = note.folder_id ? roots.get(note.folder_id) : undefined;
-    if (root) treeNotes.set(root, [...(treeNotes.get(root) ?? []), note]);
+    if (root) addTo(treeNotes, root, note);
   }
   const treeFolders = new Map<string, DeviceFolder[]>();
   for (const folder of data.folders ?? []) {
     const root = roots.get(folder.id)!;
-    treeFolders.set(root, [...(treeFolders.get(root) ?? []), folder]);
+    addTo(treeFolders, root, folder);
   }
   const index: ClaimIndex = {
     rows: { notes: byId(data.notes), annotations: byId(data.annotations), highlights: byId(data.highlights) },
@@ -925,14 +938,16 @@ function folderClaimableBy(data: ClaimData, folder: DeviceFolder, owner: string)
 
 export function claimableBy(data: ClaimData, kind: StudyRowLink["kind"], row: OwnedRow, owner: string): boolean {
   if (!linksClaimableBy(data, kind, row, owner)) return false;
+  if (row.owner === owner) return true;
   const blocked = treesBlockedFor(data, owner);
   return linkedRoots(data, [{ kind, id: row.id }, ...rowLinks(data, kind, row.id)]).every((root) => !blocked.has(root));
 }
 
-function claimGroup(data: ClaimData, kind: StudyRowLink["kind"], id: string): { links: StudyRowLink[]; folderIds: Set<string> } {
+function claimGroup(data: ClaimData, kind: StudyRowLink["kind"], id: string, owner: string): { links: StudyRowLink[]; folderIds: Set<string> } {
   const index = claimIndex(data);
   const links: StudyRowLink[] = [{ kind, id }, ...rowLinks(data, kind, id)];
-  const roots = linkedRoots(data, links);
+  const blocked = treesBlockedFor(data, owner);
+  const roots = linkedRoots(data, links).filter((root) => !blocked.has(root));
   for (const root of roots) {
     for (const note of index.treeNotes.get(root) ?? []) {
       if (note.owner !== null) continue;

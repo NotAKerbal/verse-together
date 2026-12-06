@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { noteHashtags, noteLinkIndex, noteVerseRefs, noteWikiLinks, wikiLinkTarget, wikiTitleKey } from "../shared/noteLinks";
+import { maskMarkdown, noteHashtags, noteLinkIndex, noteVerseRefs, noteWikiLinks, wikiLinkMatches, wikiLinkTarget, wikiTitleKey } from "../shared/noteLinks";
 
 describe("note wiki links", () => {
   test("reads [[targets]] once each, ignoring aliases, case and code", () => {
@@ -132,5 +132,22 @@ describe("note link index", () => {
     expect(noteHashtags("\\` #faith \\` and more")).toEqual(["faith"]);
     expect(noteWikiLinks("[[Plan \ue023 A]] [[Covenants \\& Grace]]")).toEqual(["Plan \ue023 A", "Covenants & Grace"]);
     expect(wikiLinkTarget(" Covenants \\& Grace ")).toBe("Covenants & Grace");
+  });
+  test("the editor and the index read escaped wiki delimiters the same way", () => {
+    const text = "[[A\\|B]] \\[[Plan]] [[Real|shown]]";
+    const matches = wikiLinkMatches(maskMarkdown(text, { code: false }), text);
+    expect(matches.map(({ target, hasAlias }) => [target, hasAlias])).toEqual([
+      ["A|B", false],
+      ["Real", true],
+    ]);
+    expect(noteWikiLinks(text)).toEqual(["A|B", "Real"]);
+  });
+
+  test("a backslash inside code is literal, so code still hides what it holds", () => {
+    expect(noteHashtags("`code #hidden\\` #visible")).toEqual(["visible"]);
+    expect(noteWikiLinks("``a ` [[Hidden]] `` [[Shown]]")).toEqual(["Shown"]);
+    const markdown = "# Title\r\n```\r\n[[Fenced]]\r\n```\r\nA \\[x\\] `y` [[Z]]";
+    expect(maskMarkdown(markdown)).toHaveLength(markdown.length);
+    expect(noteWikiLinks(markdown)).toEqual(["Z"]);
   });
 });
