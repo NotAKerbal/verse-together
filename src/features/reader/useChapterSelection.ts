@@ -426,9 +426,10 @@ export function useChapterSelection({
 
   useEffect(
     () =>
-      suppressNativeSelectionMenu(
-        (range) => buildSelectionStateFromRange(range, verseListRef.current, versesRef.current) !== null
-      ),
+      suppressNativeSelectionMenu({
+        contains: (node) => !!verseListRef.current && containsNode(verseListRef.current, node),
+        owns: (range) => buildSelectionStateFromRange(range, verseListRef.current, versesRef.current) !== null,
+      }),
     [verseListRef]
   );
 

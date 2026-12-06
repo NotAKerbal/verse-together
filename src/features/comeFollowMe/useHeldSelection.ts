@@ -100,9 +100,9 @@ export function useHeldSelection<T>({ menuRef, contains, read, same }: Options<T
       if (active) hideNow();
       else schedule();
     });
-    const stopSuppressingNativeMenu = suppressNativeSelectionMenu((range) => {
-      const { contains, read } = latest.current;
-      return contains(range.commonAncestorContainer) && read(range) !== null;
+    const stopSuppressingNativeMenu = suppressNativeSelectionMenu({
+      contains: (node) => latest.current.contains(node),
+      owns: (range) => latest.current.contains(range.commonAncestorContainer) && latest.current.read(range) !== null,
     });
     const onFocusIn = (event: FocusEvent) => {
       inMenuRef.current = !!menuRef.current?.contains(event.target as Node | null);

@@ -109,24 +109,41 @@ export function watchSelectionGesture(onChange: (active: boolean) => void) {
 
 const isTouchPointer = (pointerType: unknown) => pointerType === "touch" || pointerType === "pen";
 
-export function suppressNativeSelectionMenu(ownsSelection: (range: Range) => boolean) {
+const TARGETS_WITH_OWN_MENU =
+  "a[href], img, picture, video, audio, canvas, svg, button, input, select, textarea, [contenteditable]";
+
+const isContextMenuKey = (event: KeyboardEvent) => event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
+
+export type SelectionMenuOwner = {
+  contains: (node: Node) => boolean;
+  owns: (range: Range) => boolean;
+};
+
+export function suppressNativeSelectionMenu({ contains, owns }: SelectionMenuOwner) {
   let lastPointerType = "";
 
   const onPointerDown = (event: PointerEvent) => {
     lastPointerType = event.pointerType;
   };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (isContextMenuKey(event)) lastPointerType = "keyboard";
+  };
   const onContextMenu = (event: MouseEvent) => {
     if (!isTouchPointer(lastPointerType) && !isTouchPointer((event as Partial<PointerEvent>).pointerType)) return;
+    const target = event.target as Partial<Element> & Node | null;
+    if (!target || !contains(target) || target.closest?.(TARGETS_WITH_OWN_MENU)) return;
     const selection = document.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
-    if (ownsSelection(selection.getRangeAt(0))) event.preventDefault();
+    if (owns(selection.getRangeAt(0))) event.preventDefault();
   };
 
   document.addEventListener("pointerdown", onPointerDown, true);
+  document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("contextmenu", onContextMenu, true);
 
   return () => {
     document.removeEventListener("pointerdown", onPointerDown, true);
+    document.removeEventListener("keydown", onKeyDown, true);
     document.removeEventListener("contextmenu", onContextMenu, true);
   };
 }
