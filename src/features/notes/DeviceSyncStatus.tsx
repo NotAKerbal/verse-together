@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { useConvexSignedIn } from "./useConvexSignedIn";
-import { claimableBy, deviceNoteImport, deviceStudy, guideRowImport, untouchedAutoReading, verseCopyAnchor, verseRowImport } from "./deviceStudy";
+import { claimableBy, deviceNoteImport, folderWorkFor, deviceStudy, guideRowImport, untouchedAutoReading, verseCopyAnchor, verseRowImport } from "./deviceStudy";
 import { useDeviceStudy } from "./useDeviceStudy";
 import { endGuestReadingSession } from "@/features/reading/useAutoReadingLog";
 import { useAuth } from "@/lib/auth";
@@ -79,7 +79,7 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
               if (!note || cancelled || ownerRef.current !== owner) return;
               const automatic = note.id.replace(/^device-/, "");
               let imported: { id: unknown };
-              if (untouchedAutoReading(note, automatic)) {
+              if (untouchedAutoReading(note, automatic) && !note.folder_id) {
                 imported = await logReading({
                   source: note.source!,
                   journalDate: note.journal_date!,
@@ -156,9 +156,7 @@ export function DeviceSyncProvider({ children }: { children: React.ReactNode }) 
       cancelled = true;
     };
   }, [ready, ownerId, loaded, attempt, importNote, importAnnotation, importHighlight, logReading, importFolders]);
-  const waiting =
-    !!ownerId &&
-    hasOwnedRows(deviceData, ownerId);
+  const waiting = !!ownerId && (hasOwnedRows(deviceData, ownerId) || folderWorkFor(deviceData, ownerId));
   useEffect(() => {
     if (waiting && syncedOnce && ready && loaded && !syncing && !error) retry();
   }, [waiting, syncedOnce, ready, loaded, syncing, error, retry]);

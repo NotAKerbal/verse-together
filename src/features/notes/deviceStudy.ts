@@ -105,15 +105,22 @@ function copyVersion(
   const body = (row.body ?? "").trim();
   const markdown = markdownFor(body);
   const previous = copy ? notes.findIndex((note) => note.id === copy.id) : -1;
+  let folder_id: string | null | undefined;
   if (
     previous >= 0 &&
     copy &&
     notes[previous].owner === row.owner &&
     noteContentHash(notes[previous]) === copy.contentHash
   ) {
+    folder_id = notes[previous].folder_id;
     notes.splice(previous, 1);
   }
-  const note = { ...migratedNote(`${prefix}${row.id}-${newRequestId()}`, markdown, source, createdAt, updatedAt), ...extra, owner: row.owner };
+  const note = {
+    ...migratedNote(`${prefix}${row.id}-${newRequestId()}`, markdown, source, createdAt, updatedAt),
+    ...extra,
+    ...(folder_id ? { folder_id } : {}),
+    owner: row.owner,
+  };
   notes.unshift(note);
   return { id: note.id, bodyHash: hashText(body), contentHash: noteContentHash(note), created: true };
 }
@@ -506,14 +513,16 @@ export class DeviceStudyStore {
     const rows = this.snapshot[kind] as ReadonlyArray<{ id: string; owner: string | null }>;
     const found = rows.find(mine);
     if (!found) return null;
+    if (!claimableBy(this.snapshot, kind, found, owner)) return null;
     const links = [{ kind, id }, ...linkedRows(this.snapshot.noteCopies, kind, id)];
     const linkedOwners = links.flatMap((link) =>
       (this.snapshot[link.kind] as ReadonlyArray<{ id: string; owner: string | null }>).filter((row) => row.id === link.id).map((row) => row.owner)
     );
-    if (linkedOwners.some((rowOwner) => rowOwner !== null && rowOwner !== owner)) return null;
-    if (linkedOwners.includes(null)) {
+    const folderOwners = linkedFolders(this.snapshot, links).map((folder) => folder.owner);
+    if (linkedOwners.includes(null) || folderOwners.includes(null)) {
       this.write((data) => {
         const links = [{ kind, id }, ...linkedRows(data.noteCopies, kind, id)];
+        const folderIds = new Set(linkedFolders(data, links).map((folder) => folder.id));
         const claimRows = <R extends { id: string; owner: string | null }>(table: "notes" | "annotations" | "highlights", rows: R[]) =>
           rows.map((row) =>
             row.owner === null && links.some((link) => link.kind === table && link.id === row.id)
@@ -525,6 +534,9 @@ export class DeviceStudyStore {
           notes: claimRows("notes", data.notes),
           annotations: claimRows("annotations", data.annotations),
           highlights: claimRows("highlights", data.highlights),
+          ...(data.folders
+            ? { folders: data.folders.map((folder) => (folder.owner === null && folderIds.has(folder.id) ? { ...folder, owner } : folder)) }
+            : {}),
         };
       });
     }
@@ -555,7 +567,7 @@ export class DeviceStudyStore {
         !current.notes.some(reservable(current, "notes")) &&
         !current.annotations.some(reservable(current, "annotations")) &&
         !current.highlights.some(reservable(current, "highlights")) &&
-        !current.folders?.some((row) => row.owner === null)
+        !current.folders?.some((row) => folderClaimableBy(current, row, owner))
       ) {
         return;
       }
@@ -565,7 +577,7 @@ export class DeviceStudyStore {
           notes: data.notes.map((row) => (reservable(data, "notes")(row) ? { ...row, owner } : row)),
           annotations: data.annotations.map((row) => (reservable(data, "annotations")(row) ? { ...row, owner, journal_import: true as const } : row)),
           highlights: data.highlights.map((row) => (reservable(data, "highlights")(row) ? { ...row, owner, journal_import: true as const } : row)),
-          ...(data.folders ? { folders: data.folders.map((row) => (row.owner === null ? { ...row, owner } : row)) } : {}),
+          ...(data.folders ? { folders: data.folders.map((row) => (row.owner === null && folderClaimableBy(data, row, owner) ? { ...row, owner } : row)) } : {}),
         };
       });
     };
@@ -800,17 +812,60 @@ function uploadKey(kind: "notes" | "annotations", row: { id: string }): string {
   return `${kind}:${row.id}:${hashText(uploadContent(row))}`;
 }
 
-export function claimableBy(
-  data: Pick<DeviceStudy, "notes" | "annotations" | "highlights" | "noteCopies">,
-  kind: StudyRowLink["kind"],
-  row: { id: string; owner: string | null },
-  owner: string
-): boolean {
+type ClaimData = Pick<DeviceStudy, "notes" | "annotations" | "highlights" | "noteCopies" | "folders">;
+
+function linksClaimableBy(data: ClaimData, kind: StudyRowLink["kind"], row: { id: string; owner: string | null }, owner: string): boolean {
   if (row.owner !== null && row.owner !== owner) return false;
   return !linkedRows(data.noteCopies, kind, row.id).some((link) =>
     (data[link.kind] as ReadonlyArray<{ id: string; owner: string | null }>).some(
       (linked) => linked.id === link.id && linked.owner !== null && linked.owner !== owner
     )
+  );
+}
+
+function folderChain(data: Pick<DeviceStudy, "folders">, folderId: string | null | undefined): DeviceFolder[] {
+  const chain: DeviceFolder[] = [];
+  const seen = new Set<string>();
+  for (let current = folderId; current && !seen.has(current); ) {
+    seen.add(current);
+    const folder = data.folders?.find((row) => row.id === current);
+    if (!folder) break;
+    chain.push(folder);
+    current = folder.parent_id;
+  }
+  return chain;
+}
+
+function linkedFolders(data: ClaimData, links: StudyRowLink[]): DeviceFolder[] {
+  const folders = new Map<string, DeviceFolder>();
+  for (const link of links) {
+    if (link.kind !== "notes") continue;
+    const note = data.notes.find((row) => row.id === link.id);
+    for (const folder of folderChain(data, note?.folder_id)) folders.set(folder.id, folder);
+  }
+  return [...folders.values()];
+}
+
+function folderClaimableBy(data: ClaimData, folder: DeviceFolder, owner: string): boolean {
+  if (folder.owner !== null) return folder.owner === owner;
+  return data.notes.every(
+    (note) =>
+      !folderChain(data, note.folder_id).some((row) => row.id === folder.id) ||
+      note.owner === owner ||
+      (note.owner === null && linksClaimableBy(data, "notes", note, owner))
+  );
+}
+
+export function claimableBy(data: ClaimData, kind: StudyRowLink["kind"], row: { id: string; owner: string | null }, owner: string): boolean {
+  if (!linksClaimableBy(data, kind, row, owner)) return false;
+  const links = [{ kind, id: row.id }, ...linkedRows(data.noteCopies, kind, row.id)];
+  return linkedFolders(data, links).every((folder) => folderClaimableBy(data, folder, owner));
+}
+
+export function folderWorkFor(data: DeviceStudy, owner: string): boolean {
+  return (
+    (data.folders ?? []).some((folder) => folder.owner === owner || folderClaimableBy(data, folder, owner)) ||
+    (data.folder_imports ?? []).some((row) => row.owner === owner)
   );
 }
 

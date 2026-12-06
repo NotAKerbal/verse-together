@@ -35,6 +35,7 @@ const INLINE_CODE = /(`+)[\s\S]*?\1/g;
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(?:\|[^\[\]\n]*)?\]\]/g;
 const HASHTAG = /(^|[\s(,;])#([\p{L}\p{N}_][\p{L}\p{N}_/-]*)/gu;
 const MARKDOWN_LINK = /\[([^\]\n]*)\]\(<?(\/browse\/[^)\s>]+)>?(?:\s+"[^"]*")?\)/g;
+const ESCAPED_CHARACTER = /\\[!-/:-@[-`{-~]/g;
 const BROWSE_HREF = /^(\/browse\/([^/?#]+)\/([^/?#]+)\/(\d+)(?:\?[^#]*)?)(?:#v-([1-9]\d*))?$/;
 const MAX_TAG_LENGTH = 64;
 export const MAX_LINK_LENGTH = 1000;
@@ -90,10 +91,14 @@ export function withoutCode(markdown: string): string {
   return kept.join("\n").replace(INLINE_CODE, " ");
 }
 
+function indexableText(markdown: string): string {
+  return withoutCode(markdown).replace(ESCAPED_CHARACTER, " ");
+}
+
 export function noteWikiLinks(markdown: string): string[] {
   const seen = new Set<string>();
   const links: string[] = [];
-  for (const match of withoutCode(markdown).matchAll(WIKI_LINK)) {
+  for (const match of indexableText(markdown).matchAll(WIKI_LINK)) {
     const target = match[1].trim();
     const key = wikiTitleKey(target);
     if (!key || target.length > MAX_LINK_LENGTH || seen.has(key)) continue;
@@ -110,7 +115,7 @@ export function normalizeTag(tag: string): string {
 export function noteHashtags(markdown: string): string[] {
   const seen = new Set<string>();
   const tags: string[] = [];
-  for (const match of withoutCode(markdown).matchAll(HASHTAG)) {
+  for (const match of indexableText(markdown).matchAll(HASHTAG)) {
     const tag = normalizeTag(match[2]).replace(/[/-]+$/, "");
     if (!tag || tag.length > MAX_TAG_LENGTH || !/\p{L}/u.test(tag) || seen.has(tag)) continue;
     seen.add(tag);
@@ -179,7 +184,7 @@ export function noteVerseRefs(markdown: string, source?: ScriptureSource | null)
   };
   const fromSource = refFromSource(source);
   if (fromSource) add(fromSource);
-  for (const match of withoutCode(markdown).matchAll(MARKDOWN_LINK)) {
+  for (const match of indexableText(markdown).matchAll(MARKDOWN_LINK)) {
     refsFromBrowseLink(match[2], match[1]).forEach(add);
   }
   return refs;

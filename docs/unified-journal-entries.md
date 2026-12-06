@@ -224,8 +224,12 @@ copied into journal entries, and the website no longer shows or edits those fiel
   changed the note after its copy was made and the device hasn't reconciled it yet, both versions arrive as separate
   entries. Sync first reserves the device's whole unowned backlog for the signed-in account in one write
   (`reserveAll`, under the claim lock), so an account change partway through can't hand the rest to another account.
-  The same write reserves the device's unowned Library folders (`docs/notes-library.md`), and each uploaded note,
-  automatic reading included, is acknowledged with its account id so its folder filing follows it;
+  The same write reserves the device's unowned Library folders (`docs/notes-library.md`), and each uploaded note is
+  acknowledged with its account id so its folder filing follows it. Claiming a note one at a time also claims its
+  folder and that folder's parents in the same write. A folder holding a note that belongs to another account (or
+  is linked to one) is left for that account, and so are the folder's other notes, so a note and its folder always
+  go to the same account. When a verse or guide note's untouched copy is replaced by newer text, the new copy keeps
+  the old copy's folder;
   if that write doesn't fit in storage, sync uploads nothing and says there isn't room to start syncing (as before
   this change). Rows that arrive after the reservation are claimed one at a time, just before each upload. Claiming a
   row also claims, in the same write, the journal copy recorded for it in `noteCopies`, and claiming a copy also
@@ -318,8 +322,8 @@ copied into journal entries, and the website no longer shows or edits those fiel
   id) is imported through `logReading` with the same request id and `expectedOwner`, so the account's own timer can't
   log that chapter and day again and a queued import can't land in another account; it keeps its original read time
   (`readAt`, never later than now); when the account already has that log, the earlier of the two times is kept on the
-  existing row, and on an entry opened from it that still has the same passage and day. An edited one is imported as
-  an ordinary entry. An automatic reading opened as an entry keeps its `auto-read:` request id in `listMyReadingLog`.
+  existing row, and on an entry opened from it that still has the same passage and day. An edited one, or one filed
+  in a Library folder, is imported as an ordinary entry, so its filing has a journal entry to land on. An automatic reading opened as an entry keeps its `auto-read:` request id in `listMyReadingLog`.
   Automatic logs themselves, and an automatic reading opened as an entry while it still has its passage and day and no
   text, are listed by `listMyReadingLog` and `listMyJournal` only when the caller passes `includeAutomatic: true`
   (without it, `listMyReadingLog` doesn't read automatic logs at all: two `by_clerk_request` ranges skip the

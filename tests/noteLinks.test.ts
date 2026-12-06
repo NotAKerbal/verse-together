@@ -116,4 +116,11 @@ describe("note link index", () => {
     const index = noteLinkIndex("About #Faith and [[Hope]]", null, ["Lesson", "faith"]);
     expect(index).toEqual({ verses: [], links: ["Hope"], tags: ["lesson", "faith"] });
   });
+  test("escaped brackets, links and tags are plain text, not index entries", () => {
+    const body = "\\[Matthew 1:2\\](/browse/newtestament/matthew/1#v-2) \\[\\[Faith\\]\\] \\#prayer \\\\[John](/browse/newtestament/john/1#v-1)";
+    const index = noteLinkIndex(body);
+    expect(index.verses.map((ref) => [ref.book, ref.chapter, ref.verseStart])).toEqual([["john", 1, 1]]);
+    expect(index.links).toEqual([]);
+    expect(index.tags).toEqual([]);
+  });
 });

@@ -68,7 +68,7 @@ Code spans and fenced code blocks, including fences inside quotes, are skipped f
 - **Signed out**: folders are kept in the device notebook (`vt_device_study_v1`) as `folders`, and each device note
   has a `folder_id`. Folder names are unique, without regard to case, as on the backend. Links, tags and verses
   are worked out on the device.
-- **Signing in** imports device notes as before (`docs/device-study.md`). The sync's first reservation of the device's study (`reserveAll`) also reserves its unowned folders for the account. As each note is acknowledged, its folder's
+- **Signing in** imports device notes as before (`docs/device-study.md`). The sync's first reservation of the device's study (`reserveAll`) also reserves its unowned folders for the account, and a note claimed later brings its folder and the folder's parents with it; a folder holding another account's note stays for that account (`docs/unified-journal-entries.md`). Sync also retries while folders or filings are still waiting. The Library's index skips backslash-escaped characters, so escaped brackets, links and `#` in migrated plain text aren't read as links, verses or tags. As each note is acknowledged, its folder's
   name is kept with the note's account id (`folder_imports`). After the notes, verse annotations and guide
   highlights, the device's folders (parents before children, up to 100 at a time) and those filings (up to 200)
   go to `noteFolders:importDeviceFolders`. It refuses the batch if the signed-in account isn't the one the device

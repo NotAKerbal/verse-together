@@ -367,6 +367,37 @@ describe("device folders", () => {
     expect(store.getSnapshot().folders?.map((row) => row.owner)).toEqual([null]);
   });
 
+  test("a note filed after the reservation brings its folder and the folder's parents with it", async () => {
+    const store = newStore();
+    await store.reserveAll("alice", () => true);
+    const { id: outer } = store.createFolder("Lessons");
+    const { id: inner } = store.createFolder("Sunday", outer);
+    const { id: noteId } = store.createNote({ markdownBody: "# Late", journalDate: "2026-12-01" });
+    store.assignNoteFolder(noteId, inner);
+
+    const claimed = await store.claimExclusive("notes", noteId, "alice");
+    expect(claimed?.owner).toBe("alice");
+    expect(store.getSnapshot().folders?.map((row) => row.owner)).toEqual(["alice", "alice"]);
+    store.acknowledgeNote(noteId, "alice", "draft-late");
+    expect(store.folderImportBatch("alice")?.filings).toEqual([{ draftId: "draft-late", folderName: "Sunday", folderDeviceId: inner }]);
+  });
+
+  test("a folder holding another account's note is left for that account, and so are its other notes", async () => {
+    const store = newStore();
+    const { id: folder } = store.createFolder("Shared");
+    const { id: bobs } = store.createNote({ markdownBody: "# Bob's", journalDate: "2026-12-01" });
+    const { id: guest } = store.createNote({ markdownBody: "# Guest", journalDate: "2026-12-01" });
+    store.assignNoteFolder(bobs, folder);
+    store.assignNoteFolder(guest, folder);
+    expect(await store.claimExclusive("notes", bobs, "bob")).not.toBeNull();
+
+    await store.reserveAll("alice", () => true);
+    const data = store.getSnapshot();
+    expect(data.folders?.map((row) => row.owner)).toEqual(["bob"]);
+    expect(data.notes.find((row) => row.id === guest)?.owner).toBeNull();
+    expect(await store.claimExclusive("notes", guest, "alice")).toBeNull();
+  });
+
   test("only the records the account confirms leave the device", async () => {
     const t = newBackend();
     const alice = (await signInAs(t, "alice")).as;

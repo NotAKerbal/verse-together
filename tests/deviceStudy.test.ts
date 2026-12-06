@@ -551,6 +551,25 @@ describe("an older tab editing a note after it moved", () => {
     expect(verseNoteImport(store.getSnapshot().annotations[0], store.getSnapshot().noteCopies)).toBeNull();
   });
 
+  test("an untouched copy filed in a folder hands its folder to the copy that replaces it", () => {
+    const disk = storage();
+    const store = new DeviceStudyStore(() => disk);
+    const target = { volume: "bookofmormon", book: "1nephi", chapter: 3, verse: 7 };
+    store.saveAnnotation(target, "First thought", { highlightColor: "yellow" });
+    store.migrateVerseNotes();
+    const { id: folder } = store.createFolder("Faith");
+    store.assignNoteFolder(store.getSnapshot().notes[0].id, folder);
+    const raw = JSON.parse(disk.getItem("vt_device_study_v1")!);
+    raw.annotations[0].body = "Second thought";
+    disk.setItem("vt_device_study_v1", JSON.stringify(raw));
+    store.refresh();
+    expect(store.migrateVerseNotes()).toBe(1);
+    const notes = store.getSnapshot().notes;
+    expect(notes).toHaveLength(1);
+    expect(notes[0].markdown_body).toMatch(/Second thought$/);
+    expect(notes[0].folder_id).toBe(folder);
+  });
+
   test("an edited copy is kept and the new text becomes its own note; guide notes behave the same", () => {
     const disk = storage();
     const store = new DeviceStudyStore(() => disk);
