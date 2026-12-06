@@ -49,6 +49,13 @@ export const FALLBACK_COVER: GeneratedCover = {
 };
 
 const LESSON_COVERS: Readonly<Record<string, LessonCover>> = {
+  "2026-12-07": {
+    kind: "generated",
+    src: "/cfm/covers/zion-dawn.webp",
+    ...GENERATED_SIZE,
+    focus: "100% 45%",
+    alt: "The sun breaks through clouds over a walled hilltop city of pale stone with a large building on its heights, seen past an old olive tree, cypresses and low stone walls.",
+  },
   "2026-11-30": {
     kind: "painting",
     src: "/cfm/covers/assyrian-siege-relief-1600.webp",
