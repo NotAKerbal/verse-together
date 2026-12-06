@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getViewerClerkId, requireClerkId } from "./utils";
+import { DEVICE_IMPORT_ID_MAX, findKindedImportReceipt, recordDeviceImportReceipt, type DeviceImportKind } from "./deviceImports";
 
 const MAX_FOLDER_NAME_LENGTH = 120;
 const MAX_IMPORTED_FOLDERS = 200;
@@ -315,5 +316,169 @@ export const importLocalFolders = mutation({
     }
 
     return { createdFolders, linkedParents, assignedNotes };
+  },
+});
+
+const MAX_DEVICE_FOLDER_BATCH = 100;
+const MAX_DEVICE_FILING_BATCH = 200;
+
+export const importDeviceFolders = mutation({
+  args: {
+    expectedOwner: v.string(),
+    folders: v.array(
+      v.object({
+        id: v.string(),
+        name: v.string(),
+        accountId: v.optional(v.string()),
+        parentName: v.optional(v.string()),
+        parentAccountId: v.optional(v.string()),
+        parentDeviceId: v.optional(v.string()),
+      })
+    ),
+    filings: v.array(
+      v.object({
+        draftId: v.string(),
+        folderName: v.string(),
+        folderId: v.optional(v.string()),
+        folderDeviceId: v.optional(v.string()),
+      })
+    ),
+  },
+  handler: async (ctx, args) => {
+    const clerkId = await requireClerkId(ctx);
+    if (clerkId !== args.expectedOwner) throw new Error("The signed-in account changed before import");
+    if (args.folders.length > MAX_DEVICE_FOLDER_BATCH || args.filings.length > MAX_DEVICE_FILING_BATCH) {
+      throw new Error("Too many folders to import at once");
+    }
+    const ids = [
+      ...args.folders.flatMap((folder) => [folder.id, folder.parentDeviceId]),
+      ...args.filings.flatMap((filing) => [filing.draftId, filing.folderDeviceId]),
+    ];
+    if (ids.some((id) => id !== undefined && (!id || id.length > DEVICE_IMPORT_ID_MAX))) throw new Error("Invalid import id");
+    const now = Date.now();
+    const folderByKey = new Map<string, Doc<"noteFolders">>();
+    const folderById = new Map<string, Doc<"noteFolders">>();
+    for (const folder of await listUserFolders(ctx, clerkId)) {
+      folderByKey.set(folder.name.toLowerCase(), folder);
+      folderById.set(folder._id, folder);
+    }
+    const parentById = new Map<Id<"noteFolders">, Id<"noteFolders"> | undefined>();
+    folderById.forEach((folder) => parentById.set(folder._id, folder.parentFolderId));
+    const usable = (raw: string) => {
+      const name = normalizeName(raw);
+      return name.length > 0 && name.length <= MAX_FOLDER_NAME_LENGTH;
+    };
+    const byName = (raw: string) => (usable(raw) ? folderByKey.get(normalizeName(raw).toLowerCase()) : undefined);
+    const receipts = new Map<string, string | null>();
+    const receiptOf = async (kind: DeviceImportKind, deviceId: string | undefined) => {
+      if (deviceId === undefined) return undefined;
+      const key = `${kind}|${deviceId}`;
+      if (!receipts.has(key)) receipts.set(key, await findKindedImportReceipt(ctx, clerkId, kind, deviceId));
+      return receipts.get(key) ?? undefined;
+    };
+    const remember = async (kind: DeviceImportKind, deviceId: string, recordId: string) => {
+      if ((await receiptOf(kind, deviceId)) !== undefined) return;
+      await recordDeviceImportReceipt(ctx, clerkId, deviceId, recordId, kind);
+      receipts.set(`${kind}|${deviceId}`, recordId);
+    };
+    const accountIdOf = new Map<string, string | undefined>();
+    const parentAccountIdOf = new Map<string, string | undefined>();
+    for (const folder of args.folders) {
+      accountIdOf.set(folder.id, folder.accountId ?? (await receiptOf("folder", folder.id)));
+      parentAccountIdOf.set(folder.id, folder.parentAccountId ?? (await receiptOf("folder", folder.parentDeviceId)));
+    }
+    const locate = (folder: (typeof args.folders)[number]) => {
+      const accountId = accountIdOf.get(folder.id);
+      return accountId === undefined ? byName(folder.name) : folderById.get(accountId);
+    };
+    const parentOf = (folder: (typeof args.folders)[number]) => {
+      const accountId = parentAccountIdOf.get(folder.id);
+      if (accountId !== undefined) return folderById.get(accountId);
+      return folder.parentName !== undefined ? byName(folder.parentName) : undefined;
+    };
+    const wantsParent = (folder: (typeof args.folders)[number]) =>
+      parentAccountIdOf.get(folder.id) === undefined && folder.parentName !== undefined && usable(folder.parentName);
+
+    for (const folder of args.folders) {
+      const name = normalizeName(folder.name);
+      if (accountIdOf.get(folder.id) !== undefined || !usable(name) || byName(name) || folderByKey.size >= MAX_IMPORTED_FOLDERS) continue;
+      const row = { clerkId, name, parentFolderId: undefined, createdAt: now, updatedAt: now };
+      const id = await ctx.db.insert("noteFolders", row);
+      const doc = { _id: id, _creationTime: now, ...row };
+      folderByKey.set(name.toLowerCase(), doc);
+      folderById.set(id, doc);
+      parentById.set(id, undefined);
+    }
+
+    const nested = new Set<string>();
+    for (const folder of args.folders) {
+      if ((await receiptOf("nesting", folder.id)) !== undefined) {
+        nested.add(folder.id);
+        continue;
+      }
+      const child = locate(folder);
+      const parent = parentOf(folder);
+      if (!child || !parent) continue;
+      nested.add(folder.id);
+      await remember("nesting", folder.id, parent._id);
+      if (child._id === parent._id || parentById.get(child._id)) continue;
+      let cycle = false;
+      const seen = new Set<Id<"noteFolders">>();
+      for (let current: Id<"noteFolders"> | undefined = parent._id; current; current = parentById.get(current)) {
+        if (current === child._id || seen.has(current)) {
+          cycle = true;
+          break;
+        }
+        seen.add(current);
+      }
+      if (cycle) continue;
+      await ctx.db.patch(child._id, { parentFolderId: parent._id, updatedAt: now });
+      parentById.set(child._id, parent._id);
+    }
+
+    const folders = args.folders
+      .filter((folder) => {
+        const accountId = accountIdOf.get(folder.id);
+        if (accountId !== undefined && !folderById.has(accountId)) return true;
+        if (accountId === undefined && !usable(folder.name)) return true;
+        if (!locate(folder)) return false;
+        return !wantsParent(folder) || nested.has(folder.id);
+      })
+      .map((folder) => folder.id);
+    const resolved = args.folders.flatMap((folder) => {
+      const found = locate(folder);
+      return found ? [{ id: folder.id, name: folder.name, folderId: found._id }] : [];
+    });
+    for (const row of resolved) await remember("folder", row.id, row.folderId);
+
+    const filings: string[] = [];
+    for (const filing of args.filings) {
+      const draftId = ctx.db.normalizeId("insightDrafts", filing.draftId.trim());
+      const draft = draftId ? await ctx.db.get(draftId) : null;
+      if (!draftId || !draft || draft.clerkId !== clerkId || !usable(filing.folderName)) {
+        filings.push(filing.draftId);
+        continue;
+      }
+      if ((await receiptOf("filing", filing.draftId)) !== undefined) {
+        filings.push(filing.draftId);
+        continue;
+      }
+      const knownId = filing.folderId ?? (await receiptOf("folder", filing.folderDeviceId));
+      if (knownId === undefined && filing.folderDeviceId !== undefined) continue;
+      const folder = knownId !== undefined ? folderById.get(knownId) : byName(filing.folderName);
+      if (!folder) {
+        if (knownId !== undefined) filings.push(filing.draftId);
+        continue;
+      }
+      const current = await ctx.db
+        .query("noteFolderAssignments")
+        .withIndex("by_clerk_draft", (q) => q.eq("clerkId", clerkId).eq("draftId", draftId))
+        .unique();
+      if (!current) await ctx.db.insert("noteFolderAssignments", { clerkId, draftId, folderId: folder._id, updatedAt: now });
+      await remember("filing", filing.draftId, folder._id);
+      filings.push(filing.draftId);
+    }
+
+    return { folders, filings, resolved };
   },
 });

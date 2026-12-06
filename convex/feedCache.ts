@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 
@@ -20,12 +19,12 @@ export const getShowPages = query({
     for (const request of args.requests) {
       const show = await ctx.db
         .query("spotifyShowCache")
-        .withIndex("by_show_id", (q: any) => q.eq("showId", request.showId))
+        .withIndex("by_show_id", (q) => q.eq("showId", request.showId))
         .unique();
 
       const allEpisodes = await ctx.db
         .query("spotifyEpisodeCache")
-        .withIndex("by_show_release", (q: any) => q.eq("showId", request.showId))
+        .withIndex("by_show_release", (q) => q.eq("showId", request.showId))
         .order("desc")
         .collect();
 
@@ -46,7 +45,7 @@ export const getShowPages = query({
             }
           : null,
         cachedCount: allEpisodes.length,
-        episodes: slice.map((episode: any) => ({
+        episodes: slice.map((episode) => ({
           episodeId: episode.episodeId,
           title: episode.title,
           description: episode.description ?? "",
@@ -99,7 +98,7 @@ export const upsertShowPage = mutation({
     const now = Date.now();
     const existingShow = await ctx.db
       .query("spotifyShowCache")
-      .withIndex("by_show_id", (q: any) => q.eq("showId", args.show.showId))
+      .withIndex("by_show_id", (q) => q.eq("showId", args.show.showId))
       .unique();
 
     const showPayload = {
@@ -124,7 +123,7 @@ export const upsertShowPage = mutation({
     for (const episode of args.episodes) {
       const existingEpisode = await ctx.db
         .query("spotifyEpisodeCache")
-        .withIndex("by_show_episode", (q: any) =>
+        .withIndex("by_show_episode", (q) =>
           q.eq("showId", args.show.showId).eq("episodeId", episode.episodeId)
         )
         .unique();

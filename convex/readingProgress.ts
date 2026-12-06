@@ -3,7 +3,7 @@ import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getViewerClerkId, requireClerkId } from "./utils";
-import { normalizeScriptureVolume } from "../src/lib/scriptureVolumes";
+import { normalizeScriptureVolume } from "../shared/scriptureVolumes";
 import {
   chapterReadHistoryKey,
   isJournalDate,
@@ -12,6 +12,9 @@ import {
   noteSourceValidator,
   readingLogHistoryKey,
   requestIdProblem,
+  AUTO_READ_PREFIX,
+  isUnchangedAutoRead,
+  keyPrefixUpperBound,
   scriptureSource,
   type NoteSource,
 } from "./noteJournal";
@@ -238,21 +241,52 @@ export const markChapterRead = mutation({
  * complete. Idempotent per requestId.
  */
 export const logReading = mutation({
-  args: { source: noteSourceValidator, journalDate: v.string(), requestId: v.string() },
+  args: {
+    source: noteSourceValidator,
+    journalDate: v.string(),
+    requestId: v.string(),
+    expectedOwner: v.optional(v.string()),
+    readAt: v.optional(v.number()),
+  },
   handler: async (ctx, args) => {
     const clerkId = await requireClerkId(ctx);
+    if (args.expectedOwner !== undefined && args.expectedOwner !== clerkId) {
+      throw new Error("The signed-in account changed before import");
+    }
     assertJournalDate(args.journalDate);
     assertRequestId(args.requestId);
     const source = normalizeNoteSource(args.source);
-    const logged = await findLogByRequest(ctx, clerkId, args.requestId);
-    if (logged) return { id: logged._id, duplicate: true };
     const now = Date.now();
+    const earlier = args.readAt !== undefined && Number.isFinite(args.readAt) && args.readAt > 0 && args.readAt <= now;
+    const logged = await findLogByRequest(ctx, clerkId, args.requestId);
+    if (logged) {
+      if (earlier && args.readAt! < logged.readAt) {
+        await ctx.db.patch(logged._id, { readAt: args.readAt! });
+        const opened = await ctx.db
+          .query("insightDrafts")
+          .withIndex("by_clerk_entry_request", (q) => q.eq("clerkId", clerkId).eq("entryRequestId", readingLogHistoryKey(logged)))
+          .first();
+        if (
+          opened &&
+          opened.readingAt === logged.readAt &&
+          opened.journalDate === logged.journalDate &&
+          JSON.stringify(opened.source) === JSON.stringify(logged.source)
+        ) {
+          await ctx.db.patch(opened._id, {
+            readingAt: args.readAt!,
+            ...(opened.createdAt === logged.readAt ? { createdAt: args.readAt! } : {}),
+          });
+        }
+      }
+      return { id: logged._id, duplicate: true };
+    }
+    const readAt = earlier ? args.readAt! : now;
     const id = await ctx.db.insert("readingLogs", {
       clerkId,
       source,
       journalDate: args.journalDate,
-      readAt: now,
-      createdAt: now,
+      readAt,
+      createdAt: readAt,
       requestId: args.requestId,
       origin: "manual",
     });
@@ -267,15 +301,35 @@ export const logReading = mutation({
  * older reading opened as an entry, or one whose entry was deleted, is no longer listed on its own; whether a
  * chapter mark covers a completion is still decided from every stored log.
  */
+const READING_HISTORY_PREFIX = "reading:";
+
+async function openedLogRequest(ctx: QueryCtx, readingHistoryKey: string): Promise<string | undefined> {
+  if (!readingHistoryKey.startsWith(READING_HISTORY_PREFIX)) return undefined;
+  const logId = ctx.db.normalizeId("readingLogs", readingHistoryKey.slice(READING_HISTORY_PREFIX.length));
+  const log = logId ? await ctx.db.get(logId) : null;
+  return log?.requestId;
+}
+
 export const listMyReadingLog = query({
-  args: {},
-  handler: async (ctx): Promise<ReadingLogEntry[]> => {
+  args: { includeAutomatic: v.optional(v.boolean()) },
+  handler: async (ctx, args): Promise<ReadingLogEntry[]> => {
     const clerkId = await maybeClerkId(ctx);
     if (!clerkId) return [];
-    const logs = await ctx.db
-      .query("readingLogs")
-      .withIndex("by_clerk_day", (q) => q.eq("clerkId", clerkId))
-      .collect();
+    const logs = args.includeAutomatic
+      ? await ctx.db
+          .query("readingLogs")
+          .withIndex("by_clerk_day", (q) => q.eq("clerkId", clerkId))
+          .collect()
+      : [
+          ...(await ctx.db
+            .query("readingLogs")
+            .withIndex("by_clerk_request", (q) => q.eq("clerkId", clerkId).lt("requestId", AUTO_READ_PREFIX))
+            .collect()),
+          ...(await ctx.db
+            .query("readingLogs")
+            .withIndex("by_clerk_request", (q) => q.eq("clerkId", clerkId).gte("requestId", keyPrefixUpperBound(AUTO_READ_PREFIX)))
+            .collect()),
+        ];
     const chapterReads = await ctx.db
       .query("chapterReads")
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId))
@@ -292,7 +346,8 @@ export const listMyReadingLog = query({
     const hidden = new Set<string>(deletions.map((row) => row.key));
     for (const draft of drafts) if (draft.readingHistoryKey) hidden.add(draft.readingHistoryKey);
 
-    const entries: ReadingLogEntry[] = logs.filter((row) => !hidden.has(readingLogHistoryKey(row))).map((row) => ({
+    const shownLogs = logs.filter((row) => !hidden.has(readingLogHistoryKey(row)));
+    const entries: ReadingLogEntry[] = shownLogs.map((row) => ({
       id: row._id,
       kind: "log",
       origin: row.origin,
@@ -319,8 +374,15 @@ export const listMyReadingLog = query({
       });
     }
 
+    const openedLogRequests = new Map(logs.map((row) => [readingLogHistoryKey(row), row.requestId]));
     for (const draft of drafts) {
       if (draft.readingAt === undefined || !draft.source) continue;
+      const openedFrom = draft.readingHistoryKey
+        ? openedLogRequests.get(draft.readingHistoryKey) ?? (await openedLogRequest(ctx, draft.readingHistoryKey))
+        : undefined;
+      if (!args.includeAutomatic && isUnchangedAutoRead(openedFrom, { journalDate: draft.journalDate, source: draft.source, markdownBody: draft.markdownBody ?? "" })) {
+        continue;
+      }
       entries.push({
         id: draft._id,
         note_id: draft._id,
@@ -330,7 +392,7 @@ export const listMyReadingLog = query({
         journal_date: draft.journalDate ?? journalDateFromTimestamp(draft.createdAt),
         read_at: new Date(draft.readingAt).toISOString(),
         created_at: new Date(draft.createdAt).toISOString(),
-        request_id: draft.entryRequestId ?? null,
+        request_id: openedFrom?.startsWith(AUTO_READ_PREFIX) ? openedFrom : draft.entryRequestId ?? null,
       });
     }
 

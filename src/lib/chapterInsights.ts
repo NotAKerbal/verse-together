@@ -1,17 +1,8 @@
-export const CHAPTER_INSIGHT_PROMPT_VERSION = 4;
+import { CHAPTER_INSIGHT_SOURCE_DOMAINS } from "../../shared/chapterInsightSources.ts";
 
-export const CHAPTER_INSIGHT_SOURCE_DOMAINS = [
-  "churchofjesuschrist.org",
-  "lds.org",
-  "scripturecentral.org",
-  "interpreterfoundation.org",
-  "rsc.byu.edu",
-  "byustudies.byu.edu",
-  "mi.byu.edu",
-  "josephsmithpapers.org",
-  "fairlatterdaysaints.org",
-  "dialoguejournal.com",
-] as const;
+export { CHAPTER_INSIGHT_SOURCE_DOMAINS };
+
+export const CHAPTER_INSIGHT_PROMPT_VERSION = 4;
 
 export const CHAPTER_INSIGHT_KINDS = [
   "cross_reference",

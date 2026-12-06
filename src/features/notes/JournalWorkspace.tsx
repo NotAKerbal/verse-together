@@ -22,11 +22,13 @@ import {
   shiftMonth,
   type JournalEntry,
   type JournalReadingEntry,
+  withoutRedundantAutoReadings,
 } from "./journal";
 import type { JournalStage } from "./journalView";
 import { NoteSourceLine } from "./NoteSourceLine";
 import { JournalNoteCard } from "./JournalNoteCard";
 import { JournalGoalsPanel, JournalInvitation, JournalRevisit, type JournalGoalControls } from "./JournalHomeSections";
+import { hasReflection } from "./journalHome";
 import styles from "./JournalWorkspace.module.css";
 
 export type JournalWorkspaceProps = {
@@ -60,8 +62,11 @@ export type JournalWorkspaceProps = {
   notePane?: ReactNode;
   /** Phone page-level controls at the top right (the account control). Desktop leaves the account to the app header. */
   headerAccessory?: ReactNode;
+  modeSwitch?: ReactNode;
   /** Shown under the selected day's New note (its unsaved entry, once started). */
   dayActions?: ReactNode;
+  search?: ReactNode;
+  results?: ReactNode;
 };
 
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
@@ -267,9 +272,9 @@ function EntryRow({
     return (
       <li className={`rounded-[1rem] border-2 border-[color:var(--surface-border)] bg-[color:var(--surface-card)] ${padding}`}>
         <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.06em] text-[color:var(--foreground-soft)]">
-          Verse note · read-only here
+          {entry.origin === "guide" ? "Guide note" : "Verse note"} · read-only here
         </p>
-        <p className="mt-1 line-clamp-4 whitespace-pre-wrap font-serif text-[0.98rem] leading-relaxed">{entry.body}</p>
+        <p className={`mt-1 whitespace-pre-wrap font-serif text-[0.98rem] leading-relaxed ${entry.origin === "guide" ? "" : "line-clamp-4"}`}>{entry.body}</p>
         <div className="mt-1.5">
           <NoteSourceLine source={entry.source} authorLabel={entry.author_label} time={entry.created_at} verb="Noted" />
         </div>
@@ -278,6 +283,58 @@ function EntryRow({
   }
 
   return <JournalNoteCard note={entry} selected={selected} onOpen={() => onOpenNote(entry.id, entry.journal_date)} prominent={prominent} />;
+}
+
+function isReadingOnly(entry: JournalEntry): boolean {
+  return entry.kind === "reading" || (entry.kind === "note" && !!entry.reading_at && !!entry.source && !hasReflection(entry));
+}
+
+function ReadLine({
+  readings,
+  selectedKey,
+  onOpenNote,
+  onOpenReading,
+}: {
+  readings: readonly JournalEntry[];
+  selectedKey: string | null;
+  onOpenNote: (noteId: string, journalDate: string) => void;
+  onOpenReading?: (entry: JournalReadingEntry) => void;
+}) {
+  const items = readings.filter((entry) => !!entry.source?.label);
+  if (items.length === 0) return null;
+  return (
+    <p className={styles.readLine}>
+      <span className={styles.readLineLabel}>Read</span>{" "}
+      {items.map((entry, index) => {
+        const label = entry.source!.label;
+        const current = entryKey(entry) === selectedKey;
+        const separator = index > 0 ? ", " : null;
+        if (entry.kind === "note") {
+          return (
+            <span key={entryKey(entry)}>
+              {separator}
+              <button type="button" className={styles.readLineItem} aria-current={current || undefined} onClick={() => onOpenNote(entry.id, entry.journal_date)}>
+                {label}
+              </button>
+            </span>
+          );
+        }
+        if (entry.kind !== "reading") return null;
+        return (
+          <span key={entryKey(entry)}>
+            {separator}
+            {onOpenReading ? (
+              <button type="button" className={styles.readLineItem} onClick={() => onOpenReading(entry)}>{label}</button>
+            ) : isSafeSourceHref(entry.source.href) ? (
+              <Link href={entry.source.href} className={styles.readLineItem}>{label}</Link>
+            ) : (
+              label
+            )}
+          </span>
+        );
+      })}
+    </p>
+  );
 }
 
 function BackButton({ label, onBack }: { label: string; onBack: () => void }) {
@@ -337,8 +394,11 @@ export default function JournalWorkspace({
   createError = null,
   notePane,
   headerAccessory,
+  modeSwitch,
   dayActions,
   goalControls,
+  search,
+  results,
 }: JournalWorkspaceProps) {
   const [month, setMonth] = useState(() => monthKeyOf(selectedDate));
   // Follow a selection made from outside (Today, opening a note from another day) to its month.
@@ -371,22 +431,23 @@ export default function JournalWorkspace({
     if (chooserScroll.current) chooserScroll.current.scrollTop = 0;
   }, [noteOpen]);
 
+  const shownEntries = useMemo(() => withoutRedundantAutoReadings(entries), [entries]);
   const countsByDay = useMemo(() => {
     const map = new Map<string, DayCounts>();
-    for (const entry of entries) {
+    for (const entry of shownEntries) {
       const counts = map.get(entry.journal_date) ?? { entries: 0 };
       counts.entries += 1;
       map.set(entry.journal_date, counts);
     }
     return map;
-  }, [entries]);
+  }, [shownEntries]);
 
   const dayEntries = useMemo(
     () =>
-      entries
+      shownEntries
         .filter((entry) => entry.journal_date === selectedDate)
         .sort((a, b) => entryTime(a).localeCompare(entryTime(b))),
-    [entries, selectedDate]
+    [shownEntries, selectedDate]
   );
   const dayName = formatDayHeading(selectedDate);
   const isToday = selectedDate === today;
@@ -418,19 +479,28 @@ export default function JournalWorkspace({
       );
     }
     if (dayEntries.length === 0) return <p className={styles.emptyDay}>Nothing recorded for this day yet. A sentence is enough to begin.</p>;
+    const readings = dayEntries.filter(isReadingOnly);
+    const others = dayEntries.filter((entry) => !isReadingOnly(entry));
     return (
-      <ul className={noteOpen ? "space-y-2.5" : styles.entryList}>
-        {dayEntries.map((entry) => (
-          <EntryRow
-            key={entryKey(entry)}
-            entry={entry}
-            selected={entryKey(entry) === selectedKey}
-            onOpenNote={onOpenNote}
-            onOpenReading={onOpenReading}
-            prominent={prominent}
-          />
-        ))}
-      </ul>
+      <>
+        {others.length > 0 ? (
+          <ul className={noteOpen ? "space-y-2.5" : styles.entryList}>
+            {others.map((entry) => (
+              <EntryRow
+                key={entryKey(entry)}
+                entry={entry}
+                selected={entryKey(entry) === selectedKey}
+                onOpenNote={onOpenNote}
+                onOpenReading={onOpenReading}
+                prominent={prominent}
+              />
+            ))}
+          </ul>
+        ) : null}
+        {readings.length > 0 ? (
+          <ReadLine readings={readings} selectedKey={selectedKey} onOpenNote={onOpenNote} onOpenReading={onOpenReading} />
+        ) : null}
+      </>
     );
   }
 
@@ -483,14 +553,19 @@ export default function JournalWorkspace({
     return (
       <div className="flex flex-col gap-3">
         {title}
-        {back || headerAccessory ? (
-          <div className={`flex items-center gap-3 ${back ? "min-h-10 justify-between" : "justify-end sm:hidden"}`}>
-            {back}
-            {headerAccessory}
+        {back || headerAccessory || modeSwitch ? (
+          <div className={`flex items-center gap-3 ${back ? "min-h-10 justify-between" : "justify-between"}`}>
+            {back ?? modeSwitch}
+            <div className={back ? undefined : "sm:hidden"}>{headerAccessory}</div>
           </div>
         ) : null}
         {noteOpen ? (
           openNoteSection("min-h-[60dvh] p-4")
+        ) : results && stage === "calendar" ? (
+          <>
+            {search}
+            {results}
+          </>
         ) : stage === "day" ? (
           <section aria-labelledby={chooserHeadingId} className="space-y-3">
             <div className="space-y-2">
@@ -505,6 +580,7 @@ export default function JournalWorkspace({
           </section>
         ) : (
           <>
+          {search}
           {invitation}
           <div className="panel-card rounded-xl">
           <MonthCalendar
@@ -537,6 +613,8 @@ export default function JournalWorkspace({
         className={`${styles.stage} min-h-0 lg:h-[calc(100dvh-var(--header-height)-3.1rem)] lg:min-h-[30rem]`}
       >
         <div className={`panel-card rounded-xl ${styles.calendar}`} inert={noteOpen}>
+          {modeSwitch ? <div className="px-4 pt-4">{modeSwitch}</div> : null}
+          {search ? <div className="px-4 pt-4">{search}</div> : null}
           <MonthCalendar
             month={month}
             onMonth={setMonth}
@@ -551,8 +629,8 @@ export default function JournalWorkspace({
         </div>
         <section
           ref={chooserRegion}
-          aria-labelledby={noteOpen ? undefined : chooserHeadingId}
-          aria-label={noteOpen ? `Entries for ${dayName}` : undefined}
+          aria-labelledby={noteOpen || results ? undefined : chooserHeadingId}
+          aria-label={noteOpen ? `Entries for ${dayName}` : results ? "Search results" : undefined}
           className={styles.chooser}
         >
           <div aria-hidden="true" className={`panel-card rounded-[20px] ${styles.chooserCard}`} />
@@ -580,17 +658,23 @@ export default function JournalWorkspace({
                     {isToday ? <span className="text-sm font-bold text-[color:var(--accent-rubric)]">Today</span> : null}
                   </h2>
                 </div>
-              ) : (
+              ) : results ? null : (
                 chooserHeader
               )}
-              {noteOpen ? dayButtons : null}
+              {noteOpen && !results ? dayButtons : null}
             </div>
-            {!noteOpen ? invitation : null}
-            {!noteOpen ? dayButtons : null}
-            {dayError}
-            {!noteOpen ? journalHeading : null}
-            {dayBody(true)}
-            {!noteOpen ? revisit : null}
+            {results ? (
+              results
+            ) : (
+              <>
+                {!noteOpen ? invitation : null}
+                {!noteOpen ? dayButtons : null}
+                {dayError}
+                {!noteOpen ? journalHeading : null}
+                {dayBody(true)}
+                {!noteOpen ? revisit : null}
+              </>
+            )}
           </div>
         </section>
         <section

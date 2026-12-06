@@ -7,6 +7,10 @@ and scripture, and the site's own artwork. Screens are native views (`View`, `Te
 small native view of this app's own (`modules/scripture-text`, below) so words and phrases can be selected.
 There is no WebView.
 
+On 2026-12-04 the website replaced its selection menu (no Annotate panel; Note opens the Journal), moved verse and guide
+notes into journal entries and began logging reading automatically (`docs/unified-journal-entries.md`). This app
+still has the earlier menu and verse notes; it keeps working against the same backend.
+
 It is self-contained in this folder: its own `package.json`, lockfile and `node_modules`. The web app's root
 TypeScript and ESLint configs exclude `mobile/`.
 

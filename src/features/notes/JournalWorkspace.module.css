@@ -37,6 +37,12 @@
 .journalHeading > span { font-size: .75rem; color: var(--foreground-soft); }
 .emptyDay { padding: 1.5rem 0; border-top: 1px solid var(--surface-border); font-size: .9rem; line-height: 1.6; color: var(--foreground-muted); }
 .entryList { border-top: 1px solid var(--surface-border); }
+.readLine { margin: 0; padding-block: .9rem; font-size: .88rem; line-height: 1.6; color: var(--foreground-muted); }
+.readLineLabel { font-weight: 700; color: var(--foreground-soft); }
+.readLineItem { display: inline-block; padding-block: .25rem; color: inherit; text-decoration: none; border-radius: 4px; }
+.readLineItem:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 2px; }
+.readLineItem:focus-visible { outline: 2px solid var(--accent-secondary); outline-offset: 2px; }
+.readLineItem[aria-current="true"] { color: var(--foreground); font-weight: 600; }
 .entryList > li { border: 0; border-bottom: 1px solid var(--surface-border); border-radius: 0; box-shadow: none; background: transparent; padding-block: 1.2rem; }
 .entryList > li > button, .entryList > li > a { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 .entryList > li:has(> button:hover), .entryList > li:has(> a:hover) { background: var(--surface-card-soft); box-shadow: none; }

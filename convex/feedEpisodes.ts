@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getViewerClerkId, requireClerkId } from "./utils";
@@ -15,10 +14,10 @@ export const listWatchedEpisodes = query({
     if (!clerkId) return [];
     const rows = await ctx.db
       .query("feedEpisodeWatches")
-      .withIndex("by_clerk_id", (q: any) => q.eq("clerkId", clerkId))
+      .withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId))
       .collect();
 
-    return rows.map((row: any) => ({
+    return rows.map((row) => ({
       episodeId: row.episodeId,
       feedId: row.feedId ?? null,
       source: row.source ?? null,
@@ -40,17 +39,17 @@ export const getWatchedEpisodeIds = query({
 
     const rows = await ctx.db
       .query("feedEpisodeWatches")
-      .withIndex("by_clerk_id", (q: any) => q.eq("clerkId", clerkId))
+      .withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId))
       .collect();
 
     if (!args.episodeIds || args.episodeIds.length === 0) {
-      return rows.map((row: any) => row.episodeId);
+      return rows.map((row) => row.episodeId);
     }
 
     const requestedIds = new Set(args.episodeIds);
     return rows
-      .map((row: any) => row.episodeId)
-      .filter((episodeId: string) => requestedIds.has(episodeId));
+      .map((row) => row.episodeId)
+      .filter((episodeId) => requestedIds.has(episodeId));
   },
 });
 
@@ -67,7 +66,7 @@ export const markEpisodeWatched = mutation({
     const now = Date.now();
     const existing = await ctx.db
       .query("feedEpisodeWatches")
-      .withIndex("by_clerk_episode", (q: any) => q.eq("clerkId", clerkId).eq("episodeId", args.episodeId))
+      .withIndex("by_clerk_episode", (q) => q.eq("clerkId", clerkId).eq("episodeId", args.episodeId))
       .unique();
 
     const payload = {
@@ -101,7 +100,7 @@ export const markEpisodeUnwatched = mutation({
     const clerkId = await requireClerkId(ctx);
     const existing = await ctx.db
       .query("feedEpisodeWatches")
-      .withIndex("by_clerk_episode", (q: any) => q.eq("clerkId", clerkId).eq("episodeId", args.episodeId))
+      .withIndex("by_clerk_episode", (q) => q.eq("clerkId", clerkId).eq("episodeId", args.episodeId))
       .unique();
 
     if (existing) {

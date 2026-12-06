@@ -21,8 +21,9 @@ vi.mock("@/app/account/page.module.css", () => import("../src/app/account/page.m
 vi.mock("@/features/notes/useConvexSignedIn", () => ({ useConvexSignedIn: () => ({ user: { id: "u" }, ready: true, loading: false }) }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: { id: "u" }, promptSignIn: vi.fn() }) }));
 
-import VerseActionBar, { AnnotatePanel, markAction, type VerseQuickMarks } from "../src/components/VerseActionBar";
+import VerseActionBar, { CustomMark, markAction, type VerseQuickMarks } from "../src/components/VerseActionBar";
 import MarkStylePicker from "../src/features/annotations/MarkStylePicker";
+import { noteSignInPrompt } from "../src/features/notes/noteSignIn";
 import QuickMarkSettings from "../src/features/annotations/QuickMarkSettings";
 import ReaderSettings from "../src/components/ReaderSettings";
 import { getDefaultPreferences } from "../src/lib/preferences";
@@ -128,119 +129,118 @@ describe("selection menu", () => {
     visible: true,
     anchorRect: { top: 10, left: 10, right: 20, bottom: 20, width: 10, height: 10 },
     hasSelection: true,
-    hasActiveInsight: false,
     selectionReference: "Ruth 1:16–17",
     selectedText: "Whither thou goest",
     onClear: () => {},
-    onInsight: () => {},
-    onNewInsight: () => {},
-    onAnnotation: () => {},
+    onNote: () => {},
     onResources: () => {},
   };
 
-  test("every header button is only its mark; a named preset's name and style are in its label and tooltip", () => {
+  test("the marks row is only mark samples, then the other-styles toggle and close", () => {
     const html = renderToStaticMarkup(createElement(VerseActionBar, { ...props, quickMarks: quickMarks() }));
     const [named, plain] = tags(html, /class="selection-preset"/);
     expect(named).toContain('aria-label="Blessings (yellow highlight)"');
     expect(named).toContain('title="Blessings (yellow highlight)"');
     expect(plain).toContain('aria-label="Red underline"');
-    expect(html).not.toContain("data-named");
-    expect(html).not.toContain("selection-preset-name");
     expect(html).not.toContain(">Blessings<");
-    // The footer is still the passage, and Annotate still opens from the actions.
-    expect(html).toContain('<h2 id="');
-    expect(html).toContain("Ruth 1:16–17</h2>");
-    expect(html).toContain(">Annotate<");
+    const toggle = tags(html, /class="selection-more-marks"/)[0];
+    expect(toggle).toContain('aria-expanded="false"');
+    expect(toggle).toContain('aria-label="Other styles and colors"');
+    expect(html).toContain('aria-label="Clear selection"');
+    expect(html).toContain('aria-label="Selection actions for Ruth 1:16–17"');
   });
 
-  test("Annotate stays available while marks save; only signing out disables it", () => {
-    const pending = renderToStaticMarkup(createElement(VerseActionBar, { ...props, quickMarks: quickMarks({ pending: true }), annotationDisabled: true }));
-    expect(pending).not.toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Annotate/);
-    const signedOut = renderToStaticMarkup(createElement(VerseActionBar, { ...props, actionsEnabled: false, quickMarks: quickMarks({ status: "signedOut" }) }));
-    expect(signedOut).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Annotate/);
+  test("one row of actions with one-word labels and no subtitles, the rest behind More", () => {
+    const html = renderToStaticMarkup(createElement(VerseActionBar, { ...props, quickMarks: quickMarks(), shareHref: "/share/x" }));
+    const labels = [...html.matchAll(/class="selection-action"[^>]*>(?:<svg[\s\S]*?<\/svg>)<span[^>]*>([^<]+)<\/span>/g)].map((match) => match[1]);
+    expect(labels).toEqual(["Note", "Copy", "More"]);
+    expect(tags(html, /aria-expanded="false"/).length).toBe(2);
+    expect(html).not.toContain("Annotate");
+    expect(html).not.toContain("Resources");
+    expect(html).not.toContain("selection-action-description");
+  });
+
+  test("Note waits while it adds and shows a failure to retry", () => {
+    const adding = renderToStaticMarkup(createElement(VerseActionBar, { ...props, notePending: true }));
+    expect(adding).toMatch(/<button[^>]*disabled=""[^>]*aria-busy="true"/);
+    expect(adding).toContain("Adding…");
+    const failed = renderToStaticMarkup(createElement(VerseActionBar, { ...props, noteError: "Couldn't add that to your note. Try again." }));
+    expect(failed).toContain('role="alert">Couldn&#x27;t add that to your note. Try again.</p>');
+  });
+
+  test("a session that couldn't be verified offers sign-in instead of a Note that never enables", () => {
+    const html = renderToStaticMarkup(
+      createElement(VerseActionBar, { ...props, noteSignIn: { message: "Your session couldn't be verified.", href: "/sign-in?reauthenticate=true", label: "Sign in again to add notes" } })
+    );
+    expect(html).toContain('href="/sign-in?reauthenticate=true"');
+    expect(html).toContain("Sign in again to add notes");
+    expect(html).not.toMatch(/aria-busy="true"/);
+  });
+
+  test("Note asks to sign in again once the session is refused, also after the provider drops the user", () => {
+    const refused = { user: false, ready: false, loading: false, authError: "Your session couldn't be verified. Sign in again." };
+    expect(noteSignInPrompt(refused)).toEqual({ message: "Your session couldn't be verified.", action: "sign-in" });
+    expect(noteSignInPrompt({ ...refused, authError: null, user: true })).toMatchObject({ action: "sign-in" });
+    expect(noteSignInPrompt({ ...refused, authError: null, unverifiedSession: true })).toMatchObject({ action: "sign-in" });
+    expect(noteSignInPrompt({ ...refused, authError: null, pendingDeletion: true })).toEqual({ message: "Your account is being deleted.", action: "finish-deletion" });
+    expect(noteSignInPrompt({ ...refused, loading: true })).toBeNull();
+    expect(noteSignInPrompt({ user: false, ready: false, loading: false, authError: null })).toBeNull();
+    expect(noteSignInPrompt({ user: true, ready: true, loading: false, authError: null })).toBeNull();
+  });
+
+  test("a selection that can't be marked says why in place of the marks", () => {
+    const html = renderToStaticMarkup(createElement(VerseActionBar, { ...props, marksBlocked: "Select a shorter passage to annotate" }));
+    expect(html).toContain("Select a shorter passage to annotate");
+    expect(html).not.toContain("selection-preset");
   });
 });
 
-describe("Annotate panel", () => {
-  const panel = (marks: VerseQuickMarks, extra: Partial<Parameters<typeof AnnotatePanel>[0]> = {}) =>
-    renderToStaticMarkup(
-      createElement(AnnotatePanel, {
-        quickMarks: marks,
-        noteLabel: "Write a note",
-        noteDescription: "Note and marks together",
-        noteDisabled: false,
-        onNote: () => {},
-        onBack: () => {},
-        onClear: () => {},
-        ...extra,
-      })
-    );
+describe("other styles and colors", () => {
+  const custom = (marks: VerseQuickMarks) => renderToStaticMarkup(createElement(CustomMark, { quickMarks: marks }));
 
-  test("lists the saved presets in full, any style and color with Apply, and the note editor", () => {
-    const html = panel(quickMarks({ marks: selectionMarks([row(1, { highlight_color: "yellow" }), row(2)]) }));
-    expect(html).toContain('aria-label="Back to selection actions"');
-    expect(html).toContain('aria-label="Clear selection"');
-    const presets = tags(html, /class="selection-annotate-preset"/);
-    expect(presets).toHaveLength(2);
-    expect(presets[0]).toContain('aria-pressed="mixed"');
-    expect(presets[1]).toContain('aria-pressed="false"');
-    expect(html).toContain('<span class="selection-annotate-preset-label">Blessings (yellow highlight)</span>');
-    expect(html).toContain('<span class="selection-annotate-preset-label">Red underline</span>');
-    // The custom choice starts from the first preset's style; on some verses, so Apply puts it on all.
+  test("starts from the first preset's style and applies it to every selected verse", () => {
+    const html = custom(quickMarks({ marks: selectionMarks([row(1, { highlight_color: "yellow" }), row(2)]) }));
     expect(html).toContain('aria-label="Mark style"');
     expect(html).toContain('aria-label="Mark color"');
     expect(html).toContain("<span>Apply yellow highlight</span>");
-    expect(html).toContain("On some selected verses");
-    expect(html).toContain("Write a note");
-    expect(tags(html, /selection-annotate-note/)[0]).not.toContain("aria-disabled");
+    expect(tags(html, /class="selection-custom-apply"/)[0]).toContain('data-state="mixed"');
   });
 
-  test("custom-colored quick marks preview in their color, and the panel offers the reader's custom colors again", () => {
+  test("removes a mark every selected verse has", () => {
+    const html = custom(quickMarks({ marks: selectionMarks([row(1, { highlight_color: "yellow" })]) }));
+    expect(html).toContain("<span>Remove yellow highlight</span>");
+  });
+
+  test("custom-colored presets preview in their color, and the reader's custom colors are offered again", () => {
     const promises: MarkPreset = { kind: "highlight", color: "#12ab89", name: "Promises" };
     const onSelection = row(1, { underline: true, underline_color: "#8040e0" });
     const marks = quickMarks({ presets: [promises, redUnderline], marks: selectionMarks([onSelection, row(2)]) });
     const bar = renderToStaticMarkup(createElement(VerseActionBar, {
       visible: true, anchorRect: { top: 10, left: 10, right: 20, bottom: 20, width: 10, height: 10 }, hasSelection: true,
-      selectionReference: "Ruth 1:16", selectedText: "Whither thou goest", onClear: () => {}, onAnnotation: () => {}, quickMarks: marks,
+      selectionReference: "Ruth 1:16", selectedText: "Whither thou goest", onClear: () => {}, quickMarks: marks,
     }));
-    const header = tags(bar, /class="selection-preset"/)[0];
-    expect(header).toContain('aria-label="Promises (#12ab89 highlight)"');
+    expect(tags(bar, /class="selection-preset"/)[0]).toContain('aria-label="Promises (#12ab89 highlight)"');
     expect(tags(bar, /class="mark-sample"/)[0]).toContain("--mark-highlight:#12ab8955");
-
-    const html = panel(marks);
-    // The listed preset and the Apply preview (starting from the first preset) both draw the custom color.
-    expect(tags(html, /class="mark-sample"[^>]*data-color="#12ab89"/).length).toBeGreaterThanOrEqual(2);
+    const html = custom(marks);
     expect(html).toContain("<span>Apply #12ab89 highlight</span>");
     const colors = tags(html, /class="mark-picker-color"/).map((tag) => tag.match(/data-color="([^"]+)"/)?.[1]);
-    // The preset's color, and the underline color already on the selection.
     expect(colors.slice(6)).toEqual(["#12ab89", "#8040e0"]);
     expect(html).toContain('aria-label="Mark custom color"');
   });
 
-  test("Apply removes a mark every selected verse has; the note waits while marks save", () => {
-    const html = panel(quickMarks({ marks: selectionMarks([row(1, { highlight_color: "yellow" })]) }), { noteDisabled: true, noteDescription: "Saving marks…" });
-    expect(html).toContain("<span>Remove yellow highlight</span>");
-    expect(html).toContain("On every selected verse");
-    expect(tags(html, /selection-annotate-note/)[0]).toContain('aria-disabled="true"');
-    expect(html).toContain("Saving marks…");
-  });
-
-  test("loading and signed-out marks stay focusable and say why; no presets still offers every mark", () => {
-    const loading = panel(quickMarks({ status: "loading" }));
-    expect(tags(loading, /class="selection-annotate-(preset|apply)"/).every((tag) => tag.includes('aria-disabled="true"'))).toBe(true);
+  test("loading and signed-out marks stay focusable and say why", () => {
+    const loading = custom(quickMarks({ status: "loading" }));
+    expect(tags(loading, /class="selection-custom-apply"/)[0]).toContain('aria-disabled="true"');
     expect(loading).toContain('title="Loading your marks…"');
-    const signedOut = panel(quickMarks({ status: "signedOut" }));
-    expect(signedOut).toContain('title="Sign in to mark verses"');
-    const none = panel(quickMarks({ presets: [] }));
-    expect(none).toContain("No quick marks saved");
-    expect(none).toContain("<span>Apply yellow highlight</span>");
+    expect(custom(quickMarks({ status: "signedOut" }))).toContain('title="Sign in to mark verses"');
+    expect(custom(quickMarks({ presets: [] }))).toContain("<span>Apply yellow highlight</span>");
   });
 
   test("a mark applies through onMark, asks a signed-out reader to sign in, and waits while loading", () => {
     const ready = quickMarks();
-    const custom = { kind: "underline", color: "purple" } as const;
-    markAction(ready)(custom);
-    expect(ready.onMark).toHaveBeenCalledWith(custom);
+    const style = { kind: "underline", color: "purple" } as const;
+    markAction(ready)(style);
+    expect(ready.onMark).toHaveBeenCalledWith(style);
     const signedOut = quickMarks({ status: "signedOut" });
     markAction(signedOut)(blessings);
     expect(signedOut.onSignIn).toHaveBeenCalled();

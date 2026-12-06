@@ -4,7 +4,7 @@ import { mutation, query, type MutationCtx } from "./_generated/server";
 import { isAccountDeletionStarted } from "./accountDeletion";
 import { authComponent } from "./auth";
 import { findAppUserByAuthUserId, getAuthenticatedAuthUserId } from "./utils";
-import { DEFAULT_JOURNAL_GOALS, journalGoalsProblem } from "../src/lib/journalGoals";
+import { DEFAULT_JOURNAL_GOALS, journalGoalsProblem } from "../shared/journalGoals";
 
 export function normalizeEmail(value: string | null | undefined): string | undefined {
   const email = value?.trim().toLowerCase();

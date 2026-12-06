@@ -1,6 +1,6 @@
-// @ts-nocheck
-import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { v, type ObjectType } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx } from "./_generated/server";
 import { getViewerClerkId, requireClerkId } from "./utils";
 import {
   annotationProblem,
@@ -21,16 +21,37 @@ import {
   normalizeAnnotationBody,
   sameGuideAnchor,
   type GuideAnchorFields,
+  type MarkColor,
+  type VerseTextMark,
 } from "./annotationRules";
+import { findDeviceImportReceipt, recordDeviceImportReceipt } from "./deviceImports";
 import { markColorValidator, verseTextMarkValidator, verseTextRangeValidator } from "./markValidators";
+
+const EARLIEST_DEVICE_TIME = Date.UTC(2024, 0, 1);
+
+function importedCreatedAt(deviceImportId: string | undefined, deviceCreatedAt: number | undefined, now: number): number {
+  if (!deviceImportId || deviceCreatedAt === undefined || !Number.isFinite(deviceCreatedAt)) return now;
+  return Math.min(now, Math.max(EARLIEST_DEVICE_TIME, deviceCreatedAt));
+}
 
 function toIso(ts: number): string {
   return new Date(ts).toISOString();
 }
 
-async function maybeClerkId(ctx: any): Promise<string | null> {
-  return await getViewerClerkId(ctx);
-}
+type ChapterAnnotationItem = {
+  id: Id<"verseAnnotations">;
+  text_marks?: VerseTextMark[];
+  verse: number;
+  body: string;
+  visibility: "private";
+  highlight_color: MarkColor | null;
+  underline: boolean;
+  underline_color: MarkColor | null;
+  user_id: string;
+  is_mine: boolean;
+  created_at: string;
+  updated_at: string;
+};
 
 export const getChapterAnnotations = query({
   args: {
@@ -39,32 +60,20 @@ export const getChapterAnnotations = query({
     chapter: v.number(),
   },
   handler: async (ctx, args) => {
-    const viewerClerkId = await maybeClerkId(ctx);
+    const viewerClerkId = await getViewerClerkId(ctx);
+    const byVerse: Record<number, ChapterAnnotationItem[]> = {};
+    if (!viewerClerkId) {
+      return { by_verse: byVerse };
+    }
+
     const rows = await ctx.db
       .query("verseAnnotations")
-      .withIndex("by_chapter_verse", (q: any) =>
-        q.eq("volume", args.volume).eq("book", args.book).eq("chapter", args.chapter)
+      .withIndex("by_user_chapter", (q) =>
+        q.eq("clerkId", viewerClerkId).eq("volume", args.volume).eq("book", args.book).eq("chapter", args.chapter)
       )
       .collect();
 
-    const byVerse: Record<number, Array<{
-      id: string;
-      text_marks?: import("./annotationRules").VerseTextMark[];
-      verse: number;
-      body: string;
-      visibility: "private";
-      highlight_color: "red" | "yellow" | "blue" | "green" | "pink" | "purple" | null;
-      underline: boolean;
-      underline_color: "red" | "yellow" | "blue" | "green" | "pink" | "purple" | null;
-      user_id: string;
-      is_mine: boolean;
-      created_at: string;
-      updated_at: string;
-    }>> = {};
-
     for (const row of rows) {
-      const isMine = !!viewerClerkId && row.clerkId === viewerClerkId;
-      if (!isMine) continue;
       const verseRows = byVerse[row.verse] ?? [];
       verseRows.push({
         id: row._id,
@@ -74,10 +83,9 @@ export const getChapterAnnotations = query({
         highlight_color: row.highlightColor ?? null,
         text_marks: row.textMarks,
         underline: row.underline === true,
-        // Null when not underlined; an underline saved before underlines had colors is red.
         underline_color: savedUnderlineColor(row),
         user_id: row.clerkId,
-        is_mine: isMine,
+        is_mine: true,
         created_at: toIso(row.createdAt),
         updated_at: toIso(row.updatedAt),
       });
@@ -85,11 +93,7 @@ export const getChapterAnnotations = query({
     }
 
     for (const verseRows of Object.values(byVerse)) {
-      verseRows.sort((a, b) => {
-        if (a.is_mine && !b.is_mine) return -1;
-        if (!a.is_mine && b.is_mine) return 1;
-        return a.updated_at < b.updated_at ? 1 : -1;
-      });
+      verseRows.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     }
 
     return { by_verse: byVerse };
@@ -101,25 +105,21 @@ export const upsertVerseAnnotation = mutation({
     textMarks: v.optional(v.array(verseTextMarkValidator)),
     deviceImportId: v.optional(v.string()),
     deviceImportOwner: v.optional(v.string()),
+    deviceCreatedAt: v.optional(v.number()),
     volume: v.string(),
     book: v.string(),
     chapter: v.number(),
     verse: v.number(),
     body: v.string(),
     highlightColor: v.optional(markColorValidator),
-    // Omitted by clients from before underlines existed: an update then keeps the verse's saved underline.
     underline: v.optional(v.boolean()),
-    // Omitted by clients from before underlines had colors: an update then keeps the saved underline's color
-    // (an added underline is red). Naming a color underlines the verse in it.
     underlineColor: v.optional(markColorValidator),
   },
   handler: async (ctx, args) => {
     const clerkId = await requireClerkId(ctx);
     if (args.deviceImportId) {
-      if (clerkId !== args.deviceImportOwner) throw new Error("The signed-in account changed before import");
-      if (args.deviceImportId.length > 128) throw new Error("Invalid import id");
-      const receipt = await ctx.db.query("deviceStudyImports").withIndex("by_owner_device", q => q.eq("clerkId", clerkId).eq("deviceId", args.deviceImportId)).unique();
-      if (receipt) return { id: receipt.recordId };
+      const existingRecordId = await findDeviceImportReceipt(ctx, clerkId, args.deviceImportId, args.deviceImportOwner);
+      if (existingRecordId) return { id: existingRecordId };
     }
     const existing = await ctx.db
       .query("verseAnnotations")
@@ -134,7 +134,6 @@ export const upsertVerseAnnotation = mutation({
       .unique();
     const conflict = underlineProblem(args);
     if (conflict) throw new Error(conflict);
-    // A device import never replaces a mark the account already has on the verse; it only adds missing ones.
     const underlineColor =
       (args.deviceImportId
         ? savedUnderlineColor(existing) ?? nextUnderlineColor(null, args)
@@ -143,14 +142,19 @@ export const upsertVerseAnnotation = mutation({
     const incomingProblem = textMarksProblem(args.textMarks ?? []);
     if (incomingProblem) throw new Error(incomingProblem);
     const textMarks = args.deviceImportId
-      ? mergeTextMarks(existing?.textMarks ?? [], (args.textMarks ?? []).filter(mark =>
-          mark.kind === "highlight" ? !existing?.highlightColor : !savedUnderlineColor(existing)))
-      : existing?.textMarks?.filter(mark => mark.kind === "highlight"
-          ? (existing.highlightColor ?? undefined) === args.highlightColor
-          : savedUnderlineColor(existing) === (underlineColor ?? null)) ?? args.textMarks;
+      ? mergeTextMarks(
+          existing?.textMarks ?? [],
+          (args.textMarks ?? []).filter((mark) =>
+            mark.kind === "highlight" ? !existing?.highlightColor : !savedUnderlineColor(existing)
+          )
+        )
+      : existing?.textMarks?.filter((mark) =>
+          mark.kind === "highlight"
+            ? (existing.highlightColor ?? undefined) === args.highlightColor
+            : savedUnderlineColor(existing) === (underlineColor ?? null)
+        ) ?? args.textMarks;
     const marksProblem = textMarksProblem(textMarks ?? []);
     if (marksProblem) throw new Error(marksProblem);
-    // A note edit preserves saved text ranges.
     const problem = annotationProblem(
       args.deviceImportId ? existing?.body || args.body : args.body,
       args.deviceImportId ? existing?.highlightColor ?? args.highlightColor : args.highlightColor,
@@ -172,12 +176,13 @@ export const upsertVerseAnnotation = mutation({
         visibility: "private",
         textMarks,
         highlightColor,
-        // Stored only when true; patching undefined removes the field.
         underline: underline || undefined,
         underlineColor,
         updatedAt: now,
       });
-      if (args.deviceImportId) await ctx.db.insert("deviceStudyImports", { clerkId, deviceId: args.deviceImportId, recordId: existing._id });
+      if (args.deviceImportId) {
+        await recordDeviceImportReceipt(ctx, clerkId, args.deviceImportId, existing._id);
+      }
       return { id: existing._id };
     }
     const id = await ctx.db.insert("verseAnnotations", {
@@ -192,20 +197,16 @@ export const upsertVerseAnnotation = mutation({
       highlightColor: args.highlightColor,
       underline: underline || undefined,
       underlineColor,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: importedCreatedAt(args.deviceImportId, args.deviceCreatedAt, now),
+      updatedAt: importedCreatedAt(args.deviceImportId, args.deviceCreatedAt, now),
     });
-    if (args.deviceImportId) await ctx.db.insert("deviceStudyImports", { clerkId, deviceId: args.deviceImportId, recordId: id });
+    if (args.deviceImportId) {
+      await recordDeviceImportReceipt(ctx, clerkId, args.deviceImportId, id);
+    }
     return { id };
   },
 });
 
-/**
- * Quick marks from the selection menu: set or remove a highlight and/or an underline (in a color) on each
- * selected verse in one transaction. Only the named marks change; each verse's note (and any mark not named)
- * stays exactly as saved, so a stale client can't overwrite a note, and changing an underline's color never
- * touches the highlight. A verse left with no note and no mark has its row removed.
- */
 export const setVerseMarks = mutation({
   args: {
     volume: v.string(),
@@ -213,18 +214,19 @@ export const setVerseMarks = mutation({
     chapter: v.number(),
     verses: v.array(v.number()),
     ranges: v.optional(v.array(verseTextRangeValidator)),
-    // Omitted: leave each verse's highlight as it is. Null: remove it.
     highlightColor: v.optional(v.union(v.null(), markColorValidator)),
-    // False: remove each verse's underline. True (callers from before underlines had colors): underline each
-    // verse, keeping a saved underline's color, or red.
     underline: v.optional(v.boolean()),
-    // Underline each verse in this color (adding it, or changing a saved underline's color).
     underlineColor: v.optional(markColorValidator),
   },
   handler: async (ctx, args) => {
     const clerkId = await requireClerkId(ctx);
     const verses = Array.from(new Set(args.verses));
-    const patch = { highlightColor: args.highlightColor, underline: args.underline, underlineColor: args.underlineColor, ranges: args.ranges };
+    const patch = {
+      highlightColor: args.highlightColor,
+      underline: args.underline,
+      underlineColor: args.underlineColor,
+      ranges: args.ranges,
+    };
     const problem = verseMarksProblem(verses, patch);
     if (problem) throw new Error(problem);
     const now = Date.now();
@@ -232,7 +234,7 @@ export const setVerseMarks = mutation({
     for (const verse of verses) {
       const existing = await ctx.db
         .query("verseAnnotations")
-        .withIndex("by_user_verse", (q: any) =>
+        .withIndex("by_user_verse", (q) =>
           q
             .eq("clerkId", clerkId)
             .eq("volume", args.volume)
@@ -241,7 +243,7 @@ export const setVerseMarks = mutation({
             .eq("verse", verse)
         )
         .unique();
-      const next = applyVerseMarks(existing, patch, args.ranges?.find(range => range.verse === verse));
+      const next = applyVerseMarks(existing, patch, args.ranges?.find((range) => range.verse === verse));
       if (existing) {
         if (!next.keep) {
           await ctx.db.delete(existing._id);
@@ -251,7 +253,6 @@ export const setVerseMarks = mutation({
           (savedUnderlineColor(existing) ?? undefined) !== next.underlineColor ||
           JSON.stringify(existing.textMarks) !== JSON.stringify(next.textMarks)
         ) {
-          // Patching undefined removes a field: no highlight, or no underline (and so no color), is its absence.
           await ctx.db.patch(existing._id, {
             textMarks: next.textMarks,
             highlightColor: next.highlightColor,
@@ -297,9 +298,6 @@ export const deleteVerseAnnotation = mutation({
   },
 });
 
-// Study-guide annotations: private spans of a Come, Follow Me guide's prose (anchors and rules:
-// convex/annotationRules.ts), each any mix of a highlight, an underline, and a note.
-
 const guideAnchorArgs = {
   guide: v.string(),
   part: v.union(v.literal("introduction"), v.literal("reader")),
@@ -312,14 +310,10 @@ const guideAnchorArgs = {
   suffix: v.string(),
 };
 
-/**
- * The viewer's own annotated spans in one guide; nothing at all for a signed-out viewer. A mark the span
- * doesn't have is null and a missing note "", so a row from before guide underlines and notes reads the same.
- */
 export const getGuideHighlights = query({
   args: { guide: v.string() },
   handler: async (ctx, args) => {
-    const viewerClerkId = await maybeClerkId(ctx);
+    const viewerClerkId = await getViewerClerkId(ctx);
     if (!viewerClerkId || !GUIDE_KEY_PATTERN.test(args.guide)) return [];
     const rows = await ctx.db
       .query("guideHighlights")
@@ -344,14 +338,13 @@ export const getGuideHighlights = query({
   },
 });
 
-/** The stored fields for a span's annotation: patching undefined removes a field (no mark, no note). */
-function guideAnnotationFields(next: { body: string; highlightColor?: string; underlineColor?: string }) {
+function guideAnnotationFields(next: { body: string; highlightColor?: MarkColor; underlineColor?: MarkColor }) {
   return { body: next.body || undefined, highlightColor: next.highlightColor, underlineColor: next.underlineColor };
 }
 
 function sameGuideAnnotation(
-  row: { body?: string; highlightColor?: string; underlineColor?: string },
-  next: { body: string; highlightColor?: string; underlineColor?: string }
+  row: { body?: string; highlightColor?: MarkColor; underlineColor?: MarkColor },
+  next: { body: string; highlightColor?: MarkColor; underlineColor?: MarkColor }
 ) {
   return (
     (row.body ?? "") === next.body &&
@@ -360,62 +353,67 @@ function sameGuideAnnotation(
   );
 }
 
-/**
- * Annotate a span (the first API, which only highlighted; a device import also comes through here). Saving the
- * same span again changes the named fields instead of adding a second span. A device import never replaces
- * what the account has on the span: it adds missing marks and appends a different note, once per device row.
- */
-export const saveGuideHighlight = mutation({
-  args: {
-    deviceImportId: v.optional(v.string()),
-    deviceImportOwner: v.optional(v.string()),
-    ...guideAnchorArgs,
-    // Every client from before guide underlines and notes sends one of the first five colors.
-    highlightColor: v.optional(markColorValidator),
-    underlineColor: v.optional(markColorValidator),
-    body: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const clerkId = await requireClerkId(ctx);
+export const saveGuideHighlightArgs = {
+  deviceImportId: v.optional(v.string()),
+  deviceImportOwner: v.optional(v.string()),
+  deviceCreatedAt: v.optional(v.number()),
+  ...guideAnchorArgs,
+  highlightColor: v.optional(markColorValidator),
+  underlineColor: v.optional(markColorValidator),
+  body: v.optional(v.string()),
+};
+
+export async function saveGuideHighlightFor(ctx: MutationCtx, clerkId: string, args: ObjectType<typeof saveGuideHighlightArgs>) {
+  if (args.deviceImportId) {
+    const existingRecordId = await findDeviceImportReceipt(ctx, clerkId, args.deviceImportId, args.deviceImportOwner);
+    if (existingRecordId) return { id: existingRecordId };
+  }
+  const problem = guideHighlightProblem(args) ?? guidePatchProblem(args);
+  if (problem) throw new Error(problem);
+  const rows = await ctx.db
+    .query("guideHighlights")
+    .withIndex("by_user_guide", (q) => q.eq("clerkId", clerkId).eq("guide", args.guide))
+    .collect();
+  const now = Date.now();
+  const existing = rows.find((row) => sameGuideAnchor(row, args));
+  const incoming = { body: args.body, highlightColor: args.highlightColor, underlineColor: args.underlineColor };
+  if (existing) {
+    const imported = mergeGuideImport(existing, incoming);
+    const next = !args.deviceImportId
+      ? applyGuidePatch(existing, incoming)
+      : !normalizeAnnotationBody(incoming.body ?? "")
+        ? { ...imported, body: existing.body ?? "" }
+        : imported;
+    const bodyProblem = annotationProblem(next.body, next.highlightColor, !!next.underlineColor);
+    if (bodyProblem) throw new Error(bodyProblem);
+    if (!sameGuideAnnotation(existing, next)) {
+      await ctx.db.patch(existing._id, { ...guideAnnotationFields(next), updatedAt: now });
+    }
     if (args.deviceImportId) {
-      if (clerkId !== args.deviceImportOwner) throw new Error("The signed-in account changed before import");
-      if (args.deviceImportId.length > 128) throw new Error("Invalid import id");
-      const receipt = await ctx.db.query("deviceStudyImports").withIndex("by_owner_device", q => q.eq("clerkId", clerkId).eq("deviceId", args.deviceImportId)).unique();
-      if (receipt) return { id: receipt.recordId };
+      await recordDeviceImportReceipt(ctx, clerkId, args.deviceImportId, existing._id);
     }
-    const problem = guideHighlightProblem(args) ?? guidePatchProblem(args);
-    if (problem) throw new Error(problem);
-    const rows = await ctx.db
-      .query("guideHighlights")
-      .withIndex("by_user_guide", (q) => q.eq("clerkId", clerkId).eq("guide", args.guide))
-      .collect();
-    const now = Date.now();
-    const existing = rows.find((row) => sameGuideAnchor(row, args));
-    const incoming = { body: args.body, highlightColor: args.highlightColor, underlineColor: args.underlineColor };
-    if (existing) {
-      const next = args.deviceImportId ? mergeGuideImport(existing, incoming) : applyGuidePatch(existing, incoming);
-      const bodyProblem = annotationProblem(next.body, next.highlightColor, !!next.underlineColor);
-      if (bodyProblem) throw new Error(bodyProblem);
-      if (!sameGuideAnnotation(existing, next)) {
-        await ctx.db.patch(existing._id, { ...guideAnnotationFields(next), updatedAt: now });
-      }
-      if (args.deviceImportId) await ctx.db.insert("deviceStudyImports", { clerkId, deviceId: args.deviceImportId, recordId: existing._id });
-      return { id: existing._id };
-    }
-    const next = applyGuidePatch(null, incoming);
-    const emptyProblem = annotationProblem(next.body, next.highlightColor, !!next.underlineColor);
-    if (emptyProblem) throw new Error(emptyProblem);
-    if (rows.length >= GUIDE_HIGHLIGHTS_PER_GUIDE) throw new Error("Too many highlights in this guide");
-    const id = await ctx.db.insert("guideHighlights", {
-      clerkId,
-      ...guideAnchor(args),
-      ...guideAnnotationFields(next),
-      createdAt: now,
-      updatedAt: now,
-    });
-    if (args.deviceImportId) await ctx.db.insert("deviceStudyImports", { clerkId, deviceId: args.deviceImportId, recordId: id });
-    return { id };
-  },
+    return { id: existing._id };
+  }
+  const next = applyGuidePatch(null, incoming);
+  const emptyProblem = annotationProblem(next.body, next.highlightColor, !!next.underlineColor);
+  if (emptyProblem) throw new Error(emptyProblem);
+  if (rows.length >= GUIDE_HIGHLIGHTS_PER_GUIDE) throw new Error("Too many highlights in this guide");
+  const id = await ctx.db.insert("guideHighlights", {
+    clerkId,
+    ...guideAnchor(args),
+    ...guideAnnotationFields(next),
+    createdAt: importedCreatedAt(args.deviceImportId, args.deviceCreatedAt, now),
+    updatedAt: importedCreatedAt(args.deviceImportId, args.deviceCreatedAt, now),
+  });
+  if (args.deviceImportId) {
+    await recordDeviceImportReceipt(ctx, clerkId, args.deviceImportId, id);
+  }
+  return { id };
+}
+
+export const saveGuideHighlight = mutation({
+  args: saveGuideHighlightArgs,
+  handler: async (ctx, args) => saveGuideHighlightFor(ctx, await requireClerkId(ctx), args),
 });
 
 function guideAnchor(args: GuideAnchorFields & { guide: string }) {
@@ -432,12 +430,6 @@ function guideAnchor(args: GuideAnchorFields & { guide: string }) {
   };
 }
 
-/**
- * The guide's selection menu and annotation editor: change one span's note, highlight, and/or underline, leaving
- * whatever isn't named as saved (a quick mark never touches the note or the other mark). The span is the
- * viewer's saved one with `highlightId` (whatever its stored anchor; the client found it at the selection),
- * else the saved one with this exact anchor, else a new one. A span left with no note and no mark is removed.
- */
 export const setGuideAnnotation = mutation({
   args: {
     highlightId: v.optional(v.id("guideHighlights")),
@@ -451,7 +443,7 @@ export const setGuideAnnotation = mutation({
     const patch = { body: args.body, highlightColor: args.highlightColor, underlineColor: args.underlineColor };
     const problem = guideHighlightProblem(args) ?? guidePatchProblem(patch);
     if (problem) throw new Error(problem);
-    let existing = null;
+    let existing: Doc<"guideHighlights"> | null = null;
     let count = 0;
     if (args.highlightId) {
       existing = await ctx.db.get(args.highlightId);
@@ -489,7 +481,6 @@ export const setGuideAnnotation = mutation({
   },
 });
 
-/** Change one of the viewer's guide highlights to another color (the first API; notes and underlines stay). */
 export const updateGuideHighlight = mutation({
   args: { highlightId: v.id("guideHighlights"), highlightColor: markColorValidator },
   handler: async (ctx, args) => {
@@ -503,7 +494,6 @@ export const updateGuideHighlight = mutation({
   },
 });
 
-/** Remove one of the viewer's annotated guide spans: its marks and its note. */
 export const deleteGuideHighlight = mutation({
   args: { highlightId: v.id("guideHighlights") },
   handler: async (ctx, args) => {

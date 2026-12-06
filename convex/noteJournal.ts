@@ -2,7 +2,7 @@
 // convex/readingProgress.ts and the schema. No database access here.
 
 import { v } from "convex/values";
-import { normalizeScriptureVolume, toScriptureVolumeUrlSlug } from "../src/lib/scriptureVolumes";
+import { normalizeScriptureVolume, toScriptureVolumeUrlSlug } from "../shared/scriptureVolumes";
 
 export type NoteSourceKind = "scripture" | "guide" | "page";
 
@@ -28,6 +28,14 @@ export const noteSourceValidator = v.object({
   verseStart: v.optional(v.number()),
   verseEnd: v.optional(v.number()),
 });
+
+export const verseAnchorValidator = v.object({ volume: v.string(), book: v.string(), chapter: v.number(), verse: v.number() });
+export type VerseAnchor = { volume: string; book: string; chapter: number; verse: number };
+
+export function sourceVerseAnchor(source: NoteSource | null | undefined): VerseAnchor | undefined {
+  if (source?.kind !== "scripture" || !source.volume || !source.book || source.chapter === undefined || source.verseStart === undefined) return undefined;
+  return { volume: source.volume, book: source.book, chapter: source.chapter, verse: source.verseStart };
+}
 
 export const NOTE_MARKDOWN_MAX = 200_000;
 export const NOTE_TITLE_MAX = 120;
@@ -123,6 +131,10 @@ export function entryContentFingerprint(content: {
     content.logReading,
     s ? [s.kind, s.label, s.href, s.volume ?? null, s.book ?? null, s.chapter ?? null, s.verseStart ?? null, s.verseEnd ?? null] : null,
   ]);
+  return `${text.length}:${hashText(text)}`;
+}
+
+export function hashText(text: string): string {
   let h1 = 0xdeadbeef ^ text.length;
   let h2 = 0x41c6ce57 ^ text.length;
   for (let i = 0; i < text.length; i++) {
@@ -133,7 +145,7 @@ export function entryContentFingerprint(content: {
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   const hex = (n: number) => (n >>> 0).toString(16).padStart(8, "0");
-  return `${text.length}:${hex(h2)}${hex(h1)}`;
+  return `${hex(h2)}${hex(h1)}`;
 }
 
 /** Why a client request id can't be used for idempotency, or null if it can. */
@@ -155,6 +167,19 @@ export function chapterReadHistoryKey(row: { _id: string; readAt: number }): str
   return `${LEGACY_CHAPTER_READ_PREFIX}${row._id}:${row.readAt}`;
 }
 
+export const AUTO_READ_PREFIX = "auto-read:";
+
+export function isUnchangedAutoRead(
+  requestId: string | undefined,
+  entry: { journalDate?: string; source?: NoteSource; markdownBody: string }
+): boolean {
+  const source = entry.source;
+  if (!requestId?.startsWith(AUTO_READ_PREFIX) || entry.markdownBody.trim() || !entry.journalDate) return false;
+  if (!source || source.kind !== "scripture" || !source.volume || !source.book || source.chapter === undefined) return false;
+  if (source.verseStart !== undefined || source.verseEnd !== undefined) return false;
+  return requestId === `${AUTO_READ_PREFIX}${entry.journalDate}:${normalizeScriptureVolume(source.volume)}:${source.book}:${source.chapter}`;
+}
+
 export function readingLogHistoryKey(row: { _id: string; requestId: string }): string {
   return row.requestId.startsWith(LEGACY_CHAPTER_READ_PREFIX) ? row.requestId : `reading:${row._id}`;
 }
@@ -162,6 +187,33 @@ export function readingLogHistoryKey(row: { _id: string; requestId: string }): s
 /** History keys share the entry request index; a client request id may not look like one. */
 export function isHistoryKey(key: string): boolean {
   return key.startsWith(LEGACY_CHAPTER_READ_PREFIX) || key.startsWith("reading:");
+}
+
+export const VERSE_NOTE_KEY_PREFIX = "verse-note:";
+export const GUIDE_NOTE_KEY_PREFIX = "guide-note:";
+
+export function verseNotePrefix(annotationId: string): string {
+  return `${VERSE_NOTE_KEY_PREFIX}${annotationId}:`;
+}
+
+export function verseNoteKey(annotationId: string, body: string): string {
+  return `${verseNotePrefix(annotationId)}${hashText(body.trim())}`;
+}
+
+export function guideNotePrefix(highlightId: string): string {
+  return `${GUIDE_NOTE_KEY_PREFIX}${highlightId}:`;
+}
+
+export function guideNoteKey(highlightId: string, body: string): string {
+  return `${guideNotePrefix(highlightId)}${hashText(body.trim())}`;
+}
+
+export function isMigrationKey(key: string): boolean {
+  return key.startsWith(VERSE_NOTE_KEY_PREFIX) || key.startsWith(GUIDE_NOTE_KEY_PREFIX);
+}
+
+export function keyPrefixUpperBound(prefix: string): string {
+  return `${prefix.slice(0, -1)}${String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)}`;
 }
 
 /** Reader URL book segment: "1 Nephi" and "1-nephi" both become "1-nephi". */
@@ -224,6 +276,7 @@ export function scriptureSource(ref: {
 /** The fields of an insightDraftBlocks / publishedInsightBlocks row that carry content. */
 export type LegacyNoteBlock = {
   type: "scripture" | "text" | "quote" | "dictionary";
+  blankLineAfter?: boolean;
   text?: string;
   highlightText?: string;
   linkUrl?: string;
@@ -269,6 +322,19 @@ export function markdownLink(label: string, url: string): string {
 }
 
 /** Text as a Markdown block quote, line by line. */
+export function legacyNoteText(text: string): string {
+  return text
+    .split("\n")
+    .map((line) =>
+      (line.trim() ? line : "")
+        .replace(/^[ \t]+/, (indent) => indent.replace(/\t/g, "    ").replace(/ /g, "\u00a0"))
+        .replace(/[\\<>&[\]*_`~|!]/g, (character) => `\\${character}`)
+        .replace(/^(\s*)([#=+-])/, "$1\\$2")
+        .replace(/^(\s*\d+)([.)])/, "$1\\$2")
+    )
+    .join("\n");
+}
+
 export function quoteLines(text: string): string {
   return text
     .split("\n")
@@ -331,7 +397,8 @@ export function blocksToMarkdown(title: string, blocks: LegacyNoteBlock[]): stri
     const chunk = blockToMarkdown(block);
     if (chunk) chunks.push(chunk);
   }
-  return chunks.join("\n\n");
+  const body = chunks.join("\n\n");
+  return body && blocks[blocks.length - 1]?.blankLineAfter ? `${body}\n\n` : body;
 }
 
 /** Appends a chunk after a blank line without rewriting any of the existing body. */
@@ -342,27 +409,120 @@ export function appendMarkdownChunk(body: string, chunk: string): string {
   return `${body}${separator}${chunk}`;
 }
 
+const ESCAPABLE = /[!-/:-@[-`{-~]/;
+
+function inlinePlainText(text: string): string {
+  const length = text.length;
+  const escaped = new Uint8Array(length);
+  for (let index = 0; index < length; index++) {
+    if (text[index] === "\\" && index + 1 < length && ESCAPABLE.test(text[index + 1])) {
+      escaped[index + 1] = 1;
+      index++;
+    }
+  }
+  const runEnd = new Int32Array(length).fill(-1);
+  const closingRun = new Int32Array(length).fill(-1);
+  const rawRuns: Array<{ start: number; end: number }> = [];
+  for (let index = 0; index < length; ) {
+    if (text[index] !== "`") {
+      index++;
+      continue;
+    }
+    let end = index;
+    while (end < length && text[end] === "`") end++;
+    rawRuns.push({ start: index, end });
+    index = end;
+  }
+  const laterRun = new Map<number, number>();
+  for (let run = rawRuns.length - 1; run >= 0; run--) {
+    const { start, end } = rawRuns[run];
+    const opener = escaped[start] ? start + 1 : start;
+    if (opener < end) {
+      runEnd[opener] = end;
+      closingRun[opener] = laterRun.get(end - opener) ?? -1;
+    }
+    laterRun.set(end - start, start);
+  }
+  const nextBracket = new Int32Array(length + 1).fill(-1);
+  const nextParen = new Int32Array(length + 1).fill(-1);
+  for (let index = length - 1; index >= 0; index--) {
+    nextBracket[index] = text[index] === "]" && !escaped[index] ? index : nextBracket[index + 1];
+    nextParen[index] = text[index] === ")" ? index : nextParen[index + 1];
+  }
+  const scan = (from: number, to: number): string => {
+    let out = "";
+    for (let index = from; index < to; index++) {
+      const character = text[index];
+      if (character === "\\" && index + 1 < to && escaped[index + 1]) {
+        out += text[index + 1];
+        index++;
+        continue;
+      }
+      if (runEnd[index] >= 0) {
+        const size = runEnd[index] - index;
+        const closing = closingRun[index];
+        if (closing >= 0 && closing + size <= to) {
+          out += text.slice(runEnd[index], closing);
+          index = closing + size - 1;
+        } else {
+          index = runEnd[index] - 1;
+        }
+        continue;
+      }
+      const open = character === "!" && text[index + 1] === "[" && !escaped[index + 1] ? index + 1 : character === "[" ? index : -1;
+      if (open >= 0) {
+        const close = nextBracket[open + 1];
+        const target = close >= 0 && close + 1 < to && text[close + 1] === "(" ? nextParen[close + 2] : -1;
+        if (target >= 0 && target < to) {
+          out += scan(open + 1, close);
+          index = target;
+          continue;
+        }
+      }
+      if (character === "*" || character === "_" || character === "~") continue;
+      out += character;
+    }
+    return out;
+  };
+  return scan(0, length);
+}
+
+function withoutClosingHashes(line: string): string {
+  let end = line.length;
+  while (end > 0 && /\s/.test(line[end - 1])) end--;
+  let hashes = end;
+  while (hashes > 0 && line[hashes - 1] === "#") hashes--;
+  if (hashes === end || hashes === 0 || !/\s/.test(line[hashes - 1])) return line;
+  let start = hashes;
+  while (start > 0 && /\s/.test(line[start - 1])) start--;
+  return line.slice(0, start);
+}
+
 function plainLine(line: string): string {
-  return line
-    .trim()
-    .replace(/^#{1,6}\s+/, "")
-    .replace(/\s+#+\s*$/, "")
+  const block = withoutClosingHashes(line.trim().replace(/^#{1,6}\s+/, ""))
     .replace(/^(>\s?)+/, "")
-    .replace(/^([-*+]|\d+[.)])\s+/, "")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_`~]+/g, "")
-    .trim();
+    .replace(/^([-*+]|\d+[.)])\s+/, "");
+  return inlinePlainText(block).trim();
+}
+
+export function markdownPlainText(markdown: string): string {
+  return markdown.split(/\r?\n/).map(plainLine).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
 }
 
 /** The note's title: its first heading or nonempty line as plain text, else "Untitled note". */
-export function deriveNoteTitle(markdown: string): string {
+export function noteTitleLine(markdown: string): string | null {
   for (const raw of markdown.split(/\r?\n/)) {
     if (/^\s*([-*_=]\s*){3,}$/.test(raw)) continue;
     const line = plainLine(raw);
-    if (!line) continue;
-    return line.length > NOTE_TITLE_MAX ? `${line.slice(0, NOTE_TITLE_MAX).trimEnd()}…` : line;
+    if (line) return line;
   }
-  return DEFAULT_NOTE_TITLE;
+  return null;
+}
+
+export function deriveNoteTitle(markdown: string): string {
+  const line = noteTitleLine(markdown);
+  if (!line) return DEFAULT_NOTE_TITLE;
+  return line.length > NOTE_TITLE_MAX ? `${line.slice(0, NOTE_TITLE_MAX).trimEnd()}…` : line;
 }
 
 /** A short plain-text preview of the body after its title line, for note lists. */

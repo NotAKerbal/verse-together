@@ -454,4 +454,36 @@ describe("deleting and retrying unified entries", () => {
       expect.objectContaining({ origin: "chapter_mark", request_id: "mark" }),
     ]);
   });
+
+  test("a passage appended on the server can leave a blank line after it, for writing below", async () => {
+    const { alice } = await setup();
+    const id = created(await alice.mutation(api.insights.createJournalEntry, { ...input, markdownBody: "Thought", logReading: false }));
+    await alice.mutation(api.insights.addBlock, { draftId: id, type: "text", text: "> Passage", blankLineAfter: true });
+    expect((await alice.query(api.insights.getDraft, { draftId: id }))!.markdown_body).toBe("Thought\n\n> Passage\n\n");
+    await alice.mutation(api.insights.addBlock, { draftId: id, type: "text", text: "> Older client" });
+    expect((await alice.query(api.insights.getDraft, { draftId: id }))!.markdown_body).toBe("Thought\n\n> Passage\n\n> Older client");
+  });
+
+  test("an older block-based note keeps its blocks, and its projection ends with the blank line asked for", async () => {
+    const { alice, t } = await setup();
+    const first = created(await alice.mutation(api.insights.createJournalEntry, { ...input, markdownBody: "Opener", logReading: false }));
+    const legacy = await t.run(async (ctx) => {
+      const owner = (await ctx.db.get(first))!.clerkId;
+      const now = Date.now();
+      const id = await ctx.db.insert("insightDrafts", { clerkId: owner, title: "Old insight", status: "draft", createdAt: now, updatedAt: now, lastActiveAt: now });
+      await ctx.db.insert("insightDraftBlocks", {
+        draftId: id, order: 0, type: "scripture", text: "I will go and do",
+        scriptureRef: { volume: "bookofmormon", book: "1-nephi", chapter: 3, verseStart: 7, verseEnd: 7, reference: "1 Nephi 3:7" },
+        createdAt: now, updatedAt: now,
+      });
+      return id;
+    });
+    await alice.mutation(api.insights.addBlock, { draftId: legacy, type: "text", text: "> Passage", blankLineAfter: true });
+    const doc = (await alice.query(api.insights.getDraft, { draftId: legacy }))!;
+    expect(doc.markdown_canonical).toBe(false);
+    expect(doc.markdown_body.endsWith("> Passage\n\n")).toBe(true);
+    expect(doc.blocks).toHaveLength(2);
+    await alice.mutation(api.insights.addBlock, { draftId: legacy, type: "text", text: "Later" });
+    expect((await alice.query(api.insights.getDraft, { draftId: legacy }))!.markdown_body.endsWith("> Passage\n\nLater")).toBe(true);
+  });
 });

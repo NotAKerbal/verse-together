@@ -1,4 +1,4 @@
-import { CHAPTER_INSIGHT_SOURCE_DOMAINS } from "../src/lib/chapterInsights";
+import { CHAPTER_INSIGHT_SOURCE_DOMAINS } from "../shared/chapterInsightSources";
 import { MAX_CHAPTER_VERSES, MAX_CORRECTIONS_BYTES, MAX_GUIDE_BYTES, MAX_RESEARCH_PACKET_BYTES, utf8Bytes } from "./chapterGuideBudget";
 import type { CrossReferenceEvidence, EvidenceRequest } from "./chapterGuideEvidence";
 

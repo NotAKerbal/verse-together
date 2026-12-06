@@ -8,8 +8,8 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowRight, faExpand, faPlus } from "@fortawesome/free-solid-svg-icons";
 import type { NotebookPanelView } from "@/features/insights/InsightBuilderProvider";
 import { LightbulbBadge } from "@/features/insights/NoteMenus";
-import JournalEntryComposer from "./JournalEntryComposer";
 import JournalNoteEditor from "./JournalNoteEditor";
+import JournalPanelResizer from "./JournalPanelResizer";
 import type { ReadingOption } from "./ReadingChip";
 import type { JournalNoteDocument } from "./journal";
 
@@ -37,10 +37,6 @@ export function focusNotesLauncher() {
   document.querySelector<HTMLElement>("[data-notebook-launcher]")?.focus();
 }
 
-/**
- * One journal on desktop and mobile: log reading first, then expand into a Markdown note.
- * Saved entries remain available in the full Journal calendar.
- */
 export function NotesPanelContent({
   activeNoteId,
   activeNote,
@@ -51,6 +47,8 @@ export function NotesPanelContent({
   readingOptions,
   frame,
   autoFocus = false,
+  editorKey,
+  related,
 }: NotesPanelNotes & {
   view: NotebookPanelView;
   onViewChange: (view: NotebookPanelView) => void;
@@ -59,32 +57,34 @@ export function NotesPanelContent({
   readingOptions: ReadingOption[];
   frame: NotesPanelFrame;
   autoFocus?: boolean;
+  editorKey: string;
+  related?: ReactNode;
 }) {
   const composing = view === "log" || !activeNoteId;
   const note = activeNote?.id === activeNoteId ? activeNote : null;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const shown = composing ? "new" : `note:${activeNoteId}`;
-  const previousShown = useRef(shown);
+  const previousKey = useRef(editorKey);
 
-  // Controls disappear when switching views; put focus at the new content rather than leaving it on body.
   useEffect(() => {
-    if (previousShown.current === shown) return;
-    previousShown.current = shown;
+    if (previousKey.current === editorKey) return;
+    previousKey.current = editorKey;
     scrollRef.current?.scrollTo({ top: 0 });
-    contentRef.current?.focus({ preventScroll: true });
-  }, [shown]);
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) contentRef.current?.focus({ preventScroll: true });
+  }, [editorKey]);
 
   const body = composing ? (
-    <JournalEntryComposer
-      options={readingOptions}
+    <JournalNoteEditor
+      key={editorKey}
+      note={null}
+      readingOptions={readingOptions}
       followPage
-      readingFirst
       autoFocus={autoFocus}
       onSaved={() => onViewChange("notes")}
     />
   ) : note ? (
-    <JournalNoteEditor key={note.id} note={note} readingOptions={readingOptions} readingFirst />
+    <JournalNoteEditor key={editorKey} note={note} readingOptions={readingOptions} />
   ) : isLoading ? (
     <p role="status" className="text-sm text-[color:var(--foreground-muted)]">Loading note…</p>
   ) : (
@@ -93,7 +93,7 @@ export function NotesPanelContent({
 
   return (
     <>
-      <header className="flex shrink-0 items-center gap-1 border-b border-[color:var(--surface-border)] py-1 pl-4 pr-2 lg:py-2">
+      <header className="flex shrink-0 items-center gap-1 border-b border-[color:var(--surface-border)] py-1 pl-4 pr-2 lg:py-2 lg:pl-5 lg:pr-3">
         <h2
           id={frame.titleId}
           className="flex min-w-0 flex-1 items-center gap-2 truncate font-display text-lg font-extrabold tracking-[-0.02em]"
@@ -113,6 +113,7 @@ export function NotesPanelContent({
       <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         <div ref={contentRef} tabIndex={-1} className="flex flex-1 flex-col gap-4 p-4 outline-none">
           <DeviceSyncStatus />
+          {related}
           {body}
         </div>
       </div>
@@ -128,11 +129,6 @@ function CollapseNotesButton({ onCollapse, label = "Collapse Journal" }: { onCol
   );
 }
 
-/**
- * The desktop Journal panel: nonmodal beside the page, which keeps room for it on chapter pages (`readerLog`). The
- * provider owns note selection and saving across every surface. Collapsed it is a pill, except on chapter pages,
- * where the reader's Log button opens it instead.
- */
 export default function NotesSidebar({
   isOpen,
   onToggle,
@@ -156,7 +152,9 @@ export default function NotesSidebar({
   useEffect(() => {
     if (wasOpen.current === isOpen) return;
     wasOpen.current = isOpen;
-    if (isOpen) panelRef.current?.focus();
+    if (isOpen) {
+      if (!panelRef.current?.contains(document.activeElement)) panelRef.current?.focus();
+    }
     else if (pillRef.current) pillRef.current.focus();
     else focusNotesLauncher();
   }, [isOpen]);
@@ -183,8 +181,9 @@ export default function NotesSidebar({
       tabIndex={-1}
       aria-label="Journal"
       data-notes-panel={readerLog ? "reader" : "page"}
-      className="panel-card fixed bottom-4 right-4 top-[calc(var(--header-height)+0.5rem)] z-40 hidden w-[440px] flex-col overflow-hidden rounded-[20px] font-sans outline-none lg:flex xl:w-[480px]"
+      className="journal-panel fixed bottom-0 right-0 top-[calc(var(--header-height)+0.75rem)] z-40 hidden w-[var(--journal-panel-width)] min-w-[20rem] max-w-[var(--journal-panel-max)] flex-col rounded-tl-xl border-l border-t border-[color:var(--rule-strong)] bg-[color:var(--surface-card)] font-sans outline-none lg:flex"
     >
+      <JournalPanelResizer />
       {renderContent({ closeButton: <CollapseNotesButton onCollapse={onCollapse} label="Collapse Journal" /> })}
     </aside>
   );

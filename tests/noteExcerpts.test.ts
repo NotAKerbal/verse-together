@@ -69,6 +69,19 @@ describe("adding an excerpt to a note through the outbox", () => {
     outbox.dispose();
   });
 
+  test("builds on the confirmed copy while the loaded note lags behind it, and on the loaded note once it is newer", async () => {
+    const save = vi.fn().mockResolvedValueOnce({ markdownRevision: 6 }).mockResolvedValue({ markdownRevision: 7 });
+    const outbox = new JournalOutbox(save);
+    outbox.adopt("note", "First passage", 5, "First passage");
+    expect(queueExcerpt(outbox, "note", "Second", { body: "Older text", revision: 4 })).toBe(true);
+    await Promise.resolve();
+    expect(save).toHaveBeenLastCalledWith("note", "First passage\n\nSecond", 5);
+    expect(queueExcerpt(outbox, "note", "Third", { body: "Edited elsewhere", revision: 9 })).toBe(true);
+    await Promise.resolve();
+    expect(save).toHaveBeenLastCalledWith("note", "Edited elsewhere\n\nThird", 9);
+    outbox.dispose();
+  });
+
   test("joins a save in flight, which then saves the typed text and the excerpt together", async () => {
     let release!: (value: { markdownRevision: number }) => void;
     const save = vi

@@ -5,6 +5,51 @@
   },
   "releases": [
     {
+      "version": "2.27.0",
+      "date": "2026-12-06",
+      "title": "Notes in your Journal, a Library and a docked panel",
+      "items": [
+        {
+          "kind": "new",
+          "text": "The Journal has a Library view for organizing notes: folders, tags and an index of your notes by scripture, with [[links]] between notes and a list of the notes that link to the one you’re reading."
+        },
+        {
+          "kind": "improved",
+          "text": "The selection menu is simpler: tap a color to mark, + for other styles, and Note, Explore, Copy and More. Note opens your journal with the passage quoted, or the note you already wrote on that verse, and your older verse notes now appear as journal entries.",
+          "screenshot": {
+            "src": "/release-notes/2.27.0-selection-menu.webp",
+            "width": 1312,
+            "height": 558,
+            "alt": "A selected verse in Mosiah 4 with the selection menu above it: a row of highlight colors, an underline, a plus button and a close button, then Note, Copy and More.",
+            "caption": "The new selection menu: a color marks the words, + opens other styles, and Note writes about them."
+          }
+        },
+        {
+          "kind": "new",
+          "text": "Reading is logged for you: a chapter you spend time reading, and the passage of any note you write, are logged automatically. The journal lists a day's reading on one quiet Read line."
+        },
+        {
+          "kind": "improved",
+          "text": "Writing in the Journal is simpler: Log opens straight into the editor and notes save as you type, with no Save button. Search your notes or filter them by book on the Journal page, and see your other notes on a chapter from the Journal panel."
+        },
+        {
+          "kind": "improved",
+          "text": "On a computer, the Journal panel now sits along the right edge of the window and moves the scripture or lesson aside instead of covering it. Drag its left edge to make it wider or narrower; it remembers the width you choose.",
+          "screenshot": {
+            "src": "/release-notes/2.27.0-docked-journal.webp",
+            "width": 1600,
+            "height": 1000,
+            "alt": "A Come, Follow Me lesson on Jeremiah 31 with the Journal docked along the right edge, holding a note that quotes Jeremiah 31:13 above a reflection question.",
+            "caption": "The Journal docked beside a lesson, with a note on Jeremiah 31:13; the lesson text moves aside to make room."
+          }
+        },
+        {
+          "kind": "improved",
+          "text": "Resources on the website now shows Come, Follow Me commentary for Lamentations 1 and 3, which share a lesson with Jeremiah."
+        }
+      ]
+    },
+    {
       "version": "2.26.1",
       "date": "2026-11-18",
       "title": "A selection menu clear of longer selections",

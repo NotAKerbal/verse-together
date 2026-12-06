@@ -2,6 +2,7 @@
 // only its types are imported here so no validator code reaches the browser bundle.
 
 import type { NoteSource } from "../../../convex/noteJournal";
+import { normalizeScriptureVolume } from "../../lib/scriptureVolumes";
 
 export type { NoteSource };
 
@@ -21,6 +22,7 @@ export type JournalNoteEntry = {
   markdown_revision: number;
   /** When the entry also logs reading of its source; null for a note-only entry. */
   reading_at?: string | null;
+  automatic?: boolean;
   markdown_canonical: boolean;
   read_only: false;
   author_label: string;
@@ -37,6 +39,7 @@ export type JournalAnnotationEntry = {
   journal_date: string;
   source: NoteSource;
   highlight_color: string | null;
+  origin?: "guide";
   read_only: true;
   author_label: string;
   created_at: string;
@@ -65,6 +68,7 @@ export type JournalReadingEntry = {
   source: NoteSource;
   read_at: string;
   origin?: ReadingLogRow["origin"];
+  automatic?: boolean;
   /** Who read it: always the signed-in viewer, since the log is private. */
   reader_label?: string;
 };
@@ -77,6 +81,7 @@ export function readingEntryFromRow(row: ReadingLogRow, readerLabel: string): Jo
     source: row.source,
     read_at: row.read_at,
     origin: row.origin,
+    automatic: isUnchangedAutoReading(row),
     reader_label: readerLabel,
   };
 }
@@ -211,4 +216,54 @@ export function safeNoteUrl(url: string): string | null {
 
 export function sourceKindLabel(source: NoteSource): string {
   return source.kind === "scripture" ? "Scripture" : source.kind === "guide" ? "Come, Follow Me" : "Page";
+}
+
+export const AUTO_READ_PREFIX = "auto-read:";
+
+export function autoReadKey(journalDate: string, volume: string, book: string, chapter: number): string {
+  return `${AUTO_READ_PREFIX}${journalDate}:${volume}:${book}:${chapter}`;
+}
+
+export function isAutoReading(row: { request_id?: string | null; id?: string }): boolean {
+  const key = (row.request_id ?? row.id ?? "").replace(/^device-/, "");
+  return key.startsWith(AUTO_READ_PREFIX);
+}
+
+export function isUnchangedAutoReading(
+  row: { request_id?: string | null; id?: string; journal_date?: string | null; source?: NoteSource | null },
+  requestId: string | null | undefined = row.request_id ?? row.id
+): boolean {
+  const key = (requestId ?? "").replace(/^device-/, "");
+  const source = row.source;
+  if (!key.startsWith(AUTO_READ_PREFIX) || !row.journal_date || !source || source.kind !== "scripture") return false;
+  if (!source.volume || !source.book || source.chapter === undefined || source.verseStart !== undefined || source.verseEnd !== undefined) return false;
+  return autoReadKey(row.journal_date, normalizeScriptureVolume(source.volume), source.book, source.chapter) === key;
+}
+
+function readingKey(entry: { journal_date: string; source: NoteSource }): string {
+  const { kind, href, volume, book, chapter, verseStart, verseEnd } = entry.source;
+  const place =
+    kind === "scripture" && volume && book && chapter !== undefined
+      ? `${normalizeScriptureVolume(volume)}|${book.toLowerCase().replace(/[^a-z0-9]/g, "")}|${chapter}`
+      : href.split(/[?#]/)[0];
+  return `${entry.journal_date}|${kind}|${place}|${verseStart ?? ""}|${verseEnd ?? ""}`;
+}
+
+export function withoutRedundantAutoReadings<T extends JournalEntry | JournalReadingEntry>(entries: readonly T[]): T[] {
+  const automatic = (entry: T) =>
+    entry.kind === "reading"
+      ? !!entry.automatic
+      : entry.kind === "note" &&
+        !!entry.reading_at &&
+        !(entry.has_reflection ?? !!entry.excerpt?.trim()) &&
+        (!!entry.automatic || isUnchangedAutoReading(entry));
+  const read = (entry: T) => entry.kind === "reading" || (entry.kind === "note" && !!entry.reading_at && !!entry.source);
+  const manual = new Set(entries.filter((entry) => read(entry) && !automatic(entry)).map((entry) => readingKey(entry as { journal_date: string; source: NoteSource })));
+  return entries.filter((entry) => !automatic(entry) || !manual.has(readingKey(entry as { journal_date: string; source: NoteSource })));
+}
+
+export function latestDraftNote(refs: readonly { draftId: string; verseStart: number; verseEnd: number; status: string }[], verse: number | null | undefined): string | null {
+  if (verse === null || verse === undefined) return null;
+  const covering = refs.find((ref) => ref.status === "draft" && Math.min(ref.verseStart, ref.verseEnd) <= verse && verse <= Math.max(ref.verseStart, ref.verseEnd));
+  return covering?.draftId ?? null;
 }

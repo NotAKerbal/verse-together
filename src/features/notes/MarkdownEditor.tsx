@@ -3,7 +3,7 @@
 // CodeMirror 6 Markdown editor for notes. The document is plain Markdown and is never rewritten: headings, emphasis,
 // links, quotes, lists and code are only styled, and their syntax is hidden on lines the caret is not on.
 
-import { useEffect, useRef, type MouseEvent } from "react";
+import { useContext, useEffect, useRef, type MouseEvent } from "react";
 import { Annotation, Compartment, EditorSelection, EditorState, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, keymap, placeholder as placeholderText, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
@@ -12,6 +12,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { safeNoteUrl } from "./journal";
 import { headingRanges } from "./markdownHeadings";
 import { previewRanges } from "./markdownPreview";
+import { WikiLinkContext, wikiLinkExtensions } from "./wikiLinkEditor";
 import styles from "./MarkdownEditor.module.css";
 
 export { headingRanges, HEADING_PREFIX, type HeadingRange } from "./markdownHeadings";
@@ -25,6 +26,7 @@ type Props = {
   placeholder?: string;
   /** Focus the editor once it has loaded. */
   autoFocus?: boolean;
+  focusToken?: number;
 };
 
 /** Marks transactions that mirror an external `value`, so they are not echoed back through onChange. */
@@ -153,6 +155,7 @@ export default function MarkdownEditor({
   ariaLabel = "Note",
   placeholder,
   autoFocus = false,
+  focusToken,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -160,7 +163,13 @@ export default function MarkdownEditor({
   const readOnlyCompartment = useRef(new Compartment());
   const labelCompartment = useRef(new Compartment());
   // Initial values for the one-time setup; later changes arrive through the effects below.
-  const initial = useRef({ value, readOnly, ariaLabel, placeholder, autoFocus });
+  const wikiLinks = useContext(WikiLinkContext);
+  const wikiLinksRef = useRef(wikiLinks);
+  useEffect(() => {
+    wikiLinksRef.current = wikiLinks;
+  }, [wikiLinks]);
+  const initial = useRef({ value, readOnly, ariaLabel, placeholder, autoFocus, wikiLinks: wikiLinks !== null });
+  const caretToEnd = useRef(false);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -170,7 +179,7 @@ export default function MarkdownEditor({
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const { value: doc, readOnly: startReadOnly, ariaLabel: startLabel, placeholder: hint, autoFocus: focus } = initial.current;
+    const { value: doc, readOnly: startReadOnly, ariaLabel: startLabel, placeholder: hint, autoFocus: focus, wikiLinks: linksOn } = initial.current;
     const view = new EditorView({
       parent: host,
       state: EditorState.create({
@@ -184,6 +193,7 @@ export default function MarkdownEditor({
           EditorView.lineWrapping,
           markdownPreview,
           followLinks,
+          linksOn ? wikiLinkExtensions(() => wikiLinksRef.current) : [],
           editorTheme,
           readOnlyCompartment.current.of(readOnlyExtensions(startReadOnly)),
           labelCompartment.current.of(
@@ -199,7 +209,10 @@ export default function MarkdownEditor({
       }),
     });
     viewRef.current = view;
-    if (focus) view.focus();
+    if (focus) {
+      view.focus();
+      view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
+    }
 
     // An on-screen keyboard shrinks the visual viewport (and the phone notes sheet with it) without a selection change,
     // so CodeMirror would leave the caret under the keyboard. Once the layout has followed the resize, bring the
@@ -232,10 +245,13 @@ export default function MarkdownEditor({
     const clamp = (pos: number) => Math.min(pos, value.length);
     view.dispatch({
       changes: { from: 0, to: current.length, insert: value },
-      selection: EditorSelection.create(
-        view.state.selection.ranges.map((range) => EditorSelection.range(clamp(range.anchor), clamp(range.head))),
-        view.state.selection.mainIndex
-      ),
+      selection: caretToEnd.current
+        ? EditorSelection.cursor(value.length)
+        : EditorSelection.create(
+            view.state.selection.ranges.map((range) => EditorSelection.range(clamp(range.anchor), clamp(range.head))),
+            view.state.selection.mainIndex
+          ),
+      scrollIntoView: caretToEnd.current,
       annotations: externalSync.of(true),
     });
   }, [value]);
@@ -243,6 +259,28 @@ export default function MarkdownEditor({
   useEffect(() => {
     viewRef.current?.dispatch({ effects: readOnlyCompartment.current.reconfigure(readOnlyExtensions(readOnly)) });
   }, [readOnly]);
+
+  const focusedToken = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || focusToken === undefined || focusToken === focusedToken.current) return;
+    focusedToken.current = focusToken;
+    caretToEnd.current = true;
+    const focusAtEnd = () => {
+      view.focus();
+      view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
+    };
+    focusAtEnd();
+    const settle = window.setTimeout(focusAtEnd, 0);
+    const release = window.setTimeout(() => {
+      caretToEnd.current = false;
+    }, 1500);
+    return () => {
+      window.clearTimeout(settle);
+      window.clearTimeout(release);
+      caretToEnd.current = false;
+    };
+  }, [focusToken]);
 
   useEffect(() => {
     viewRef.current?.dispatch({

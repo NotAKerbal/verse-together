@@ -8,6 +8,7 @@ import {
   savedUnderlineColor,
   textMarksProblem,
 } from "./annotationRules";
+import { deleteDraftWithDependencies, recordJournalDeletionTombstone } from "./journalCleanup";
 import { markColorValidator, verseTextMarkValidator } from "./markValidators";
 import {
   chapterReadHistoryKey,
@@ -174,7 +175,6 @@ export const saveJournalNote = mutation({
   },
 });
 
-/** Deletes a journal note, as insights:deleteDraft does. A note that is already gone is not an error. */
 export const deleteJournalNote = mutation({
   args: { draftId: v.id("insightDrafts") },
   handler: async (ctx, args) => {
@@ -182,29 +182,10 @@ export const deleteJournalNote = mutation({
     const draft = await ctx.db.get(args.draftId);
     if (!draft || draft.clerkId !== clerkId) return { deleted: false };
     if (draft.status === "published") throw new ConvexError({ code: "READ_ONLY", message: "Published notes can't be deleted" });
-    const blocks = await ctx.db.query("insightDraftBlocks").withIndex("by_draft", (q) => q.eq("draftId", args.draftId)).collect();
-    for (const block of blocks) await ctx.db.delete(block._id);
-    const folder = await ctx.db
-      .query("noteFolderAssignments")
-      .withIndex("by_clerk_draft", (q) => q.eq("clerkId", clerkId).eq("draftId", args.draftId))
-      .unique();
-    if (folder) await ctx.db.delete(folder._id);
-    // A late retry of its create, or the reading it was opened from, must not bring it back.
-    for (const key of new Set([draft.entryRequestId, draft.readingHistoryKey].filter((k): k is string => !!k))) {
-      await tombstone(ctx, clerkId, key);
-    }
-    await ctx.db.delete(args.draftId);
+    await deleteDraftWithDependencies(ctx, clerkId, draft);
     return { deleted: true };
   },
 });
-
-async function tombstone(ctx: MutationCtx, clerkId: string, key: string) {
-  const existing = await ctx.db
-    .query("journalEntryDeletions")
-    .withIndex("by_clerk_key", (q) => q.eq("clerkId", clerkId).eq("key", key))
-    .first();
-  if (!existing) await ctx.db.insert("journalEntryDeletions", { clerkId, key, deletedAt: Date.now() });
-}
 
 export const removeReading = mutation({
   args: { readingId: v.string() },
@@ -214,7 +195,7 @@ export const removeReading = mutation({
     const row = id ? await ctx.db.get(id) : null;
     if (!row || row.clerkId !== clerkId) return { removed: false };
     const key = "requestId" in row ? readingLogHistoryKey(row) : chapterReadHistoryKey(row);
-    await tombstone(ctx, clerkId, key);
+    await recordJournalDeletionTombstone(ctx, clerkId, key);
     return { removed: true };
   },
 });

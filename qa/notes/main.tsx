@@ -6,10 +6,9 @@ import NotesSidebar,{NotesPanelContent,type NotesPanelFrame} from "../../src/fea
 import NotesSheet from "../../src/features/notes/NotesSheet";
 import JournalWorkspace from "../../src/features/notes/JournalWorkspace";
 import JournalNoteEditor from "../../src/features/notes/JournalNoteEditor";
-import JournalEntryComposer from "../../src/features/notes/JournalEntryComposer";
 import {JournalOutbox} from "../../src/features/notes/journalOutbox";
 import {restartEntryDraft} from "../../src/features/notes/entryDraft";
-import {useEntryDraftStore,type CreateJournalEntry} from "../../src/features/notes/useEntryDraftStore";
+import {useEntryDraftStore,type CreateJournalEntry,type PromotedEntry} from "../../src/features/notes/useEntryDraftStore";
 import {nextJournalView,resolveJournalView,type JournalViewAction,type JournalViewState} from "../../src/features/notes/journalView";
 import {useJournalHistory} from "../../src/features/notes/useJournalHistory";
 import {QaContext,type NotebookPanelView,type ReaderChapter} from "./provider";
@@ -97,12 +96,14 @@ function QaApp(){
    const sent=JSON.stringify([input.markdownBody,input.journalDate,input.logReading,input.source??null]);
    const now=new Date().toISOString();
    let id=entryRequests.current.get(input.requestId);
+   let revision=0;
    const doc=id?docsRef.current.find(d=>d.id===id):undefined;
    const content={title:titleOf(input.markdownBody),markdown_body:input.markdownBody,journal_date:input.journalDate,source:input.source??null};
    if(id&&doc){
      const base=entryRevisions.current.get(input.requestId)??0;
-     if(doc.markdown_revision===base&&doc.updated_at===doc.created_at){const revision=input.markdownBody===doc.markdown_body?base:base+1;setDocs(all=>all.map(d=>d.id===id?{...d,...content,markdown_revision:revision,reading_at:input.logReading?d.reading_at??d.created_at:null}:d));entrySent.current.set(input.requestId,sent);entryRevisions.current.set(input.requestId,revision);}
+     if(doc.markdown_revision===base&&doc.updated_at===doc.created_at){revision=input.markdownBody===doc.markdown_body?base:base+1;setDocs(all=>all.map(d=>d.id===id?{...d,...content,markdown_revision:revision,reading_at:input.logReading?d.reading_at??d.created_at:null}:d));entrySent.current.set(input.requestId,sent);entryRevisions.current.set(input.requestId,revision);}
      else if(entrySent.current.get(input.requestId)!==sent&&JSON.stringify([doc.markdown_body,doc.journal_date,!!doc.reading_at,doc.source])!==sent)throw new ConvexError({code:"ENTRY_CONFLICT",id,journalDate:doc.journal_date});
+     else revision=doc.markdown_revision;
    }else if(!id){
      id=`qa-entry-${Date.now()}`;entryRequests.current.set(input.requestId,id);entrySent.current.set(input.requestId,sent);
      const created:JournalNoteDocument={...initial,id,...content,markdown_revision:0,reading_at:input.logReading?now:null,created_at:now,updated_at:now};
@@ -111,9 +112,10 @@ function QaApp(){
      docsRef.current=[...docsRef.current,{...created,...edited}];setDocs(all=>[...all,{...created,...edited}]);
    }
    if(entryFailures.current>0){entryFailures.current-=1;throw new Error("Synthetic network error after the save landed.");}
-   return {id:id!};
+   return {id:id!,markdownRevision:revision};
  },[]);
- const {entryDraft,changeEntryDraft,entrySave,saveEntryDraft,openSavedEntry}=useEntryDraftStore({ownerId:"qa-user",create:createEntry,activate:setActive});
+ const promote=(entry:PromotedEntry)=>{outbox.adopt(entry.id,entry.savedText,entry.revision,entry.text);setActive(entry.id);setPanelView("notes");if(composing){setComposing(false);go({stage:"note",date:entry.journalDate,noteId:entry.id});}return true;};
+ const {entryDraft,changeEntryDraft,entrySave,saveEntryDraft,openSavedEntry}=useEntryDraftStore({ownerId:"qa-user",create:createEntry,activate:setActive,promote});
  // Installed after each render, so the fixture actions see the current fixtures.
  useEffect(()=>{
   qaEntryActions.setEntryReading=async(id,reading)=>{await wait(150);const doc=docsRef.current.find(d=>d.id===id);if(!doc)throw new Error("Draft not found");if(!reading&&!doc.markdown_body.trim())throw new Error("Add a note before removing the reading");setDocs(all=>all.map(d=>d.id===id?{...d,source:reading?.source??d.source,journal_date:reading?.journalDate??d.journal_date,reading_at:reading?d.reading_at??new Date().toISOString():null,updated_at:new Date().toISOString()}:d));return {ok:true};};
@@ -137,7 +139,7 @@ function QaApp(){
  const logOpen=layout==="phone"?sheetOpen:panelOpen&&panelView==="log";
  // The header's Log: a blank entry for the chapter, logging reading of it, opened at once (nothing is stored).
  function onLog(){if(layout==="phone"&&sheetOpen){setSheetOpen(false);return;}if(layout==="desktop"&&logOpen){setPanelOpen(false);return;}restart({source:chapterSource,logReading:true});setPanelView("log");if(layout==="phone")setSheetOpen(true);else setPanelOpen(true);}
- const panelContent=(frame:NotesPanelFrame)=><NotesPanelContent frame={frame} autoFocus={layout==="desktop"} activeNoteId={active} activeNote={activeDoc} isLoading={false} view={panelView} onViewChange={setPanelView} onNewEntry={()=>{restart({source:panelMode?chapterSource:source});setPanelView("log");}} readingOptions={panelMode?chapter.logOptions:[]}/>;
+ const panelContent=(frame:NotesPanelFrame)=><NotesPanelContent frame={frame} autoFocus={layout==="desktop"} activeNoteId={active} activeNote={activeDoc} isLoading={false} view={panelView} onViewChange={setPanelView} editorKey={panelView==="log"||!active?entryDraft.requestId:active} onNewEntry={()=>{restart({source:panelMode?chapterSource:source});setPanelView("log");}} readingOptions={panelMode?chapter.logOptions:[]}/>;
  const sidebarPane = (
    <>
      <section className="panel-card max-w-lg rounded-[20px] p-6">
@@ -169,8 +171,8 @@ function QaApp(){
      />}
    </>
  );
- const composer=composing?<section aria-label="New entry" className="panel-card rounded-[1.25rem] p-4"><JournalEntryComposer options={[{source,verseCount:24}]} autoFocus={layout==="desktop"} onSaved={(id,date)=>{setComposing(false);go({stage:"note",date,noteId:id});}} heading={<div className="flex items-center justify-between gap-2"><h3 className="font-display text-base font-extrabold">New entry</h3><button type="button" onClick={()=>setComposing(false)} className="surface-button inline-flex h-11 items-center rounded-full border-2 px-4 text-sm font-semibold lg:h-9">Close</button></div>}/></section>:null;
- const provider={journalOutbox:outbox,deleteDraft,entryDraft,updateEntryDraft:changeEntryDraft,saveEntryDraft,entrySave,openSavedEntry};
+ const composer=composing?<section aria-label="New entry" className="panel-card rounded-[1.25rem] p-4"><JournalNoteEditor key={entryDraft.requestId} note={null} showDate={false} readingOptions={[{source,verseCount:24}]} autoFocus={layout==="desktop"} onSaved={(id:string,date:string)=>{setComposing(false);go({stage:"note",date,noteId:id});}} heading={<div className="flex items-center justify-between gap-2"><h3 className="font-display text-base font-extrabold">New entry</h3><button type="button" onClick={()=>setComposing(false)} className="surface-button inline-flex h-11 items-center rounded-full border-2 px-4 text-sm font-semibold lg:h-9">Close</button></div>}/></section>:null;
+ const provider={journalOutbox:outbox,deleteDraft,entryDraft,updateEntryDraft:changeEntryDraft,saveEntryDraft,entrySave,openSavedEntry,editorFocus:{token:0,at:0,target:null},registerDraftEditor:()=>()=>{},isDraftEditorLive:()=>true,markNavigation:()=>{},navigationEpoch:()=>0};
  return <QaContext.Provider value={provider}><div className="app-shell min-h-screen"><header className="app-header hidden sm:block"><div className="shell-container flex items-center justify-between py-4"><span className="brand-wordmark brand-pill text-2xl">Verse<span>Together</span></span><nav className="segmented-control"><Link className="segmented-control-button" href="/browse">Browse</Link><Link className="segmented-control-button" data-active="true" href="/notes">Journal</Link><Link className="segmented-control-button" href="/come-follow-me">Come Follow Me</Link></nav><span className="pill-tag">QA user</span></div></header><main className="app-main mx-auto max-w-[1440px] px-4 pt-3 pb-32 sm:px-8 sm:pt-[calc(var(--header-height)+2rem)] lg:pb-4"><p className="mb-2 text-xs opacity-60">Component QA · synthetic fixtures · no backend connection</p>{sidebarMode?sidebarPane:<JournalWorkspace goalControls={{goals,loading:false,onSave:saveGoals}} layout={layout} status="ready" entries={entries} today="2026-10-21" stage={view.stage} selectedDate={view.date} onSelectDate={date=>act({type:"selectDate",date})} selectedKey={view.noteId!==null?`note:${view.noteId}`:null} onOpenNote={(noteId,date)=>{act({type:"openNote",noteId,date});setActive(noteId);}} onOpenReading={entry=>{void qaEntryActions.openReadingEntry(entry.id).then(({id})=>{act({type:"openNote",noteId:id,date:entry.journal_date});});}} onCloseNote={()=>act({type:"closeNote"})} onShowCalendar={()=>act({type:"showCalendar"})} onNewNote={date=>{restart({journalDate:date,source:null});setComposing(true);act({type:"selectDate",date});}} dayActions={composer} notePane={note?<JournalNoteEditor key={note.id} note={note} authorLabel="QA user" showDate={false} onClose={()=>act({type:"closeNote"})} onDeleted={onNoteDeleted} onDateChange={date=>act({type:"openNote",noteId:note.id,date})} readingOptions={[{source,verseCount:24}]}/>:undefined}/>}</main><nav className="fixed bottom-3 inset-x-4 z-40 grid grid-cols-3 rounded-full border-2 p-2 shadow-lg sm:hidden" style={{background:"var(--mobile-nav-shell)",borderColor:"var(--surface-border)"}}><Link className="p-3 text-center" href="/browse">Browse</Link><Link className="p-3 text-center" href="/come-follow-me">CFM</Link><Link className="rounded-full p-3 text-center" style={{background:"var(--mobile-nav-active)",color:"var(--mobile-nav-active-text)"}} href="/notes">Journal</Link></nav></div></QaContext.Provider>;
 }
 createRoot(document.getElementById("root")!).render(<StrictMode><QaApp/></StrictMode>);

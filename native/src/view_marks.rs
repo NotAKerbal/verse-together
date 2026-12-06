@@ -1053,7 +1053,8 @@ impl App {
             own: marks::custom_colors(presets.iter().map(|p| &p.color)),
             pick: &pick,
             custom: self
-                .preset_custom
+                .presets
+                .custom
                 .as_ref()
                 .filter(|(open, _)| *open == slot)
                 .map(|(_, typed)| typed.as_str()),
@@ -1332,7 +1333,7 @@ impl App {
                 );
             }
         }
-        if let Some(error) = &self.preset_error {
+        if let Some(error) = &self.presets.error {
             body = body.push(text(error.clone()).size(11.2).color(p.accent));
         }
         body.into()

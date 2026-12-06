@@ -95,3 +95,11 @@ describe("safeNoteUrl", () => {
     }
   });
 });
+
+describe("escaped characters in the live preview", () => {
+  test("a backslash escape shows only its character off the caret's line, and both on it", () => {
+    const text = "Faith\\! \\[seek\\] \\& find";
+    expect(preview(text).hidden).toEqual(["\\", "\\", "\\", "\\"]);
+    expect(preview(text, [1]).hidden).toEqual([]);
+  });
+});

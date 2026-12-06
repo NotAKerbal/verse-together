@@ -98,6 +98,70 @@ function pad(box, by, viewport) {
 /** Each shot opens its page, does what a reader would, and returns the area to keep. */
 const SHOTS = [
   {
+    name: "2.27.0-selection-menu",
+    viewport: { width: 1280, height: 860 },
+    async run(page, viewport) {
+      await open(page, "/browse/bookofmormon/mosiah/4");
+      const verse = page.locator("#v-9");
+      await verse.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      await dragAcross(page, verse);
+      const menu = page.locator("[data-selection-popover][data-ready='true']");
+      await menu.waitFor();
+      await page.waitForTimeout(400);
+      return pad(union(await menu.boundingBox(), await verse.boundingBox()), 16, viewport);
+    },
+  },
+  {
+    name: "2.27.0-docked-journal",
+    viewport: { width: 1440, height: 900 },
+    async run(page, viewport) {
+      await open(page, "/come-follow-me/2026-10-26");
+      const phrase = "I will turn their mourning into joy, and will comfort them, and make them rejoice from their sorrow.";
+      const place = () =>
+        page.evaluate((target) => {
+          const walker = document.createTreeWalker(document.querySelector("main") ?? document.body, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const index = node.textContent.indexOf(target);
+            if (index === -1 || !node.parentElement?.getClientRects().length) continue;
+            const range = document.createRange();
+            range.setStart(node, index);
+            range.setEnd(node, index + 1);
+            const first = range.getBoundingClientRect();
+            if (!first.width) continue;
+            range.setStart(node, index + target.length - 1);
+            range.setEnd(node, index + target.length);
+            const last = range.getBoundingClientRect();
+            return { x1: first.left + 1, y1: first.top + first.height / 2, x2: last.right - 1, y2: last.top + last.height / 2 };
+          }
+          return null;
+        }, phrase);
+      const start = await place();
+      if (!start) throw new Error("The lesson's verse wasn't found");
+      await page.evaluate((y) => window.scrollBy(0, y - 300), start.y1);
+      await page.waitForTimeout(600);
+      const ends = await place();
+      if (!ends) throw new Error("The lesson sentence wasn't found");
+      await page.mouse.move(ends.x1, ends.y1);
+      await page.mouse.down();
+      await page.mouse.move(ends.x2, ends.y2, { steps: 12 });
+      await page.mouse.up();
+      const note = page.locator("[data-selection-popover][data-ready='true'] .selection-actions button", { hasText: "Note" }).first();
+      await note.waitFor();
+      await page.waitForFunction(
+        () => ![...document.querySelectorAll("[data-selection-popover] .selection-actions button")].find((b) => b.textContent.includes("Note"))?.disabled
+      );
+      await note.click();
+      const panel = page.locator("[data-notes-panel]");
+      await panel.waitFor();
+      await panel.locator(".cm-content").first().click();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.type("\nWhere is the Lord turning my mourning into joy this week?");
+      await page.waitForTimeout(1500);
+      return { x: 0, y: 0, width: viewport.width, height: viewport.height };
+    },
+  },
+  {
     name: "2.26.0-journal-prompts",
     viewport: { width: 1280, height: 900 },
     async run(page, viewport) {

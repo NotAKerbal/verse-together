@@ -16,8 +16,13 @@ Each clip is a few seconds of the real app doing one thing, with the steps writt
   and `tests/featureGuide.test.ts` both refuse a file with any other track). There is no narration, music or
   subtitle track; the page's written steps are the text equivalent of each clip.
 - **Not shown on purpose:** signing in (it needs a real account; Settings › Account is shown signed out), sending
-  feedback (the form is shown empty), and single-verse notes and study plans, which are being retired. The Annotate
-  panel still lists "Write a note"; the clips never use it and the guide doesn't mention it.
+  feedback (the form is shown empty), and single-verse notes and study plans, which are being retired. Clips of the
+  selection menu, notes and reading were recorded before the 2026-12-04 menu change and show the earlier menu. They
+  are marked `outdated: true` in `guide.ts`, so the page shows their written steps (which describe the current menu)
+  without the video, and leaves them out of each topic's clip count and length. Recapture them (scenes
+  `marks_highlight`, `marks_underline`, `marks_remove`, `quickmarks_use`, `explore_helps`, `explore_languages`,
+  `notes_new`, `log`, `focus_share`) and remove the flag; this wasn't possible on 2026-12-04 because the machine had
+  no ffmpeg with libx264 and no NumPy.
 - Desktop footage (1280×720 CSS px, light theme). The page says so; phones arrange the same tools differently.
 
 `capture-report.json` is the capture's own record for the clips here: for each scene, the revision, every

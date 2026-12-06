@@ -434,7 +434,7 @@ export function parseGuide(guide: Guide, markdown: string): ParsedGuide {
           ).exec(inner);
           const leadLength = linked ? linked[0].length : inner.startsWith(`<strong>${local.text}`) ? 8 + local.text.length : 0;
           if ((paired || linkTo) && leadLength) {
-            const link = paired ? localLink(paired, local.text, first, last) : scriptureLink(linkTo, local.text);
+            const link = paired ? localLink(paired, local.text, first, last) : scriptureLink(linkTo!, local.text);
             inner = `<strong>${link}${inner.slice(leadLength)}`;
           }
           if (paired) {

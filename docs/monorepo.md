@@ -15,7 +15,8 @@ be run directly with Cargo from `native/`; Node is only needed for regenerating 
 Mobile uses its custom native scripture-text module, so Expo Go cannot run it. See each app's README for SDKs,
 configuration, signed builds and platform limitations.
 
-The web check runs `release:check`, `next typegen`, `tsc --noEmit`, `cfm:check` and `npm test`. `npm test` runs
+The web check runs `release:check`, `next typegen`, `tsc --noEmit`, `tsc --noEmit -p convex/tsconfig.json`,
+`cfm:check` and `npm test`. `npm test` runs
 every web test: the node:test files under `src/` and `scripts/` (`npm run test:node`, found by glob) and the Vitest
 files under `tests/`, including the Convex backend tests (`npm run test:vitest`). Arguments after
 `npm test --` go to Vitest. The focused `npm run test:*` scripts run one area. Mobile and desktop tests run only
@@ -28,8 +29,11 @@ through their own checks. AGENTS.md lists which checks to run after each kind of
   the catalog and source guides at build time. Regenerate mobile data with `npm run generate --prefix mobile`.
 - `public/brand/`, `public/art/` and `public/cfm/`: branding and artwork, with their existing provenance and credits.
 - `convex/`: the shared backend, including web, mobile and desktop authentication and study APIs.
-- Pure study, anchor and annotation modules under `src/` and `convex/` are imported by mobile through its explicit
-  shared-module boundary. Rust keeps its own native implementations and compatibility tests.
+- `shared/`: pure, zero-framework domain modules (volumes, passage sharing/previews, canon parsing, journal goals,
+  annotation rules, insight source domains) consumed by `src/`, `convex/` and `mobile/`. `convex/` never imports from
+  `src/`, and `shared/` never imports from any app or framework; `scripts/shared-boundary.test.mjs` enforces both.
+- Pure study, anchor and annotation modules under `shared/`, `src/` and `convex/` are imported by mobile through its
+  explicit shared-module boundary. Rust keeps its own native implementations and compatibility tests.
 - `src/lib/releaseNotes.ts`: website release history. Regenerate the desktop copy with
   `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON native/scripts/generate-release-notes.mjs`.
 

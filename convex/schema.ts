@@ -1,6 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { noteSourceValidator } from "./noteJournal";
+import { noteSourceValidator, verseAnchorValidator } from "./noteJournal";
 import { legacyQuickMarkValidator, markColorValidator, verseTextMarkValidator, markPresetValidator } from "./markValidators";
 import {
   chapterGuideContentValidator,
@@ -33,7 +33,12 @@ export default defineSchema({
     consentVersion: v.string(), signupKey: v.string(), createdAt: v.number(),
   }).index("by_signup_key", ["signupKey"]).index("by_created_at", ["createdAt"]),
   // Durable receipts make device imports safe to retry, including after the imported record is deleted.
-  deviceStudyImports: defineTable({ clerkId: v.string(), deviceId: v.string(), recordId: v.string() })
+  deviceStudyImports: defineTable({
+    clerkId: v.string(),
+    deviceId: v.string(),
+    recordId: v.string(),
+    kind: v.optional(v.union(v.literal("folder"), v.literal("filing"), v.literal("nesting"))),
+  })
     .index("by_owner_device", ["clerkId", "deviceId"]),
   // An account deletion in progress (convex/accountDeletion.ts): which owner key is being swept, so a retry after a
   // partial failure still finds it once the users row is gone. Removed when Better Auth has deleted the user.
@@ -210,6 +215,7 @@ export default defineSchema({
     // YYYY-MM-DD the note belongs to in the journal.
     journalDate: v.optional(v.string()),
     source: v.optional(noteSourceValidator),
+    verseAnchor: v.optional(verseAnchorValidator),
     // When set, the entry also logs reading of `source` (with or without note text). Kept on its original value
     // while the reading is edited, so an older reading opened as an entry keeps its time.
     readingAt: v.optional(v.number()),
@@ -233,7 +239,8 @@ export default defineSchema({
     .index("by_clerk_id", ["clerkId"])
     .index("by_clerk_status", ["clerkId", "status"])
     .index("by_clerk_last_active", ["clerkId", "lastActiveAt"])
-    .index("by_clerk_entry_request", ["clerkId", "entryRequestId"]),
+    .index("by_clerk_entry_request", ["clerkId", "entryRequestId"])
+    .searchIndex("search_markdown", { searchField: "markdownBody", filterFields: ["clerkId"] }),
 
   // Keys of deleted journal entries (their create request id and any older reading they stood for), so a late
   // retry of the create or a reading kept for history doesn't bring a deleted entry back.
@@ -269,6 +276,7 @@ export default defineSchema({
         pronounce: v.optional(v.string()),
       })
     ),
+    blankLineAfter: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

@@ -1,6 +1,6 @@
 import { Marked } from "marked";
-import { groupVerseRuns, parseVerseSpec } from "../src/lib/passageShare";
-import { normalizeScriptureVolume } from "../src/lib/scriptureVolumes";
+import { groupVerseRuns, parseVerseSpec } from "../shared/passageShare";
+import { normalizeScriptureVolume } from "../shared/scriptureVolumes";
 import { isSafeSourceHref } from "./noteJournal";
 
 type Chapter = { volume: string; book: string; chapter: number };
@@ -9,6 +9,15 @@ const markdown = new Marked({ gfm: false });
 const bookKey = (book: string) => book.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** Only verse links in the note body qualify. Its reading source is context, not a note anchor. */
+export function sourceVersesInChapter(
+  source: { kind: string; volume?: string; book?: string; chapter?: number; verseStart?: number; verseEnd?: number } | null | undefined,
+  chapter: Chapter
+): VerseRange | null {
+  if (source?.kind !== "scripture" || !source.volume || !source.book || source.chapter !== chapter.chapter || source.verseStart === undefined) return null;
+  if (normalizeScriptureVolume(source.volume) !== normalizeScriptureVolume(chapter.volume) || bookKey(source.book) !== bookKey(chapter.book)) return null;
+  return { verseStart: source.verseStart, verseEnd: source.verseEnd ?? source.verseStart };
+}
+
 export function scriptureLinksForChapter(body: string, chapter: Chapter): VerseRange[] {
   const refs: VerseRange[] = [];
   const seen = new Set<string>();

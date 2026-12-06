@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { api } from "../convex/_generated/api";
 import { newBackend, newSession, signInAs } from "./convexAuthHarness";
+import { AUTO_READ_PREFIX, autoReadKey, isAutoReading, isUnchangedAutoReading, latestDraftNote, withoutRedundantAutoReadings, type JournalEntry } from "../src/features/notes/journal";
+import { AUTO_READ_PREFIX as SERVER_AUTO_READ_PREFIX } from "../convex/noteJournal";
 const source = { kind: "scripture" as const, label: "1 Nephi 2", href: "/browse/bookofmormon/1-nephi/2#v-3", volume: "bookofmormon", book: "1-nephi", chapter: 2 };
 // "alice" and "bob" are stable app owner keys (legacy-style clerkId), each linked to a live Better Auth session.
 async function setup() {
@@ -100,7 +102,7 @@ describe("journal persistence and authorization", () => {
     const old=(await alice.query(api.insights.getDraft,{draftId:id}))!;
     await alice.mutation(api.insights.saveJournalNote,{draftId:id,markdownBody:"# Current\nVisible body",expectedRevision:old.markdown_revision});
     const shared=(await bob.query(api.insights.getSharedDraft,{draftId:id}))!;
-    expect(shared.blocks.map((b:{text?:string})=>b.text).join("\n")).toBe("# Current\nVisible body");
+    expect(shared.blocks.map((b)=>b.text).join("\n")).toBe("# Current\nVisible body");
     await expect(alice.mutation(api.insights.updateBlock,{blockId:old.blocks[0].id,text:"edit stale block"})).rejects.toThrow();
     await alice.mutation(api.insights.publishDraft,{draftId:id});
     const published=await t.run(ctx=>ctx.db.query("publishedInsightBlocks").collect());
@@ -247,5 +249,92 @@ describe("journal and reading history authentication", () => {
     expect(reads.map((row) => row.clerkId)).toEqual(["alice"]);
     expect((await alice.query(api.readingProgress.listMyReadingLog, {})).filter((row) => row.kind === "log")).toHaveLength(1);
     expect((await t.run((ctx) => ctx.db.get(id)))?.clerkId).toBe("alice");
+  });
+});
+
+describe("automatic reading logs", () => {
+  test("a chapter's automatic key is one per day and chapter, and is recognized on the account and the device", () => {
+    const key = autoReadKey("2026-12-04", "bookofmormon", "1nephi", 3);
+    expect(key).toBe("auto-read:2026-12-04:bookofmormon:1nephi:3");
+    expect(isAutoReading({ request_id: key })).toBe(true);
+    expect(isAutoReading({ request_id: null, id: `device-${key}` })).toBe(true);
+    expect(isAutoReading({ request_id: "f3b2c1" })).toBe(false);
+    expect(isAutoReading({ request_id: null })).toBe(false);
+    expect(AUTO_READ_PREFIX).toBe(SERVER_AUTO_READ_PREFIX);
+  });
+});
+
+describe("finding a verse's note for the selection menu", () => {
+  const refs = [
+    { draftId: "published", verseStart: 2, verseEnd: 2, status: "published" },
+    { draftId: "range", verseStart: 1, verseEnd: 3, status: "draft" },
+    { draftId: "later", verseStart: 2, verseEnd: 2, status: "draft" },
+  ];
+
+  test("a draft citing a range is found from any verse inside it, the most recent first", () => {
+    expect(latestDraftNote(refs, 2)).toBe("range");
+    expect(latestDraftNote(refs, 3)).toBe("range");
+    expect(latestDraftNote(refs, 4)).toBeNull();
+    expect(latestDraftNote(refs, undefined)).toBeNull();
+    expect(latestDraftNote([{ draftId: "p", verseStart: 5, verseEnd: 5, status: "published" }], 5)).toBeNull();
+  });
+});
+
+describe("automatic readings in the journal", () => {
+  const chapterSource = { kind: "scripture" as const, label: "1 Nephi 3", href: "/browse/bookofmormon/1nephi/3", volume: "bookofmormon", book: "1nephi", chapter: 3 };
+  const reading = (id: string, automatic: boolean, date = "2026-12-04"): JournalEntry => ({
+    kind: "reading", id, journal_date: date, source: chapterSource, read_at: `${date}T10:00:00Z`, automatic,
+  });
+
+  test("an automatic reading is dropped only when a manual reading of the same passage that day exists", () => {
+    const manual = reading("manual", false);
+    const auto = reading("auto", true);
+    const otherDay = reading("auto-tomorrow", true, "2026-12-05");
+    expect(withoutRedundantAutoReadings([manual, auto, otherDay]).map((entry) => entry.id)).toEqual(["manual", "auto-tomorrow"]);
+    expect(withoutRedundantAutoReadings([auto]).map((entry) => entry.id)).toEqual(["auto"]);
+  });
+
+  test("a manual reading linking a translation still matches the automatic reading of that chapter", () => {
+    const manual = { ...reading("manual", false), source: { ...chapterSource, href: "/browse/bookofmormon/1-nephi/3?translation=kjv" } };
+    expect(withoutRedundantAutoReadings([reading("auto", true), manual]).map((entry) => entry.id)).toEqual(["manual"]);
+  });
+
+  test("a device's automatic entry counts as automatic, and a manual entry of a verse range is kept beside it", () => {
+    const deviceAuto: JournalEntry = {
+      kind: "note", id: "device-auto-read:2026-12-04:bookofmormon:1nephi:3", title: "", status: "draft", journal_date: "2026-12-04",
+      source: chapterSource, excerpt: null, has_reflection: false, markdown_revision: 0, reading_at: "2026-12-04T10:00:00Z",
+      markdown_canonical: true, read_only: false, author_label: "You", created_at: "2026-12-04T10:00:00Z", updated_at: "2026-12-04T10:00:00Z",
+    };
+    const verses = { ...reading("verses", false), source: { ...chapterSource, label: "1 Nephi 3:7", href: "/browse/bookofmormon/1nephi/3#v-7", verseStart: 7, verseEnd: 7 } };
+    expect(withoutRedundantAutoReadings([deviceAuto, verses]).map((entry) => entry.id)).toEqual([deviceAuto.id, "verses"]);
+    expect(withoutRedundantAutoReadings([deviceAuto, reading("manual", false)]).map((entry) => entry.id)).toEqual(["manual"]);
+  });
+
+  test("an automatic entry edited to another passage or day is no longer automatic", () => {
+    const base = {
+      kind: "note" as const, title: "", status: "draft" as const, excerpt: null, has_reflection: false, markdown_revision: 1,
+      reading_at: "2026-12-04T10:00:00Z", markdown_canonical: true, read_only: false as const, author_label: "You",
+      created_at: "2026-12-04T10:00:00Z", updated_at: "2026-12-04T10:00:00Z", id: "device-auto-read:2026-12-04:bookofmormon:1nephi:3",
+    };
+    const verse = { ...chapterSource, label: "1 Nephi 3:7", href: "/browse/bookofmormon/1nephi/3#v-7", verseStart: 7, verseEnd: 7 };
+    const narrowed: JournalEntry = { ...base, journal_date: "2026-12-04", source: verse };
+    const manualVerse = { ...reading("manual-verse", false), source: verse };
+    expect(withoutRedundantAutoReadings([narrowed, manualVerse]).map((entry) => entry.id)).toEqual([narrowed.id, "manual-verse"]);
+    const moved: JournalEntry = { ...base, journal_date: "2026-12-05", source: chapterSource };
+    expect(withoutRedundantAutoReadings([moved, reading("manual", false, "2026-12-05")]).map((entry) => entry.id)).toEqual([moved.id, "manual"]);
+    expect(isUnchangedAutoReading({ ...base, journal_date: "2026-12-04", source: chapterSource })).toBe(true);
+  });
+
+  test("a reflection written on an automatic entry is never hidden, and an opened automatic reading still yields to a manual one", () => {
+    const base = {
+      kind: "note" as const, title: "", status: "draft" as const, journal_date: "2026-12-04", source: chapterSource,
+      markdown_revision: 1, reading_at: "2026-12-04T10:00:00Z", markdown_canonical: true, read_only: false as const,
+      author_label: "You", created_at: "2026-12-04T10:00:00Z", updated_at: "2026-12-04T10:00:00Z",
+    };
+    const written: JournalEntry = { ...base, id: "device-auto-read:2026-12-04:bookofmormon:1nephi:3", excerpt: "A thought", has_reflection: true };
+    const opened: JournalEntry = { ...base, id: "k1", excerpt: null, has_reflection: false, automatic: true };
+    const manual = reading("manual", false);
+    expect(withoutRedundantAutoReadings([written, manual]).map((entry) => entry.id)).toEqual([written.id, "manual"]);
+    expect(withoutRedundantAutoReadings([opened, manual]).map((entry) => entry.id)).toEqual(["manual"]);
   });
 });

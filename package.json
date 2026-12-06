@@ -1,6 +1,6 @@
 {
   "name": "verse-together",
-  "version": "2.26.1",
+  "version": "2.27.0",
   "private": true,
   "engines": {
     "node": ">=24.0.0"
@@ -55,6 +55,7 @@
     "@better-auth/core": "~1.6.33",
     "@better-auth/expo": "~1.6.33",
     "@better-auth/passkey": "~1.6.33",
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.13.1",
@@ -64,6 +65,7 @@
     "@fortawesome/fontawesome-svg-core": "^7.2.0",
     "@fortawesome/free-solid-svg-icons": "^7.2.0",
     "@fortawesome/react-fontawesome": "^3.3.0",
+    "@lezer/markdown": "^1.8.3",
     "better-auth": "~1.6.33",
     "convex": "^1.48.0",
     "htmlparser2": "^10.1.0",
@@ -82,6 +84,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "convex-test": "^0.0.65",
+    "enhanced-resolve": "^5.18.3",
     "eslint": "^9",
     "eslint-config-next": "^16.1.6",
     "tailwindcss": "^4",
