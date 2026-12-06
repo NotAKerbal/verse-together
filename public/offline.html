@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f3ec" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#181715" />
+    <title>Offline · Verse Together</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --background: #f6f3ec;
+        --foreground: #1f1d1a;
+        --foreground-muted: rgba(31, 29, 26, 0.74);
+        --surface-button: #fbf9f4;
+        --surface-border: #d9d1c1;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --background: #181715;
+          --foreground: #ebe6db;
+          --foreground-muted: rgba(235, 230, 219, 0.74);
+          --surface-button: #201f1c;
+          --surface-border: #3d3a34;
+        }
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        background: var(--background);
+        color: var(--foreground);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      main {
+        width: min(100%, 36rem);
+        margin-inline: auto;
+        padding: 2rem max(1.5rem, env(safe-area-inset-left), env(safe-area-inset-right));
+        box-sizing: border-box;
+      }
+      h1 {
+        margin: 0 0 0.75rem;
+        font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", P052, Georgia, serif;
+        font-size: 2.2rem;
+        font-weight: 400;
+        line-height: 1.1;
+        letter-spacing: -0.016em;
+      }
+      p {
+        margin: 0 0 1.5rem;
+        color: var(--foreground-muted);
+        line-height: 1.5;
+      }
+      button {
+        font: inherit;
+        font-size: 0.875rem;
+        color: var(--foreground);
+        background: var(--surface-button);
+        border: 1px solid var(--surface-border);
+        border-radius: 999px;
+        padding: 0.5rem 1rem;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>You’re offline</h1>
+      <p>Pages you’ve opened recently still work. This one needs a connection.</p>
+      <button type="button" id="retry">Try again</button>
+    </main>
+    <script>
+      (function () {
+        function returnPath() {
+          var from = new URLSearchParams(window.location.search).get("from") || "";
+          if (from.charAt(0) !== "/" || from.charAt(1) === "/" || from.charAt(1) === "\\") return "/browse";
+          try {
+            var url = new URL(from, window.location.origin);
+            if (url.origin !== window.location.origin || url.pathname === "/offline.html") return "/browse";
+            return url.href;
+          } catch (error) {
+            return "/browse";
+          }
+        }
+        function retry() {
+          window.location.assign(returnPath());
+        }
+        document.getElementById("retry").addEventListener("click", retry);
+        window.addEventListener("online", retry);
+      })();
+    </script>
+  </body>
+</html>
