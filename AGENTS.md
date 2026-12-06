@@ -104,6 +104,8 @@ On the web:
 - **Settings** at `/account`: Account, Reading, Translations, Study tools, Release notes and Feedback, plus the
   feature guide at `/feature-guide`.
 - **Tester signups** at `/testing`, unlisted (`docs/tester-signups.md`).
+- **Installable app**: a manifest and service worker make the site installable, with an offline page and recently
+  opened pages kept for offline reading (`docs/installable-web-app.md`).
 
 The main navigation is Browse, Journal and Come Follow Me. `/feed` and `/help` still exist but aren't in it. Chapter
 study paths are no longer shown; only their batch cache remains (`docs/chapter-insights-batch.md`).
@@ -283,6 +285,7 @@ rubric red for emphasis, hairline rules rather than boxes, and serif display and
 | Passkeys | `docs/passkeys.md` |
 | Desktop sign-in and sync | `docs/native-desktop-activation.md`, `native/ACCOUNT_ACTIVATION.md` |
 | Study without an account | `docs/device-study.md` |
+| Installable web app (manifest, service worker, offline page) | `docs/installable-web-app.md` |
 | Journal entries (notes and reading) | `docs/unified-journal-entries.md` |
 | Notes Library (folders, tags, scripture index, `[[links]]`) | `docs/notes-library.md` |
 | AI chapter guides | `docs/chapter-guides.md` |
