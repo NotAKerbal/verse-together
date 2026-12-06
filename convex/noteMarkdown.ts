@@ -12,23 +12,31 @@ import {
 } from "../shared/noteLinks";
 
 const codeParser = parser.configure({ remove: ["Link", "Image", "LinkEnd", "Emphasis"] });
-const MAY_HOLD_CODE = /`|~~~|^(?: {4}|\t)/m;
-const QUICK_FENCE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm;
-const QUICK_INLINE_CODE = /(`+)[^\n]*?\1/g;
+const MAY_HOLD_CODE = /`|~~~|\t|^[> ]*? {4}/m;
+const LINK_TAIL = /\[[^[\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
+const REFERENCE_DEFINITION = /^ {0,3}(?:> ?)*\[[^\]\n]+\]:[^\n]*/gm;
+const NO_INDEX: NoteLinkIndex = { verses: [], links: [], tags: [] };
 
 export type ParseBudget = { remaining: number };
 
-function blankCode(match: string): string {
-  return match.replace(/[^\n]/g, " ");
+function withoutBackticksAfter(match: string, marker: string): string {
+  const cut = match.indexOf(marker) + marker.length;
+  return match.slice(0, cut) + match.slice(cut).replace(/`/g, " ");
 }
 
-export function maskMarkdown(markdown: string, budget?: ParseBudget): string {
-  if (!MAY_HOLD_CODE.test(markdown)) return maskEscapes(markdown);
-  if (budget && markdown.length > budget.remaining) {
-    return maskEscapes(markdown.replace(QUICK_FENCE, blankCode).replace(QUICK_INLINE_CODE, blankCode));
-  }
-  if (budget) budget.remaining -= markdown.length;
-  return maskWithSyntax(markdown, 0, codeParser.parse(markdown));
+function linkSafe(markdown: string): string {
+  return markdown
+    .replace(LINK_TAIL, (match) => withoutBackticksAfter(match, "]("))
+    .replace(REFERENCE_DEFINITION, (match) => withoutBackticksAfter(match, "]:"));
+}
+
+function needsParse(markdown: string): boolean {
+  return MAY_HOLD_CODE.test(markdown);
+}
+
+export function maskMarkdown(markdown: string): string {
+  if (!needsParse(markdown)) return maskEscapes(markdown);
+  return maskWithSyntax(markdown, 0, codeParser.parse(linkSafe(markdown)));
 }
 
 export function noteWikiLinks(markdown: string): string[] {
@@ -49,5 +57,9 @@ export function noteLinkIndex(
   tags: readonly string[] = [],
   budget?: ParseBudget
 ): NoteLinkIndex {
-  return linkIndexIn(markdown, maskMarkdown(markdown, budget), source, tags);
+  if (budget && needsParse(markdown)) {
+    if (markdown.length > budget.remaining) return NO_INDEX;
+    budget.remaining -= markdown.length;
+  }
+  return linkIndexIn(markdown, maskMarkdown(markdown), source, tags);
 }

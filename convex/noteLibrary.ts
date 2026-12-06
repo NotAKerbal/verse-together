@@ -6,7 +6,7 @@ import { MAX_LINK_LENGTH } from "../shared/noteLinks";
 import { noteLinkIndex } from "./noteMarkdown";
 
 const RESPONSE_BYTES = 8_000_000;
-const PAGE_PARSE_CHARACTERS = 600_000;
+const PAGE_PARSE_CHARACTERS = 1_000_000;
 export const MAX_PAGE = 25;
 const encoder = new TextEncoder();
 const byteSize = (value: unknown) => encoder.encode(JSON.stringify(value)).length;

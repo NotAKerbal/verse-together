@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { wikiLinkMatches, wikiLinkTarget, wikiTitleKey } from "../shared/noteLinks";
+import { parser } from "@lezer/markdown";
+import { hashtagsIn, maskWithSyntax, wikiLinkMatches, wikiLinkTarget, wikiLinksIn, wikiTitleKey } from "../shared/noteLinks";
 import { maskMarkdown, noteHashtags, noteLinkIndex, noteVerseRefs, noteWikiLinks } from "../convex/noteMarkdown";
 
 describe("note wiki links", () => {
@@ -161,12 +162,24 @@ describe("note link index", () => {
     expect(noteLinkIndex("> a `\n> [[Example]] #example `\n\n[[After]]")).toEqual({ verses: [], links: ["After"], tags: [] });
     expect(noteWikiLinks("- a `\n    - b [[Link]]\n- c `")).toEqual(["Link"]);
   });
-  test("past a page's parse budget, a quicker check still hides code and escapes", () => {
-    const markdown = "a `[[x]]` b\n```\n[[y]]\n```\n\\[[w]] <!-- \\[[v]] --> [[z]]";
-    const budget = { remaining: 0 };
+  test("a note that needs parsing past a page's budget is left out of that page's index rather than guessed", () => {
+    const markdown = "a `[[x]]` b [[z]]";
+    expect(noteLinkIndex(markdown, null, [], { remaining: 0 })).toEqual({ verses: [], links: [], tags: [] });
+    expect(noteLinkIndex("[[plain]] #tag", null, [], { remaining: 0 })).toEqual({ verses: [], links: ["plain"], tags: ["tag"] });
+    const budget = { remaining: 100 };
     expect(noteLinkIndex(markdown, null, [], budget).links).toEqual(["z"]);
-    expect(noteLinkIndex(markdown).links).toEqual(["z"]);
-    expect(maskMarkdown(markdown, budget)).toHaveLength(markdown.length);
+    expect(budget.remaining).toBe(100 - markdown.length);
+  });
+
+  test("backticks in a link's address or title don't start code, and indented code inside a quote is code", () => {
+    expect(noteLinkIndex('[Source](https://example.org "Use the ` delimiter") [[Prayer]] #study `example`')).toEqual({
+      verses: [],
+      links: ["Prayer"],
+      tags: ["study"],
+    });
+    expect(noteWikiLinks('![Art](/a.png "a ` b") [[Seen]]\n\n[ref]: /x "c ` d"\n\n[[Also]]')).toEqual(["Seen", "Also"]);
+    expect(noteLinkIndex(">     [[Prayer]] #study")).toEqual({ verses: [], links: [], tags: [] });
+    expect(noteWikiLinks(" \t[[Tabbed]]")).toEqual([]);
   });
 
   test("a large note full of links and code indexes quickly and keeps the first 500 links", () => {
@@ -175,5 +188,24 @@ describe("note link index", () => {
     const index = noteLinkIndex(markdown);
     expect(index.links).toHaveLength(500);
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+  test("the index finds code and escapes as the editor's full Markdown parser does", () => {
+    const tricky = [
+      '[Source](https://example.org "Use the ` delimiter") [[Prayer]] #study `example`',
+      '![Art](/a.png "a ` b") [[Seen]]\n\n[ref]: /x "c ` d"\n\n[[Also]]',
+      ">     [[Prayer]] #study",
+      " \t[[Tabbed]]",
+      "> a `\n> [[E]] #e `\n\n[[After]]",
+      "- a `\n    - b [[Link]]\n- c `",
+      "`code #hidden\\` #visible",
+      "A `\n\n[[Keep]] #keep\n\nB `",
+      "<!-- \\[[Plan]] --> [[Real]]",
+      "x](a `[[Hidden]]` c) [[Shown]]",
+    ];
+    for (const text of tricky) {
+      const editor = maskWithSyntax(text, 0, parser.parse(text));
+      const index = maskMarkdown(text);
+      expect([wikiLinksIn(text, index), hashtagsIn(index)], text).toEqual([wikiLinksIn(text, editor), hashtagsIn(editor)]);
+    }
   });
 });
