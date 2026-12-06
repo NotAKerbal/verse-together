@@ -6,6 +6,7 @@ import { MAX_LINK_LENGTH } from "../shared/noteLinks";
 import { noteLinkIndex } from "./noteMarkdown";
 
 const RESPONSE_BYTES = 8_000_000;
+const PAGE_PARSE_CHARACTERS = 600_000;
 export const MAX_PAGE = 25;
 const encoder = new TextEncoder();
 const byteSize = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
@@ -34,6 +35,7 @@ export const listMyNoteIndex = query({
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", clerkId))
       .paginate({ ...args.paginationOpts, numItems });
     const rows = [];
+    const budget = { remaining: PAGE_PARSE_CHARACTERS };
     for (const draft of result.page) {
       let markdown = draft.markdownBody;
       let source = draft.source ?? null;
@@ -50,7 +52,7 @@ export const listMyNoteIndex = query({
         id: draft._id,
         has_text: markdown.trim() !== "",
         ...(line && line.length <= MAX_LINK_LENGTH ? { title_text: line } : {}),
-        ...noteLinkIndex(markdown, source, draft.tags ?? []),
+        ...noteLinkIndex(markdown, source, draft.tags ?? [], budget),
       });
     }
     return { ...result, page: limitIndexRows(rows, RESPONSE_BYTES) };

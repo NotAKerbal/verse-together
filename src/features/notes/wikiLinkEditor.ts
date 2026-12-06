@@ -43,9 +43,13 @@ function buildDecorations(view: EditorView): DecorationSet {
   const decorations: Range<Decoration>[] = [];
   const active = activeLines(view);
   const { doc } = view.state;
-  for (const { from, to } of view.visibleRanges) {
+  const tree = syntaxTree(view.state);
+  for (const range of view.visibleRanges) {
+    const from = range.from;
+    const to = Math.min(range.to, tree.length);
+    if (to <= from) continue;
     const text = doc.sliceString(from, to);
-    const masked = maskWithSyntax(text, from, syntaxTree(view.state));
+    const masked = maskWithSyntax(text, from, tree);
     for (const link of wikiLinkMatches(masked, text)) {
       const start = from + link.start;
       const end = from + link.end;
@@ -77,7 +81,13 @@ const wikiDecorations = ViewPlugin.fromClass(
       this.decorations = buildDecorations(view);
     }
     update(update: ViewUpdate) {
-      if (update.docChanged || update.selectionSet || update.focusChanged || update.viewportChanged) {
+      if (
+        update.docChanged ||
+        update.selectionSet ||
+        update.focusChanged ||
+        update.viewportChanged ||
+        syntaxTree(update.startState) !== syntaxTree(update.state)
+      ) {
         this.decorations = buildDecorations(update.view);
       }
     }

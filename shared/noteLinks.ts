@@ -47,26 +47,29 @@ export type MarkdownSyntax = {
 };
 
 export function maskWithSyntax(text: string, offset: number, syntax: MarkdownSyntax): string {
-  const characters = text.split("");
-  const set = (position: number, value: string) => {
-    const index = position - offset;
-    if (index >= 0 && index < characters.length && characters[index] !== "\n") characters[index] = value;
-  };
+  const end = offset + text.length;
+  const parts: string[] = [];
+  let kept = offset;
   syntax.iterate({
     from: offset,
-    to: offset + text.length,
+    to: end,
     enter: (node) => {
-      if (/Code/.test(node.name)) {
-        for (let position = node.from; position < node.to; position++) set(position, " ");
-        return false;
+      if (!/Code/.test(node.name)) return;
+      const from = Math.max(node.from, kept);
+      const to = Math.min(node.to, end);
+      if (to > from) {
+        parts.push(text.slice(kept - offset, from - offset), text.slice(from - offset, to - offset).replace(/[^\n]/g, " "));
+        kept = to;
       }
-      if (node.name === "Escape") {
-        for (let position = node.from; position < node.to; position++) set(position, MASKED);
-        return false;
-      }
+      return false;
     },
   });
-  return characters.join("");
+  parts.push(text.slice(kept - offset));
+  return maskEscapes(parts.join(""));
+}
+
+export function maskEscapes(text: string): string {
+  return text.replace(ESCAPED_CHARACTER, MASKED + MASKED);
 }
 
 export function unescapeMarkdown(raw: string): string {
@@ -79,20 +82,21 @@ export function wikiLinkTarget(raw: string): string {
 
 export type WikiLinkMatch = { start: number; end: number; targetEnd: number; target: string; hasAlias: boolean };
 
-export function wikiLinkMatches(masked: string, original: string): WikiLinkMatch[] {
-  return Array.from(masked.matchAll(WIKI_LINK), (match) => {
+export function* wikiLinkMatches(masked: string, original: string): Generator<WikiLinkMatch> {
+  for (const match of masked.matchAll(WIKI_LINK)) {
     const start = match.index ?? 0;
     const end = start + match[0].length;
     const targetEnd = start + 2 + match[1].length;
     const alias = match[2] ? original.slice(targetEnd + 1, end - 2) : "";
-    return { start, end, targetEnd, target: wikiLinkTarget(original.slice(start + 2, targetEnd)), hasAlias: alias.trim() !== "" };
-  });
+    yield { start, end, targetEnd, target: wikiLinkTarget(original.slice(start + 2, targetEnd)), hasAlias: alias.trim() !== "" };
+  }
 }
 
-export function wikiLinksIn(markdown: string, masked: string): string[] {
+export function wikiLinksIn(markdown: string, masked: string, limit = Infinity): string[] {
   const seen = new Set<string>();
   const links: string[] = [];
   for (const { target } of wikiLinkMatches(masked, markdown)) {
+    if (links.length >= limit) break;
     const key = wikiTitleKey(target);
     if (!key || target.length > MAX_LINK_LENGTH || seen.has(key)) continue;
     seen.add(key);
@@ -105,10 +109,11 @@ export function normalizeTag(tag: string): string {
   return tag.trim().replace(/^#+/, "").toLocaleLowerCase();
 }
 
-export function hashtagsIn(masked: string): string[] {
+export function hashtagsIn(masked: string, limit = Infinity): string[] {
   const seen = new Set<string>();
   const tags: string[] = [];
   for (const match of masked.matchAll(HASHTAG)) {
+    if (tags.length >= limit) break;
     const tag = normalizeTag(match[2]).replace(/[/-]+$/, "");
     if (!tag || tag.length > MAX_TAG_LENGTH || !/\p{L}/u.test(tag) || seen.has(tag)) continue;
     seen.add(tag);
@@ -193,10 +198,10 @@ export function linkIndexIn(
   source?: ScriptureSource | null,
   tags: readonly string[] = []
 ): NoteLinkIndex {
-  const allTags = [...tags.map(normalizeTag).filter(Boolean), ...hashtagsIn(masked)];
+  const allTags = [...tags.map(normalizeTag).filter(Boolean), ...hashtagsIn(masked, MAX_INDEX_ENTRIES)];
   return {
     verses: verseRefsIn(markdown, masked, source).slice(0, MAX_INDEX_ENTRIES),
-    links: wikiLinksIn(markdown, masked).slice(0, MAX_INDEX_ENTRIES),
+    links: wikiLinksIn(markdown, masked, MAX_INDEX_ENTRIES),
     tags: Array.from(new Set(allTags)).slice(0, MAX_INDEX_ENTRIES),
   };
 }

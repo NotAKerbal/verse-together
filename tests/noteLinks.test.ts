@@ -136,7 +136,7 @@ describe("note link index", () => {
   });
   test("the editor and the index read escaped wiki delimiters the same way", () => {
     const text = "[[A\\|B]] \\[[Plan]] [[Real|shown]]";
-    const matches = wikiLinkMatches(maskMarkdown(text), text);
+    const matches = Array.from(wikiLinkMatches(maskMarkdown(text), text));
     expect(matches.map(({ target, hasAlias }) => [target, hasAlias])).toEqual([
       ["A|B", false],
       ["Real", true],
@@ -160,5 +160,20 @@ describe("note link index", () => {
   test("code in a quote can run across its lines, and list items keep their own code", () => {
     expect(noteLinkIndex("> a `\n> [[Example]] #example `\n\n[[After]]")).toEqual({ verses: [], links: ["After"], tags: [] });
     expect(noteWikiLinks("- a `\n    - b [[Link]]\n- c `")).toEqual(["Link"]);
+  });
+  test("past a page's parse budget, a quicker check still hides code and escapes", () => {
+    const markdown = "a `[[x]]` b\n```\n[[y]]\n```\n\\[[w]] <!-- \\[[v]] --> [[z]]";
+    const budget = { remaining: 0 };
+    expect(noteLinkIndex(markdown, null, [], budget).links).toEqual(["z"]);
+    expect(noteLinkIndex(markdown).links).toEqual(["z"]);
+    expect(maskMarkdown(markdown, budget)).toHaveLength(markdown.length);
+  });
+
+  test("a large note full of links and code indexes quickly and keeps the first 500 links", () => {
+    const markdown = Array.from({ length: 17000 }, (_, index) => `[[Note ${index}]] \`c\``).join(" ").slice(0, 199000);
+    const started = performance.now();
+    const index = noteLinkIndex(markdown);
+    expect(index.links).toHaveLength(500);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
