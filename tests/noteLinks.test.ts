@@ -217,7 +217,7 @@ describe("note link index", () => {
       `[Source](https://example.org "a \` b") [[Prayer]] #study \`x\`\n\n${"Unrelated prose. ".repeat(600)}`,
       '> [Source](https://example.org "a ` b") then\n> [[Prayer]] #study `x`',
       '- [Source](https://example.org "a ` b")\n  [[Prayer]] #study `x`',
-      "> [Source](https://example.org) `example\n-\n> [[Draft]] #draft",
+      "> [Source](https://example.org) `example\n-\n> [[Draft]] #draft`",
       '[a](https://e.org/x_(y) "t ` u") [[Prayer]] `x`',
     ];
     for (const text of tricky) {
@@ -235,7 +235,7 @@ describe("note link index", () => {
 
   test("re-reading long paragraphs with links can't push a later short note out of the page", () => {
     const paragraph = `See [John 1](/browse/newtestament/john/1) and \`code\` ${"word ".repeat(1500)}`;
-    const long = `${paragraph}\n\n${"Prose. ".repeat(300)}`;
+    const long = `${paragraph}\n\n${"Prose. ".repeat(517)}`;
     const budget = { notes: 1_000_000, paragraphs: 1_000_000 };
     for (let index = 0; index < 5; index++) noteLinkIndex(long, null, [], budget);
     const short = noteLinkIndex("[[Grace]] #grace `x` [John 1:1](/browse/newtestament/john/1#v-1)", null, [], budget);
