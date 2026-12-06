@@ -112,6 +112,8 @@ const isTouchPointer = (pointerType: unknown) => pointerType === "touch" || poin
 const TARGETS_WITH_OWN_MENU =
   "a[href], img, picture, video, audio, canvas, svg, button, input, select, textarea, [contenteditable]";
 
+const PRESS_MENU_GRACE_MS = 500;
+
 const isContextMenuKey = (event: KeyboardEvent) => event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
 
 export type SelectionMenuOwner = {
@@ -121,28 +123,45 @@ export type SelectionMenuOwner = {
 
 export function suppressNativeSelectionMenu({ contains, owns }: SelectionMenuOwner) {
   let lastPointerType = "";
+  let pressedTarget: EventTarget | null = null;
+  let pressEndedAt: number | null = null;
 
   const onPointerDown = (event: PointerEvent) => {
     lastPointerType = event.pointerType;
+    pressedTarget = event.target;
+    pressEndedAt = null;
+  };
+  const onPointerEnd = () => {
+    if (pressedTarget && pressEndedAt === null) pressEndedAt = Date.now();
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (isContextMenuKey(event)) lastPointerType = "keyboard";
   };
+  const pressHasOwnMenu = (target: EventTarget | null) => {
+    const node = target as (Partial<Element> & Node) | null;
+    return !node || !contains(node) || !!node.closest?.(TARGETS_WITH_OWN_MENU);
+  };
   const onContextMenu = (event: MouseEvent) => {
+    const freshPress =
+      pressedTarget !== null && (pressEndedAt === null || Date.now() - pressEndedAt <= PRESS_MENU_GRACE_MS);
+    pressedTarget = null;
     if (!isTouchPointer(lastPointerType) && !isTouchPointer((event as Partial<PointerEvent>).pointerType)) return;
-    const target = event.target as Partial<Element> & Node | null;
-    if (!target || !contains(target) || target.closest?.(TARGETS_WITH_OWN_MENU)) return;
+    if (freshPress && pressHasOwnMenu(event.target)) return;
     const selection = document.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
     if (owns(selection.getRangeAt(0))) event.preventDefault();
   };
 
   document.addEventListener("pointerdown", onPointerDown, true);
+  document.addEventListener("pointerup", onPointerEnd, true);
+  document.addEventListener("pointercancel", onPointerEnd, true);
   document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("contextmenu", onContextMenu, true);
 
   return () => {
     document.removeEventListener("pointerdown", onPointerDown, true);
+    document.removeEventListener("pointerup", onPointerEnd, true);
+    document.removeEventListener("pointercancel", onPointerEnd, true);
     document.removeEventListener("keydown", onKeyDown, true);
     document.removeEventListener("contextmenu", onContextMenu, true);
   };

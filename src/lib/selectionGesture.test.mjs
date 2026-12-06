@@ -13,7 +13,8 @@ function installDocument(selection) {
   const dispatch = (type, event) => listenersFor(type).forEach((listener) => listener(event));
   return {
     listenerCount: () => [...listeners.values()].reduce((count, set) => count + set.size, 0),
-    press: (pointerType) => dispatch("pointerdown", { pointerType }),
+    press: (pointerType, target = lessonWord) => dispatch("pointerdown", { pointerType, target }),
+    lift: () => dispatch("pointerup", {}),
     key: (key, shiftKey = false) => dispatch("keydown", { key, shiftKey }),
     openMenu: (target, pointerType = "") => {
       let prevented = false;
@@ -44,11 +45,37 @@ test("a touch long-press on lesson text the menu acts on gets no native selectio
   stop();
 });
 
-test("a context menu after a selection-handle drag is suppressed without a new pointerdown", () => {
+test("the menu after a selection-handle drag is suppressed wherever the handle lands", () => {
   const page = installDocument(selectionOf(lessonRange));
   const stop = suppressNativeSelectionMenu(lesson);
   page.press("touch");
+  assert.equal(page.openMenu(lessonWord), true);
+  page.lift();
   assert.equal(page.openMenu(lessonWord, "mouse"), true);
+  assert.equal(page.openMenu(lessonLink), true);
+  assert.equal(page.openMenu(elsewhere), true);
+  stop();
+});
+
+test("a handle drag some time after a tap is still treated as a handle drag", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
+  const page = installDocument(selectionOf(lessonRange));
+  const stop = suppressNativeSelectionMenu(lesson);
+  page.press("touch", lessonWord);
+  page.lift();
+  t.mock.timers.tick(2000);
+  assert.equal(page.openMenu(lessonLink), true);
+  stop();
+});
+
+test("a long-press that ends just before its menu opens is still a fresh press", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
+  const page = installDocument(selectionOf(lessonRange));
+  const stop = suppressNativeSelectionMenu(lesson);
+  page.press("touch", lessonLink);
+  page.lift();
+  t.mock.timers.tick(100);
+  assert.equal(page.openMenu(lessonLink), false);
   stop();
 });
 
@@ -83,9 +110,11 @@ test("the keyboard context-menu key after a touch selection keeps the native men
 test("long-pressing a link or image, or anything outside the text, keeps its native menu while text stays selected", () => {
   const page = installDocument(selectionOf(lessonRange));
   const stop = suppressNativeSelectionMenu(lesson);
-  page.press("touch");
+  page.press("touch", lessonLink);
   assert.equal(page.openMenu(lessonLink), false);
+  page.press("touch", elsewhere);
   assert.equal(page.openMenu(elsewhere), false);
+  page.press("touch", elsewhere);
   assert.equal(page.openMenu(null), false);
   stop();
 });
@@ -112,8 +141,9 @@ test("several menus on one page each suppress only for their own text and clean 
   page.press("touch");
   assert.equal(page.openMenu(lessonWord), true);
   stopLesson();
+  page.press("touch");
   assert.equal(page.openMenu(lessonWord), false);
-  assert.equal(page.listenerCount(), 3);
+  assert.equal(page.listenerCount(), 5);
   stopScripture();
   assert.equal(page.listenerCount(), 0);
 });
