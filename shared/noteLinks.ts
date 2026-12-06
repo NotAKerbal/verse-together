@@ -126,8 +126,9 @@ function firstAfter(starts: number[] | undefined, after: number): number {
   return low < starts.length ? starts[low] : -1;
 }
 
-const BLOCK_START = /^ {0,3}(?:#{1,6}(?:\s|$)|>|[-*+]\s|\d{1,9}[.)]\s|(?:[-*_]\s*){3,}$)/;
+const BLOCK_START = /^\s*(?:#{1,6}(?:\s|$)|[-*+]\s|\d{1,9}[.)]\s|(?:[-*_]\s*){3,}$)/;
 const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
+const QUOTED = /^ {0,3}>/;
 
 function blockBreaks(text: string): number[] {
   const breaks: number[] = [];
@@ -136,7 +137,12 @@ function blockBreaks(text: string): number[] {
   for (let index = 0; index < lines.length - 1; index++) {
     offset += lines[index].length;
     const next = lines[index + 1];
-    if (!next.trim() || BLOCK_START.test(next) || HEADING.test(lines[index])) breaks.push(offset);
+    const quoteStarts = QUOTED.test(next) && !QUOTED.test(lines[index]);
+    const quoteEnds = QUOTED.test(lines[index]) && !QUOTED.test(next);
+    const inner = stripQuotes(next, quoteDepth(next).depth);
+    if (!inner.trim() || quoteStarts || quoteEnds || BLOCK_START.test(inner) || HEADING.test(stripQuotes(lines[index], quoteDepth(lines[index]).depth))) {
+      breaks.push(offset);
+    }
     offset += 1;
   }
   return breaks;

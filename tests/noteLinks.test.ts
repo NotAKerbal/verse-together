@@ -156,4 +156,8 @@ describe("note link index", () => {
     expect(noteHashtags("# Title `\nnext ` #tag")).toEqual(["tag"]);
     expect(noteWikiLinks("[[A `x|y`]]")).toEqual(["A `x|y`"]);
   });
+  test("code in a quote can run across its lines, and list items keep their own code", () => {
+    expect(noteLinkIndex("> a `\n> [[Example]] #example `\n\n[[After]]")).toEqual({ verses: [], links: ["After"], tags: [] });
+    expect(noteWikiLinks("- a `\n    - b [[Link]]\n- c `")).toEqual(["Link"]);
+  });
 });

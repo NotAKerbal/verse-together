@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { api } from "../convex/_generated/api";
-import { DeviceStudyStore, claimableBy } from "../src/features/notes/deviceStudy";
+import { DeviceStudyStore, claimableBy, folderWorkFor } from "../src/features/notes/deviceStudy";
 import { limitIndexRows } from "../convex/noteLibrary";
 import { newBackend, signInAs } from "./convexAuthHarness";
 
@@ -115,7 +115,7 @@ describe("device folders", () => {
       sent.push(batch.folders.length);
       return alice.mutation(api.noteFolders.importDeviceFolders, { expectedOwner: "alice", ...batch });
     });
-    expect(sent).toEqual([100, 1, 1]);
+    expect(sent).toEqual([100, 1]);
     const workspace = await alice.query(api.noteFolders.getWorkspace, {});
     const byName = new Map(workspace.folders.map((folder) => [folder.name, folder]));
     expect(byName.get("Child")?.parent_folder_id).toBe(byName.get("Parent")?.id);
@@ -492,6 +492,30 @@ describe("device folders", () => {
     expect(store.claimOne("annotations", annotation.id, "alice")?.owner).toBe("alice");
     expect(store.getSnapshot().notes.find((row) => row.id === copy)?.owner).toBeNull();
     expect(store.claimOne("notes", copy, "alice")).toBeNull();
+  });
+
+  test("a folder already sent to one account stays on the device while a guest note still uses it, and isn't sent again", () => {
+    const port = storage();
+    const store = new DeviceStudyStore(() => port);
+    const { id: folder } = store.createFolder("Bob's");
+    const { id: guest } = store.createNote({ markdownBody: "# Guest", journalDate: "2026-12-01" });
+    store.assignNoteFolder(guest, folder);
+    const raw = JSON.parse(JSON.stringify(store.getSnapshot()));
+    raw.folders = raw.folders.map((row: object) => ({ ...row, owner: "bob" }));
+    port.setItem("vt_device_study_v1", JSON.stringify(raw));
+    store.refresh();
+
+    expect(store.folderImportBatch("bob")?.folders.map((row) => row.id)).toEqual([folder]);
+    store.acknowledgeFolderImport("bob", { folders: [folder], filings: [], resolved: [{ id: folder, name: "Bob's", folderId: "account-folder" }] });
+    expect(store.getSnapshot().folders?.map((row) => [row.owner, row.uploaded, row.account_id])).toEqual([["bob", true, "account-folder"]]);
+    expect(store.folderImportBatch("bob")).toBeNull();
+    expect(folderWorkFor(store.getSnapshot(), "bob")).toBe(false);
+    expect(store.claimOne("notes", guest, "alice")).toBeNull();
+
+    expect(store.claimOne("notes", guest, "bob")?.owner).toBe("bob");
+    store.acknowledgeNote(guest, "bob", "draft-guest");
+    expect(store.getSnapshot().folders).toEqual([]);
+    expect(store.folderImportBatch("bob")?.filings).toEqual([{ draftId: "draft-guest", folderName: "Bob's", folderId: "account-folder", folderDeviceId: folder }]);
   });
 
   test("only the records the account confirms leave the device", async () => {

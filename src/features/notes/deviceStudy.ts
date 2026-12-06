@@ -36,7 +36,7 @@ const DEVICE_STUDY_CLAIM_LOCK = "vt_device_study_claim";
 type Owned = { owner: string | null };
 export type DeviceVerseAnchor = { volume: string; book: string; chapter: number; verse: number };
 export type DeviceNote = InsightDraft & Owned & { entry_snapshot?: string; verse_anchor?: DeviceVerseAnchor; folder_id?: string | null };
-export type DeviceFolder = Owned & { id: string; name: string; parent_id: string | null; account_id?: string };
+export type DeviceFolder = Owned & { id: string; name: string; parent_id: string | null; account_id?: string; uploaded?: true };
 export type DeviceFolderImport = {
   owner: string;
   draft_id: string;
@@ -690,9 +690,11 @@ export class DeviceStudyStore {
     this.write((data) => {
       const note = data.notes.find((row) => row.id === id && row.owner === owner);
       const folder = note?.folder_id ? data.folders?.find((row) => row.id === note.folder_id && row.owner === owner) : undefined;
+      const notes = data.notes.filter((row) => row.id !== id || row.owner !== owner);
       return {
         ...data,
-        notes: data.notes.filter((row) => row.id !== id || row.owner !== owner),
+        notes,
+        ...(data.folders ? { folders: withoutSpentFolders(data.folders, notes) } : {}),
         ...(folder
           ? {
               folder_imports: [
@@ -712,17 +714,18 @@ export class DeviceStudyStore {
   }
   folderImportBatch(owner: string, skip: { folders: number; filings: number } = { folders: 0, filings: 0 }): DeviceFolderImportBatch | null {
     this.refresh();
-    const folders = (this.snapshot.folders ?? []).filter((row) => row.owner === owner);
+    const known = (this.snapshot.folders ?? []).filter((row) => row.owner === owner);
+    const folders = known.filter((row) => !row.uploaded);
     const imports = (this.snapshot.folder_imports ?? []).filter((row) => row.owner === owner);
     if (!folders.length && !imports.length) return null;
-    const byId = new Map(folders.map((folder) => [folder.id, folder]));
+    const byId = new Map(known.map((folder) => [folder.id, folder]));
     const ordered: DeviceFolder[] = [];
     const placed = new Set<string>();
     const place = (folder: DeviceFolder, trail: Set<string>) => {
       if (placed.has(folder.id) || trail.has(folder.id)) return;
       trail.add(folder.id);
       const parent = folder.parent_id ? byId.get(folder.parent_id) : undefined;
-      if (parent) place(parent, trail);
+      if (parent && !parent.uploaded) place(parent, trail);
       placed.add(folder.id);
       ordered.push(folder);
     };
@@ -776,14 +779,16 @@ export class DeviceStudyStore {
     this.write((data) => {
       const owned = (data.folders ?? []).filter((row) => row.owner === owner);
       const needed = new Set<string | null | undefined>([
-        ...data.notes.filter((note) => note.owner === owner).map((note) => note.folder_id),
+        ...data.notes.map((note) => note.folder_id),
         ...owned.filter((row) => !folderIds.has(row.id)).map((row) => row.parent_id),
       ]);
       const folders = (data.folders ?? [])
         .filter((row) => row.owner !== owner || !folderIds.has(row.id) || needed.has(row.id))
         .map((row) => {
-          const accountId = row.owner === owner && !row.account_id ? accountIdOf.get(row.id) : undefined;
-          return accountId ? { ...row, account_id: accountId } : row;
+          if (row.owner !== owner) return row;
+          const accountId = row.account_id ? undefined : accountIdOf.get(row.id);
+          const uploaded = folderIds.has(row.id) && !row.uploaded;
+          return accountId || uploaded ? { ...row, ...(accountId ? { account_id: accountId } : {}), ...(uploaded ? { uploaded: true as const } : {}) } : row;
         });
       const folderImports = (data.folder_imports ?? [])
         .filter((row) => row.owner !== owner || !draftIds.has(row.draft_id))
@@ -796,11 +801,12 @@ export class DeviceStudyStore {
                 : accountFolderOf.get(row.folder.toLocaleLowerCase());
           return accountFolderId ? { ...row, account_folder_id: accountFolderId } : row;
         });
+      const queued = (rows: DeviceFolder[]) => rows.filter((row) => row.owner === owner && !row.uploaded).length;
       removed = {
-        folders: (data.folders ?? []).length - folders.length,
+        folders: queued(data.folders ?? []) - queued(folders),
         filings: (data.folder_imports ?? []).length - folderImports.length,
       };
-      return { ...data, folders, folder_imports: folderImports };
+      return { ...data, folders: withoutSpentFolders(folders, data.notes), folder_imports: folderImports };
     });
     return removed;
   }
@@ -967,7 +973,7 @@ function claimGroup(data: ClaimData, kind: StudyRowLink["kind"], id: string, own
 
 export function folderWorkFor(data: DeviceStudy, owner: string): boolean {
   return (
-    (data.folders ?? []).some((folder) => folder.owner === owner || folderClaimableBy(data, folder, owner)) ||
+    (data.folders ?? []).some((folder) => (folder.owner === owner ? !folder.uploaded : folderClaimableBy(data, folder, owner))) ||
     (data.folder_imports ?? []).some((row) => row.owner === owner)
   );
 }
@@ -998,6 +1004,24 @@ export function guideNoteSource(guide: string): NoteSource | null {
   return link ? { kind: link.kind, label: link.label, href: link.href } : null;
 }
 
+
+function withoutSpentFolders(folders: DeviceFolder[], notes: DeviceNote[]): DeviceFolder[] {
+  const kept = folders.filter((folder) => !folder.uploaded);
+  let remaining = folders.filter((folder) => folder.uploaded);
+  for (let changed = true; changed && remaining.length; ) {
+    const used = new Set<string | null | undefined>([
+      ...notes.map((note) => note.folder_id),
+      ...kept.map((folder) => folder.parent_id),
+      ...remaining.map((folder) => folder.parent_id),
+    ]);
+    const stay = remaining.filter((folder) => used.has(folder.id));
+    changed = stay.length !== remaining.length;
+    remaining = stay;
+    if (!changed) break;
+  }
+  const keep = new Set([...kept, ...remaining]);
+  return folders.filter((folder) => keep.has(folder));
+}
 
 function folderName(name: string): string {
   const clean = name.trim().replace(/\s+/g, " ");
