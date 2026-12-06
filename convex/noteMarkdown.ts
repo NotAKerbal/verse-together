@@ -14,7 +14,7 @@ import {
 const codeParser = parser.configure({ remove: ["Link", "Image", "LinkEnd", "Emphasis"] });
 const MAY_HOLD_CODE = /`|~~~|\t|^[> \-*+.)\d]*? {4}/m;
 const LINK_TAIL =
-  /(?<!\\)\[[^[\]\n]*\]\(\s*(?:<[^<>\n]*>|[^\s()<>]*(?:\([^\s()]*\)[^\s()<>]*)*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)/g;
+  /(?<!\\)\[[^[\]\n]*\]\(\s*(?:<(?:[^<>\n\\]|\\.)*>|(?:[^\s()<>\\]|\\.)*(?:\((?:[^\s()\\]|\\.)*\)(?:[^\s()<>\\]|\\.)*)*)(?:\s+(?:"(?:[^"\n\\]|\\.)*"|'(?:[^'\n\\]|\\.)*'|\((?:[^()\n\\]|\\.)*\)))?\s*\)/g;
 const NO_INDEX: NoteLinkIndex = { verses: [], links: [], tags: [] };
 
 export type ParseBudget = { remaining: number };

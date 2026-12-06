@@ -208,6 +208,8 @@ describe("note link index", () => {
       "> 1.     [[Prayer]] #study",
       '[x]: /url "a ` b"\n\n[[After]] `c`',
       '[Source](<https://example.org/a b> "t ` u") [[Prayer]] `x`',
+      "[Source](https://example.org 'A writer\\'s ` example') [[Prayer]] #study `example`",
+      '[Source](https://example.org/a\\(b "say \\"hi\\" ` now") [[Prayer]] `x`',
     ];
     for (const text of tricky) {
       const editor = maskWithSyntax(text, 0, parser.parse(text));
