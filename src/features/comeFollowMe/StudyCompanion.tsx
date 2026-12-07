@@ -22,6 +22,7 @@ import { useScriptureAnnotations } from "./useScriptureAnnotations";
 import styles from "./studyCompanion.module.css";
 
 export type CompanionChapter = RangeChapter & { verses: Array<{ verse: number; text: string }> };
+export type CompanionInsert = { id: string; slug: string; chapter: number; afterVerse: number; node: ReactNode };
 
 type Props = {
   introductionHtml: string;
@@ -32,6 +33,7 @@ type Props = {
   chapters: CompanionChapter[];
   guideId: string;
   guideSource: NoteSource;
+  inserts?: CompanionInsert[];
   footer?: ReactNode;
 };
 
@@ -86,7 +88,7 @@ function LaterBookScripture({ chapters, layerHost, render }: {
   return <><div ref={docRef}>{render(chapters, annotations)}</div>{layerHost ? createPortal(annotations.layer, layerHost) : null}</>;
 }
 
-export default function StudyCompanion({ introductionHtml, readerHtml, readerSections, closingHtml, toc, chapters, guideId, guideSource, footer }: Props) {
+export default function StudyCompanion({ introductionHtml, readerHtml, readerSections, closingHtml, toc, chapters, guideId, guideSource, inserts, footer }: Props) {
   const introRef = useRef<HTMLDivElement>(null);
   const closingRef = useRef<HTMLDivElement>(null);
   const fallbackRef = useRef<HTMLDivElement>(null);
@@ -220,6 +222,7 @@ export default function StudyCompanion({ introductionHtml, readerHtml, readerSec
       </div>
     </details>
   );
+  const insertsAt = (chapter: CompanionChapter, first: number, last: number) => inserts?.filter((insert) => insert.slug === chapter.slug && insert.chapter === chapter.chapter && insert.afterVerse >= first && insert.afterVerse <= last).map((insert) => <div key={insert.id} className={styles.insert}>{insert.node}</div>);
   const renderChapters = (entries: CompanionChapter[], annotations: ScriptureAnnotations) => entries.map((chapter) => {
     const section = sectionByChapter.get(chapter.key);
     const groups = groupsByChapter.get(chapter.key) ?? [];
@@ -249,6 +252,7 @@ export default function StudyCompanion({ introductionHtml, readerHtml, readerSec
               </>
             ) : null}
             {group.context ? context(group.context) : null}
+            {group.verses.length ? insertsAt(chapter, group.verses[0].verse, group.verses[group.verses.length - 1].verse) : null}
           </div>
         ))}
         <p className={styles.fullChapterLink}><Link href={getChapterHref({ volume: chapter.volume, book: chapter.slug, chapter: chapter.chapter })}>Open {chapter.book} {chapter.chapter} in the reader</Link></p>

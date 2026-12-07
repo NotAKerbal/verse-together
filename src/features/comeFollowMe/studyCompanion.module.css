@@ -241,6 +241,10 @@
   margin-top: 3rem;
 }
 
+.insert {
+  margin-top: 1.5rem;
+}
+
 @media (max-width: 479px) {
   .contextBody.guide {
     margin-inline: 0.9rem;

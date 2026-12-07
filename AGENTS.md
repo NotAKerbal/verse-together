@@ -294,6 +294,7 @@ rubric red for emphasis, hairline rules rather than boxes, and serif display and
 | Joseph Smith Translation | `docs/joseph-smith-translation.md` |
 | Scripture data and regeneration | `docs/scripture-data.md`, `public/lds-scriptures-2020.12.08/README.md` |
 | Artwork and provenance | `public/art/README.md`, `docs/scripture-book-art.md`, `docs/browse-art-provenance.md`, `public/cfm/covers/README.md` |
+| Come, Follow Me guide diagrams | `docs/cfm-guide-diagrams.md` |
 | Tester signups | `docs/tester-signups.md` |
 | Feature guide clips | `scripts/feature-guide/README.md` |
 | QA harnesses | `qa/notes/README.md`, `qa/annotations/README.md` |
