@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import LessonCoverImage, { CoverCredit } from "@/features/comeFollowMe/LessonCoverImage";
+import { guideDiagramInserts } from "@/features/comeFollowMe/GuideDiagrams";
 import { getLessonCover, type LessonCover } from "@/features/comeFollowMe/lessonCovers";
 import LessonNoteButton from "@/features/comeFollowMe/LessonNoteButton";
 import { lessonNoteSource } from "@/features/comeFollowMe/lessons";
@@ -199,6 +200,7 @@ export default async function ComeFollowMeWeekPage({ params }: Params) {
         chapters={chapters}
         guideId={week.start}
         guideSource={guideSource}
+        inserts={guideDiagramInserts(week.start)}
         footer={
           <footer className={styles.footer}>
             <p>
