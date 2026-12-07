@@ -106,3 +106,71 @@ export function watchSelectionGesture(onChange: (active: boolean) => void) {
     window.removeEventListener("keyup", onKeyUp);
   };
 }
+
+const isTouchPointer = (pointerType: unknown) => pointerType === "touch" || pointerType === "pen";
+
+const TARGETS_WITH_OWN_MENU =
+  "a[href], img, picture, video, audio, canvas, svg, button, input, select, textarea, [contenteditable]";
+
+const PRESS_MENU_GRACE_MS = 500;
+
+const isContextMenuKey = (event: KeyboardEvent) => event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
+
+export type SelectionMenuOwner = {
+  contains: (node: Node) => boolean;
+  owns: (range: Range) => boolean;
+};
+
+type Press = { target: EventTarget | null; pointerId: number; pointerType: string; endedAt: number | null };
+
+export function suppressNativeSelectionMenu({ contains, owns }: SelectionMenuOwner) {
+  let lastPointerType = "";
+  let press: Press | null = null;
+
+  const onPointerDown = (event: PointerEvent) => {
+    lastPointerType = event.pointerType;
+    press = { target: event.target, pointerId: event.pointerId, pointerType: event.pointerType, endedAt: null };
+  };
+  const onPointerEnd = (event: PointerEvent) => {
+    if (press && press.pointerId === event.pointerId && press.endedAt === null) press.endedAt = Date.now();
+  };
+  const openedByPress = (event: MouseEvent, opener: Press | null) => {
+    if (!opener) return false;
+    const { pointerId, pointerType } = event as Partial<PointerEvent>;
+    const recent = opener.endedAt === null || Date.now() - opener.endedAt <= PRESS_MENU_GRACE_MS;
+    if (typeof pointerId !== "number") return recent;
+    if (pointerId === opener.pointerId) return true;
+    const penGesture = opener.pointerType === "pen" && pointerType === "pen";
+    return penGesture && recent && opener.target === event.target;
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (isContextMenuKey(event)) lastPointerType = "keyboard";
+  };
+  const pressHasOwnMenu = (target: EventTarget | null) => {
+    const node = target as (Partial<Element> & Node) | null;
+    return !node || !contains(node) || !!node.closest?.(TARGETS_WITH_OWN_MENU);
+  };
+  const onContextMenu = (event: MouseEvent) => {
+    const freshPress = openedByPress(event, press);
+    press = null;
+    if (!isTouchPointer(lastPointerType) && !isTouchPointer((event as Partial<PointerEvent>).pointerType)) return;
+    if (freshPress && pressHasOwnMenu(event.target)) return;
+    const selection = document.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+    if (owns(selection.getRangeAt(0))) event.preventDefault();
+  };
+
+  document.addEventListener("pointerdown", onPointerDown, true);
+  document.addEventListener("pointerup", onPointerEnd, true);
+  document.addEventListener("pointercancel", onPointerEnd, true);
+  document.addEventListener("keydown", onKeyDown, true);
+  document.addEventListener("contextmenu", onContextMenu, true);
+
+  return () => {
+    document.removeEventListener("pointerdown", onPointerDown, true);
+    document.removeEventListener("pointerup", onPointerEnd, true);
+    document.removeEventListener("pointercancel", onPointerEnd, true);
+    document.removeEventListener("keydown", onKeyDown, true);
+    document.removeEventListener("contextmenu", onContextMenu, true);
+  };
+}
