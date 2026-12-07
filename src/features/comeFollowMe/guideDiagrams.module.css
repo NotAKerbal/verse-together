@@ -1,0 +1,374 @@
+.diagram {
+  margin: 0;
+  border-block: 1px solid var(--cfm-rule);
+  color: var(--cfm-ink);
+  font: 400 0.9375rem/1.5 var(--cfm-sans);
+  overflow-wrap: anywhere;
+}
+
+.diagramSummary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.6rem 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.diagramSummary::-webkit-details-marker,
+.tile summary::-webkit-details-marker,
+.aside > summary::-webkit-details-marker {
+  display: none;
+}
+
+.diagramTitle {
+  flex: 1;
+  min-width: 0;
+  font: 500 1.0625rem/1.35 var(--cfm-serif);
+}
+
+.diagram[open] > .diagramSummary .chevron,
+.tile details[open] .chevron,
+.aside[open] > summary .chevron {
+  transform: rotate(180deg);
+}
+
+.diagramBody {
+  container-type: inline-size;
+  padding-bottom: 1.25rem;
+}
+
+.chevron {
+  width: 0.7rem;
+  flex: 0 0 0.7rem;
+  color: var(--cfm-ink-2);
+  transition: transform 150ms ease;
+}
+
+.ref {
+  color: var(--cfm-ink-2);
+  font: 400 0.8125rem/1.5 var(--cfm-sans);
+  text-decoration: underline;
+  text-decoration-color: var(--cfm-rule-strong);
+  text-underline-offset: 0.2em;
+  white-space: nowrap;
+}
+
+.ref:hover {
+  color: var(--cfm-ink);
+}
+
+.diagramSummary:focus-visible,
+.tile summary:focus-visible,
+.aside > summary:focus-visible,
+.ref:focus-visible {
+  outline: 2px solid var(--cfm-rubric);
+  outline-offset: 3px;
+  border-radius: 0.25rem;
+}
+
+.scene {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--cfm-ink-2);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+
+.scene * {
+  vector-effect: non-scaling-stroke;
+}
+
+.paper {
+  fill: var(--surface-card);
+}
+
+.wash {
+  fill: color-mix(in srgb, currentColor 16%, var(--surface-card));
+}
+
+.solid {
+  fill: currentColor;
+  stroke: none;
+}
+
+.soft {
+  opacity: 0.6;
+}
+
+.accent,
+.accentDash,
+.accentFill,
+.accentWash,
+.flame {
+  color: var(--cfm-rubric);
+}
+
+.accentDash {
+  stroke-dasharray: 3 4;
+}
+
+.accentFill {
+  fill: currentColor;
+}
+
+.accentWash,
+.flame {
+  fill: color-mix(in srgb, currentColor 28%, var(--surface-card));
+}
+
+.partLabel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  margin: 0 0 0.6rem;
+}
+
+.partLabel > span:first-child {
+  color: var(--cfm-rubric);
+  font: 600 0.75rem/1.5 var(--cfm-sans);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.part + .part {
+  margin-top: 1.5rem;
+}
+
+.offers,
+.practices,
+.sheet {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.art {
+  display: block;
+  margin-bottom: 0.6rem;
+}
+
+.art > img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.offers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.practices > li {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.caption {
+  color: var(--cfm-ink-2);
+  font: 400 0.875rem/1.35 var(--cfm-serif);
+  font-style: italic;
+}
+
+.firstborn {
+  margin: 0.75rem 0 0;
+  color: var(--cfm-ink-2);
+  font: italic 400 1rem/1.4 var(--cfm-serif);
+  text-align: end;
+}
+
+.required {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--cfm-rubric-line);
+}
+
+.practices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.practices > li {
+  justify-items: center;
+  align-content: start;
+  text-align: center;
+}
+
+.practices > li > svg {
+  max-width: 6.5rem;
+}
+
+.practiceLabel {
+  font: 500 1rem/1.3 var(--cfm-serif);
+  color: var(--cfm-ink);
+}
+
+.gloss {
+  color: var(--cfm-ink-2);
+  font: 400 0.8125rem/1.45 var(--cfm-sans);
+}
+
+.practiceLabel .gloss {
+  display: block;
+}
+
+.aside {
+  margin-top: 1rem;
+  color: var(--cfm-ink-2);
+  font-size: 0.875rem;
+}
+
+.aside > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  list-style: none;
+  cursor: pointer;
+}
+
+.aside > p {
+  margin-bottom: 0.25rem;
+}
+
+.note {
+  margin-top: 0.5rem;
+  color: var(--cfm-ink-2);
+  font-size: 0.875rem;
+}
+
+.sheet {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem 0.75rem;
+}
+
+.tile {
+  min-width: 0;
+}
+
+.tile summary {
+  display: grid;
+  gap: 0.4rem;
+  list-style: none;
+  cursor: pointer;
+}
+
+.plate {
+  display: block;
+  padding: 0.4rem;
+  border: 1px solid var(--cfm-rule-strong);
+  border-radius: 0.5rem;
+  background: var(--surface-card);
+}
+
+.tile[data-optional] .plate {
+  border-style: dashed;
+}
+
+.tile summary:hover .plate,
+.tile details[open] .plate {
+  border-color: var(--cfm-rubric);
+}
+
+.tileName {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  font: 500 0.9375rem/1.3 var(--cfm-serif);
+  color: var(--cfm-ink);
+}
+
+.tileName > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.tileName .chevron {
+  align-self: center;
+  width: 0.6rem;
+  flex-basis: 0.6rem;
+}
+
+.number {
+  flex: 0 0 auto;
+  color: var(--cfm-rubric);
+  font: 600 0.9375rem/1.3 var(--cfm-serif);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.tileDetail {
+  padding: 0.35rem 0 0 1.1rem;
+}
+
+.meaning {
+  font: 400 0.9375rem/1.45 var(--cfm-serif);
+  color: var(--cfm-ink);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.75rem;
+  margin-top: 0.3rem;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-top: 1rem;
+  color: var(--cfm-ink-2);
+  font: 400 0.8125rem/1.5 var(--cfm-sans);
+}
+
+.swatch {
+  width: 1.5rem;
+  height: 1rem;
+  border: 1px dashed var(--cfm-rule-strong);
+  border-radius: 0.25rem;
+  background: var(--surface-card);
+}
+
+@container (max-width: 26rem) {
+  .practices {
+    gap: 0.5rem;
+  }
+
+  .practiceLabel {
+    font-size: 0.9375rem;
+  }
+
+  .offers {
+    gap: 0.4rem;
+  }
+
+  .caption {
+    font-size: 0.8125rem;
+  }
+}
+
+@container (min-width: 36rem) {
+  .sheet {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}
