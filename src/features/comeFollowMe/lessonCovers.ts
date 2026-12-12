@@ -49,6 +49,22 @@ export const FALLBACK_COVER: GeneratedCover = {
 };
 
 const LESSON_COVERS: Readonly<Record<string, LessonCover>> = {
+  "2026-12-28": {
+    kind: "generated",
+    src: "/art/browse-newtestament.webp",
+    width: 640,
+    height: 640,
+    focus: "50% 61%",
+    alt: "A wooden fishing boat and nets rest on a lakeshore in the golden light of dawn.",
+  },
+  "2026-12-14": {
+    kind: "generated",
+    src: "/art/browse-oldtestament.webp",
+    width: 640,
+    height: 640,
+    focus: "50% 68%",
+    alt: "A rolled parchment lies beneath an olive tree overlooking a sunlit valley and distant hills.",
+  },
   "2026-12-07": {
     kind: "generated",
     src: "/cfm/covers/zion-dawn.webp",

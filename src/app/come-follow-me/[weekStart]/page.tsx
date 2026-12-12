@@ -5,6 +5,8 @@ import LessonCoverImage, { CoverCredit } from "@/features/comeFollowMe/LessonCov
 import { guideDiagramInserts } from "@/features/comeFollowMe/GuideDiagrams";
 import { getLessonCover, type LessonCover } from "@/features/comeFollowMe/lessonCovers";
 import LessonNoteButton from "@/features/comeFollowMe/LessonNoteButton";
+import { studyHref } from "@/features/comeFollowMe/dailyStudy";
+import { studyWeeks } from "@/features/comeFollowMe/dailyStudy.server";
 import { lessonNoteSource } from "@/features/comeFollowMe/lessons";
 import StudyCompanion, { type CompanionChapter } from "@/features/comeFollowMe/StudyCompanion";
 import type { NoteSource } from "@/features/notes/journal";
@@ -52,17 +54,19 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 function WeekNav({ week }: { week: ComeFollowMeWeek }) {
   const previous = getAdjacentWeek(week, -1);
   const next = getAdjacentWeek(week, 1);
+  const href = (other: ComeFollowMeWeek) => studyWeeks.includes(other.start) && !findGuide(other)
+    ? studyHref(other.start) : `/come-follow-me/${other.start}`;
   return (
     <nav className={styles.weekNav} aria-label="Other weeks">
       {previous ? (
-        <Link href={`/come-follow-me/${previous.start}`} rel="prev">
+        <Link href={href(previous)} rel="prev">
           <span aria-hidden="true">←</span> {previous.block}
         </Link>
       ) : (
         <span />
       )}
       {next ? (
-        <Link href={`/come-follow-me/${next.start}`} rel="next">
+        <Link href={href(next)} rel="next">
           {next.block} <span aria-hidden="true">→</span>
         </Link>
       ) : null}
@@ -79,6 +83,7 @@ function BackLink() {
 }
 
 type HeroProps = {
+  weekStart: string;
   cover: LessonCover;
   /** The quiet line above the title: the week's reading and dates. */
   meta: string[];
@@ -92,7 +97,7 @@ type HeroProps = {
  * The page head: a full-width cover fading into the week's text. The cover's credit (or a
  * generated illustration's provenance) is in the footer, not here; see CoverLine.
  */
-function LessonHero({ cover, meta, title, summary, noteSource }: HeroProps) {
+function LessonHero({ weekStart, cover, meta, title, summary, noteSource }: HeroProps) {
   return (
     <header className={styles.header}>
       <div className={styles.heroArt}>
@@ -107,8 +112,11 @@ function LessonHero({ cover, meta, title, summary, noteSource }: HeroProps) {
         </p>
         <h1 className={styles.title}>{title}</h1>
         {summary ? <p className={styles.summary}>{summary}</p> : null}
-        <div className={`simple-hide ${styles.heroActions}`}>
-          <LessonNoteButton source={noteSource} />
+        <div className={styles.heroActions}>
+          {studyWeeks.includes(weekStart) ? (
+            <Link className={styles.noteAction} href={studyHref(weekStart)}>Daily study</Link>
+          ) : null}
+          <div className="simple-hide"><LessonNoteButton source={noteSource} /></div>
         </div>
       </div>
     </header>
@@ -131,6 +139,7 @@ function NoGuide({ week }: { week: ComeFollowMeWeek }) {
   return (
     <section className={`page-shell ${styles.page}`} data-lesson-page>
       <LessonHero
+        weekStart={week.start}
         cover={cover}
         meta={["Come, Follow Me", formatWeekRange(week)]}
         title={week.block}
@@ -138,7 +147,7 @@ function NoGuide({ week }: { week: ComeFollowMeWeek }) {
       />
       <NoteSourceRegistrar kind={noteSource.kind} label={noteSource.label} href={noteSource.href} />
       <div className={styles.noGuide}>
-        <p>There is no study guide for this week yet. You can still read the assigned scripture.</p>
+        <p>{week.suggestion?.note ?? "Read this week’s scripture"}.</p>
         <ul>
           {ranges.map((range) => (
             <li key={`${range.book}-${range.from}`}>
@@ -183,6 +192,7 @@ export default async function ComeFollowMeWeekPage({ params }: Params) {
   return (
     <section className={`page-shell-wide ${styles.page}`} data-lesson-page>
       <LessonHero
+        weekStart={week.start}
         cover={cover}
         meta={[guide.scripture, guide.dateLabel]}
         title={parsed.title}

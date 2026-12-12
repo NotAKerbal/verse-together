@@ -100,8 +100,11 @@ export const PUBLIC_IMAGES: Record<string, number> = {
   "cfm/art/bloch-gethsemane.webp": require("../../../public/cfm/art/bloch-gethsemane.webp"),
   "cfm/art/isaiah-54-enlarged-tent.webp": require("../../../public/cfm/art/isaiah-54-enlarged-tent.webp"),
   "cfm/art/tissot-good-shepherd.webp": require("../../../public/cfm/art/tissot-good-shepherd.webp"),
+  "cfm/covers/assyrian-siege-relief-1600.webp": require("../../../public/cfm/covers/assyrian-siege-relief-1600.webp"),
+  "cfm/covers/gassel-jonah-plate.webp": require("../../../public/cfm/covers/gassel-jonah-plate.webp"),
   "cfm/covers/jeremiah-potter.webp": require("../../../public/cfm/covers/jeremiah-potter.webp"),
   "cfm/covers/rembrandt-jeremiah.webp": require("../../../public/cfm/covers/rembrandt-jeremiah.webp"),
+  "cfm/covers/riviere-daniels-answer.webp": require("../../../public/cfm/covers/riviere-daniels-answer.webp"),
   "cfm/covers/scripture-landscape.webp": require("../../../public/cfm/covers/scripture-landscape.webp"),
   "cfm/covers/zion-dawn.webp": require("../../../public/cfm/covers/zion-dawn.webp"),
 };

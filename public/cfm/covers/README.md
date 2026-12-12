@@ -44,6 +44,10 @@ Used for the Hosea 1–6; 10–14; Joel week, for its olive trees and terraced f
 
 Used for the Haggai 1–2; Zechariah 1–4; 7–14 week, for its hilltop city of pale stone at dawn (Zechariah 8:3–5). The existing generated asset (1536×1024, 487,524 bytes, SHA-256 `c55f86bdc2b3a8e43e817c43c1f6b465193cdc881fd286d2052407c8ffd715c1`) is reused unchanged: no new generation, AI edits, or new file. It keeps its October 12 entry and gains its own entry with a lesson-specific alt text and CSS focus 100% 45%; the 2.4:1, 16:9, 3:2, 1.35:1, 1:1 and 4:5 crops were checked and keep the city and the large building on its heights in frame (the olive tree is cut at 1:1 and 4:5). It is a devotional landscape, not a reconstruction of Jerusalem or its temple in Haggai's and Zechariah's day: the city walls were not rebuilt until Nehemiah, so the alt text names neither the city nor the building. No people and no depiction of the Savior.
 
+### Library artwork (reused for December 14 and December 28, 2026)
+
+December 14, 2026 uses `/art/browse-oldtestament.webp`, a scroll beneath an olive tree above a valley, and December 28, 2026 uses `/art/browse-newtestament.webp`, an empty fishing boat on a lakeshore. Both are the existing 640×640 Library cards, reused unchanged with lesson-specific alt text and CSS focus. No new generation, AI edits, or new file. Their generation and policy check are recorded in [`public/art/README.md`](../../art/README.md#library-cards-8-files). No people and no depiction of the Savior.
+
 ## Historical painting covers
 
 ### rembrandt-jeremiah.webp

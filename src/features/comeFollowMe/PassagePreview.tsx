@@ -76,7 +76,7 @@ function typesetDashes(text: string): string {
   return text.replace(/--/g, "—");
 }
 
-async function loadChapter(volume: string, book: string, chapter: number, signal: AbortSignal): Promise<Loaded> {
+export async function loadChapter(volume: string, book: string, chapter: number, signal: AbortSignal): Promise<Loaded> {
   const query = new URLSearchParams({ volume, book, chapter: String(chapter) });
   try {
     const response = await fetch(`/api/scriptures/lds-chapter?${query}`, { signal });
