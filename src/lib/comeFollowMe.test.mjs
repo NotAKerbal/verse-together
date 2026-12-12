@@ -71,8 +71,8 @@ test("special weeks have no refs but point somewhere fitting", () => {
   assert.deepEqual(COME_FOLLOW_ME_WEEKS[0].suggestion.ref, ot("genesis", 1));
 });
 
-test("the schedule is 52 contiguous Monday-to-Sunday weeks within each book's chapter count", () => {
-  assert.equal(COME_FOLLOW_ME_WEEKS.length, 52);
+test("both years are contiguous Monday-to-Sunday weeks within each book's chapter count", () => {
+  assert.equal(COME_FOLLOW_ME_WEEKS.length, 104);
   const dayMs = 24 * 60 * 60 * 1000;
   const parse = (key) => {
     const [y, m, d] = key.split("-").map(Number);
@@ -89,7 +89,7 @@ test("the schedule is 52 contiguous Monday-to-Sunday weeks within each book's ch
       assert.equal(Math.round((start - previousEnd) / dayMs), 1, `${week.block} should follow the previous week`);
     }
     for (const ref of week.refs) {
-      const chapters = ref.volume === "pearl" ? { moses: 8, abraham: 5 }[ref.book] : getBibleBookBySlug(ref.book)?.chapters;
+      const chapters = ref.volume === "pearl" ? { moses: 8, abraham: 5, josephsmithmatthew: 1 }[ref.book] : getBibleBookBySlug(ref.book)?.chapters;
       assert.ok(chapters, `${ref.book} should be a known book`);
       assert.ok(1 <= ref.from && ref.from <= ref.to && ref.to <= chapters, `${week.block}: ${ref.book} ${ref.from}–${ref.to}`);
     }
@@ -103,7 +103,26 @@ test("week lookup respects Monday/Sunday boundaries in local time", () => {
   assert.equal(getComeFollowMeWeek(new Date(2026, 0, 5, 0, 0, 0)).block, "Moses 1; Abraham 3");
   assert.equal(getComeFollowMeWeek(new Date(2026, 8, 26)).block, "Isaiah 13–14; 22; 24–30; 35");
   assert.equal(getComeFollowMeWeek(new Date(2026, 11, 27)).block, "Christmas");
-  assert.equal(getComeFollowMeWeek(new Date(2026, 11, 28)), null);
+  assert.equal(getComeFollowMeWeek(new Date(2026, 11, 28)).block, "Matthew 1; Luke 1");
+  assert.equal(getComeFollowMeWeek(new Date(2027, 11, 27)), null);
+});
+
+test("New Testament weeks preserve the assigned books and distinguish seasonal suggestions", () => {
+  const week = (start) => COME_FOLLOW_ME_WEEKS.find((item) => item.start === start);
+  assert.equal(week("2027-03-22").suggestion.ref.book, "john");
+  assert.equal(week("2027-12-20").suggestion.ref.book, "luke");
+  assert.equal(week("2027-12-20").refs.length, 0);
+  assert.deepEqual(week("2027-05-17").refs[0], pearl("josephsmithmatthew", 1));
+  assert.deepEqual(week("2027-11-22").refs.map((ref) => ref.book), ["1john", "2john", "3john", "jude"]);
+  const assigned = new Set();
+  for (const entry of COME_FOLLOW_ME_WEEKS.slice(52)) {
+    for (const ref of entry.refs) {
+      if (ref.volume === "pearl") continue;
+      assert.equal(ref.volume, "newtestament");
+      for (let n = ref.from; n <= ref.to; n++) assigned.add(`${ref.book} ${n}`);
+    }
+  }
+  assert.equal(assigned.size, 260);
 });
 
 test("adjacent weeks step through the schedule and stop at the ends", () => {
@@ -111,7 +130,8 @@ test("adjacent weeks step through the schedule and stop at the ends", () => {
   const last = COME_FOLLOW_ME_WEEKS[COME_FOLLOW_ME_WEEKS.length - 1];
   assert.equal(getAdjacentWeek(first, -1), null);
   assert.equal(getAdjacentWeek(first, 1).block, "Moses 1; Abraham 3");
+  assert.equal(getAdjacentWeek({ ...first }, 1), getAdjacentWeek(first, 1));
   assert.equal(getAdjacentWeek(getAdjacentWeek(first, 1), -1), first);
   assert.equal(getAdjacentWeek(last, 1), null);
-  assert.equal(getAdjacentWeek(last, -1).block, "Malachi");
+  assert.equal(getAdjacentWeek(last, -1).block, "Revelation 15–22");
 });

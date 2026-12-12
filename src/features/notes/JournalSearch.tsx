@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import Link from "next/link";
+import { journalSourceLink } from "../comeFollowMe/studyLinks";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faMagnifyingGlass, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { formatShortDayHeading, isSafeSourceHref } from "./journal";
@@ -141,7 +142,7 @@ export function JournalSearchResults({
                   {content}
                 </button>
               ) : isSafeSourceHref(entry.source.href) ? (
-                <Link href={entry.source.href} className={className}>
+                <Link {...journalSourceLink(entry.source)} className={className}>
                   {content}
                 </Link>
               ) : (

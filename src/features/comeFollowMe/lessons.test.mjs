@@ -199,7 +199,9 @@ test("a scheduled week without a guide is featured as its reading, never as the 
   assert.equal(current.title, "Malachi");
   assert.equal(current.dateLabel, "December 14–20, 2026");
   assert.equal(current.href, "/come-follow-me/2026-12-14");
-  assert.equal(current.cover, FALLBACK_COVER);
+  assert.equal(current.cover.src, "/art/browse-oldtestament.webp");
+  assert.equal(getLessonCover("2026-12-28").src, "/art/browse-newtestament.webp");
+  assert.equal(getLessonCover("2027-01-04"), FALLBACK_COVER);
   assert.deepEqual(
     weekReading(current.week).map((range) => `${range.book} ${range.from}-${range.to}`),
     ["malachi 1-4"]
@@ -215,7 +217,7 @@ test("special weeks fall back to their suggested reading", () => {
 });
 
 test("outside the schedule nothing is called this week", () => {
-  const after = getLessonOverview("2027-02-01", guides);
+  const after = getLessonOverview("2028-02-01", guides);
   assert.equal(after.schedule, "after");
   assert.equal(after.current, null);
   assert.deepEqual(starts(after.previous), ["2026-12-07", "2026-11-30", "2026-11-23", "2026-11-16", "2026-11-09", "2026-11-02", "2026-10-26", "2026-10-19", "2026-10-12", "2026-10-05", "2026-09-28"]);
@@ -240,7 +242,8 @@ test("every published guide has its own cover and study page", () => {
     assert.equal(lesson.href, `/come-follow-me/${guide.startDate}`, guide.slug);
     assert.notEqual(lesson.cover, FALLBACK_COVER, `${guide.slug} needs a cover in lessonCovers.ts`);
   }
-  assert.equal(getLessonForWeek("2027-01-04", guides), null);
+  assert.equal(getLessonForWeek("2027-01-04", guides).scripture, "Matthew 2; Luke 2");
+  assert.equal(getLessonForWeek("2028-01-03", guides), null);
 });
 
 test("covers exist, have alt text, and credit every painting in full", () => {
@@ -254,8 +257,7 @@ test("covers exist, have alt text, and credit every painting in full", () => {
       assert.match(sourceUrl, /^https:\/\//);
       assert.equal(shortCoverCredit(cover), `${artist}, ${title}`);
     } else {
-      // Generated covers are landscapes and objects only: never a person, and never the Savior.
-      assert.match(cover.src, /^\/cfm\/covers\//);
+      assert.match(cover.src, /^\/(?:cfm\/covers\/|art\/browse-(?:old|new)testament\.webp$)/);
       assert.doesNotMatch(cover.alt, /\b(Jesus|Christ|Savior|Saviour|Lord|God|angel|man|woman|person|people|figure)\b/i);
       assert.equal(shortCoverCredit(cover), null);
     }

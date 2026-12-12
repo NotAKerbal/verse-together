@@ -18,6 +18,7 @@ import { usePassagePreview } from "./PassagePreview.tsx";
 import { passageFromLink, type PassageTarget } from "./passagePreview.ts";
 import { readingGroups, verseRangeLabel } from "./scriptureFirst";
 import { useGuideHighlights } from "./useGuideHighlights";
+import { useRememberGuideVerse } from "./useGuidePosition";
 import { useScriptureAnnotations } from "./useScriptureAnnotations";
 import styles from "./studyCompanion.module.css";
 
@@ -93,6 +94,7 @@ export default function StudyCompanion({ introductionHtml, readerHtml, readerSec
   const closingRef = useRef<HTMLDivElement>(null);
   const fallbackRef = useRef<HTMLDivElement>(null);
   const scriptureDocRef = useRef<HTMLDivElement>(null);
+  useRememberGuideVerse(guideId, scriptureDocRef);
   const firstBookRef = useRef<HTMLDivElement>(null);
   const [layerHost, setLayerHost] = useState<HTMLDivElement | null>(null);
   const contentsRef = useRef<ContentsHandle>(null);

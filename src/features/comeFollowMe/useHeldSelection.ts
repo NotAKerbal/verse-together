@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { watchSelectionGesture } from "@/lib/selectionGesture";
+import { suppressNativeSelectionMenu, watchSelectionGesture } from "@/lib/selectionGesture";
 
 /** Touch browsers clear a selection as a tap on the menu begins; keep the menu long enough to take the tap. */
 const MENU_LINGER_MS = 400;
@@ -100,6 +100,10 @@ export function useHeldSelection<T>({ menuRef, contains, read, same }: Options<T
       if (active) hideNow();
       else schedule();
     });
+    const stopSuppressingNativeMenu = suppressNativeSelectionMenu({
+      contains: (node) => latest.current.contains(node),
+      owns: (range) => latest.current.contains(range.commonAncestorContainer) && latest.current.read(range) !== null,
+    });
     const onFocusIn = (event: FocusEvent) => {
       inMenuRef.current = !!menuRef.current?.contains(event.target as Node | null);
       schedule();
@@ -123,6 +127,7 @@ export function useHeldSelection<T>({ menuRef, contains, read, same }: Options<T
     window.addEventListener("resize", schedule);
     return () => {
       stopWatchingGesture();
+      stopSuppressingNativeMenu();
       document.removeEventListener("selectionchange", schedule);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusin", onFocusIn);

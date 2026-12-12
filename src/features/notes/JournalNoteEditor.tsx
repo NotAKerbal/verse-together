@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
+import { journalSourceLink } from "../comeFollowMe/studyLinks";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowRight, faBookOpen, faFeather, faTrashCan, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { DRAFT_FOCUS_TARGET, useInsightBuilder, useNoteOutboxEntry } from "@/features/insights/InsightBuilderProvider";
@@ -34,18 +35,16 @@ const SOURCE_LINK_CLASS =
 const OPEN_SOURCE_CLASS =
   "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[color:var(--foreground-muted)] hover:bg-[color:var(--surface-button-hover)] hover:text-[color:var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-secondary)] lg:h-9 lg:w-9";
 
-/**
- * Where the note came from, named once. With a reading the chip already names the passage, so this is just a way
- * there; without one it is the passage's link, or says the note is personal.
- */
 function NoteSourceLink({ source, compact }: { source: NoteSource | null; compact: boolean }) {
+  const { setSheetOpen } = useInsightBuilder();
   if (!source || !isSafeSourceHref(source.href)) {
     return compact ? null : <span className="text-xs italic text-[color:var(--foreground-muted)]">Personal note</span>;
   }
   const label = `${sourceKindLabel(source)}: ${source.label}`;
+  const link = journalSourceLink(source, () => setSheetOpen(false));
   if (compact) {
     return (
-      <Link href={source.href} aria-label={`Open ${source.label}`} title={`Open ${label}`} className={OPEN_SOURCE_CLASS}>
+      <Link {...link} aria-label={`Open ${source.label}`} title={`Open ${label}`} className={OPEN_SOURCE_CLASS}>
         <FontAwesomeIcon icon={faArrowRight} className="h-3.5 w-3.5" aria-hidden="true" />
       </Link>
     );
@@ -53,7 +52,7 @@ function NoteSourceLink({ source, compact }: { source: NoteSource | null; compac
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-[color:var(--foreground-muted)]">
       From
-      <Link href={source.href} title={label} className={SOURCE_LINK_CLASS}>
+      <Link {...link} title={label} className={SOURCE_LINK_CLASS}>
         <FontAwesomeIcon icon={source.kind === "guide" ? faFeather : faBookOpen} className="h-2.5 w-2.5" aria-hidden="true" />
         {source.label}
       </Link>

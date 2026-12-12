@@ -139,7 +139,7 @@ npm run brand:check      # launcher, splash and store graphics match their vecto
   discard-changes guard. Saved entries autosave after a pause, on blur/background and when leaving; new drafts
   recover after restarting, separately for each owner. Failures and revision conflicts retain the text and offer
   retry/copy choices. Published and archived notes open read-only. Verse notes open their verse.
-- **Come, Follow Me.** The 2026 schedule, this week's lesson (or its reading when no guide is published),
+- **Come, Follow Me.** The 2026 and 2027 schedules, this week's lesson (or its reading when no guide is published),
   coming up and previous lessons with covers and painting credits, and each published guide as the web's
   scripture-first study page: introduction, every assigned verse with "Context for verses …" disclosures and
   full commentary, in-guide scripture links that scroll to the verse, other references that open the reader,

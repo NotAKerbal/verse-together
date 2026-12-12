@@ -6,7 +6,7 @@ const CHAPTER_GUIDE_KEY = /^ai-guide-([a-z]{1,40})-([a-z0-9]{1,40})-(\d{1,3})$/;
 const BOOK_ALIASES: Readonly<Record<string, string>> = { sections: "doctrineandcovenants" };
 
 export const FIRST_LESSON_WEEK = "2025-12-29";
-export const LAST_LESSON_WEEK = "2026-12-21";
+export const LAST_LESSON_WEEK = "2027-12-20";
 export const LESSON_NOTE_LABEL = "Come, Follow Me";
 export const CHAPTER_GUIDE_NOTE_LABEL = "Chapter guide";
 

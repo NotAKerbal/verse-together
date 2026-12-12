@@ -5,10 +5,12 @@ import type { Block, NativeGuide, Run } from "../src/cfm/guideTypes";
 import { getNativeGuide, nativeGuides, PUBLISHED_GUIDES } from "../src/cfm/guides";
 import { getChapter } from "../src/data/scripture";
 import { PUBLIC_IMAGES } from "../src/generated/images";
+import { toAppHref } from "../src/navigation/hrefs";
 import {
   COME_FOLLOW_ME_WEEKS,
   getLessonCover,
   getLessonOverview,
+  lessonNoteSource,
   readingGroups,
   scriptureCatalog,
 } from "../src/shared/web";
@@ -149,24 +151,49 @@ describe("the October 26 guide (Jeremiah 31–33; 36–39; Lamentations 1; 3)", 
 });
 
 describe("lesson schedule", () => {
+  it("opens a synced daily reflection at the selected scripture verse", () => {
+    expect(toAppHref("/browse/oldtestament/zechariah/9?cfmDay=2026-12-12#v-9")).toBe(
+      "/browse/oldtestament/zechariah/9?cfmDay=2026-12-12&verse=9"
+    );
+    expect(toAppHref("/browse/newtestament/matthew/1?cfmDay=2027-01-03&cfmSection=together#v-20")).toBe(
+      "/browse/newtestament/matthew/1?cfmDay=2027-01-03&cfmSection=together&verse=20"
+    );
+  });
+
+  it("opens every available lesson from a synced note including the new calendar", () => {
+    for (const week of COME_FOLLOW_ME_WEEKS) {
+      expect(toAppHref(lessonNoteSource(week.start, week.block).href)).toBe(`/come-follow-me/${week.start}`);
+    }
+  });
+
   it("shows this week's guide and the published guides before it", () => {
     const overview = getLessonOverview("2026-10-27", PUBLISHED_GUIDES);
     expect(overview.current).toMatchObject({ start: "2026-10-26", title: "I Will Turn Their Mourning into Joy", href: "/come-follow-me/2026-10-26" });
     expect(overview.current?.guide?.slug).toBe("2026-10-26-jeremiah-31-33-36-39-lamentations-1-3");
     expect(overview.previous.map((lesson) => lesson.start)).toEqual(["2026-10-19", "2026-10-12", "2026-10-05", "2026-09-28"]);
     expect(overview.previous[0].href).toBe("/come-follow-me/2026-10-19");
-    expect(overview.upcoming).toEqual([]);
+    expect(overview.upcoming[0]).toMatchObject({ start: "2026-11-02", href: "/come-follow-me/2026-11-02" });
+    expect(overview.upcoming.map((lesson) => lesson.start)).toEqual(
+      PUBLISHED_GUIDES.map((guide) => guide.startDate).filter((start) => start > "2026-10-26").sort()
+    );
   });
 
   it("keeps earlier weeks on their own guides and later weeks on the schedule", () => {
     const lastWeek = getLessonOverview("2026-10-20", PUBLISHED_GUIDES);
     expect(lastWeek.current).toMatchObject({ start: "2026-10-19", title: "Before I Formed Thee in the Belly I Knew Thee" });
-    expect(lastWeek.upcoming.map((lesson) => lesson.start)).toEqual(["2026-10-26"]);
-    // Its last day (Sunday) is still this guide's week.
+    expect(lastWeek.upcoming[0].start).toBe("2026-10-26");
     expect(getLessonOverview("2026-11-01", PUBLISHED_GUIDES).current?.start).toBe("2026-10-26");
     const nextWeek = getLessonOverview("2026-11-03", PUBLISHED_GUIDES);
-    expect(nextWeek.current).toMatchObject({ start: "2026-11-02", guide: null });
+    expect(nextWeek.current?.guide?.startDate).toBe("2026-11-02");
     expect(nextWeek.previous[0]).toMatchObject({ start: "2026-10-26", href: "/come-follow-me/2026-10-26" });
+  });
+
+  it("keeps the New Testament assignment through the year boundary even without guides", () => {
+    for (const day of ["2026-12-28", "2027-01-03"]) {
+      expect(getLessonOverview(day, []).current).toMatchObject({
+        start: "2026-12-28", guide: null, title: "Matthew 1; Luke 1", href: "/come-follow-me/2026-12-28",
+      });
+    }
   });
 
   it("has a bundled cover for every scheduled week", () => {

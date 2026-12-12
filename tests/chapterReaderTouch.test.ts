@@ -96,6 +96,7 @@ vi.mock("@/lib/scriptureCatalog", () => ({
 
 vi.mock("@/lib/selectionGesture", () => ({
   watchSelectionGesture: () => () => {},
+  suppressNativeSelectionMenu: () => () => {},
 }));
 
 import { useChapterSelection } from "../src/features/reader/useChapterSelection";

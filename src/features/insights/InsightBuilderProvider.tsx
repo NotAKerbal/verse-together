@@ -12,6 +12,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useAuth } from "@/lib/auth";
+import { ReflectionDrafts } from "@/features/comeFollowMe/reflectionDrafts";
 import type { InsightDraft, InsightDraftSummary, InsightVisibility } from "@/lib/appData";
 import { localDateKey, type JournalNoteDocument, type NoteSource } from "@/features/notes/journal";
 import type { JournalOutbox, OutboxEntry } from "@/features/notes/journalOutbox";
@@ -119,6 +120,8 @@ type InsightBuilderContextValue = {
   registerNoteSource: (source: RegisteredNoteSource) => () => void;
   captureCurrentSource: () => NoteSource | null;
   createJournalNote: (options?: { journalDate?: string; source?: NoteSource | null; revealPanel?: boolean }) => Promise<string | null>;
+  createJournalEntry: ReturnType<typeof useJournalRepository>["createEntry"];
+  reflectionDrafts: ReflectionDrafts;
   journalOutbox: JournalOutbox;
   editorKeyFor: (noteId: string) => string;
   editorFocus: EditorFocusRequest;
@@ -139,6 +142,7 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const { ready: convexReady, loading: authLoading } = useConvexSignedIn();
   const userId = user?.id ?? null;
+  const reflectionDrafts = useMemo(() => new ReflectionDrafts(userId), [userId]);
 
   const pageSource = usePageSource();
   const shell = useNotebookShell();
@@ -417,14 +421,14 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     function onBeforeUnload(event: BeforeUnloadEvent) {
       const unsavedEntry = hasUnsavedEntry();
-      if (!journalOutbox.hasUnsaved() && !unsavedEntry) return;
+      if (!journalOutbox.hasUnsaved() && !unsavedEntry && !reflectionDrafts.hasUnsaved()) return;
       journalOutbox.flushAll();
       event.preventDefault();
       event.returnValue = "";
     }
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [journalOutbox, hasUnsavedEntry]);
+  }, [journalOutbox, hasUnsavedEntry, reflectionDrafts]);
 
   const startEntry = useCallback(
     (defaults: EntryDefaults) => {
@@ -731,6 +735,8 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
       registerNoteSource: pageSource.registerNoteSource,
       captureCurrentSource: pageSource.captureCurrentSource,
       createJournalNote,
+      createJournalEntry: createEntry,
+      reflectionDrafts,
       journalOutbox,
       editorKeyFor,
       editorFocus: shell.editorFocus,
@@ -775,6 +781,8 @@ function InsightBuilderCore({ children }: { children: React.ReactNode }) {
       publishDraft,
       activeNote,
       createJournalNote,
+      createEntry,
+      reflectionDrafts,
       journalOutbox,
       editorKeyFor,
       draftRows,

@@ -30,9 +30,9 @@ export function useSelectionExplore(text: string, clear: () => void, context?: W
   };
 }
 
-type Selection = { word: string; anchor: VerseActionAnchorRect };
+type Selection = { word: string; text: string; anchor: VerseActionAnchorRect };
 function sameSelection(a: Selection, b: Selection) {
-  return a.word === b.word && a.anchor.top === b.anchor.top && a.anchor.left === b.anchor.left &&
+  return a.word === b.word && a.text === b.text && a.anchor.top === b.anchor.top && a.anchor.left === b.anchor.left &&
     a.anchor.width === b.anchor.width && a.anchor.height === b.anchor.height;
 }
 
@@ -46,11 +46,12 @@ function PageSelection({ root, open }: { root: RefObject<HTMLDivElement | null>;
     // These selections already have Explore in their annotation menu. Editable fields and overlays
     // own their selections, so never put page actions over them.
     if (element?.closest('[data-cfm-selection], input, textarea, [contenteditable], dialog, [role="dialog"]')) return null;
-    const word = extractSingleSelectedWord(range.toString());
+    const text = range.toString().trim();
+    const word = extractSingleSelectedWord(text);
     const rect = Array.from(range.getClientRects()).find(rect => rect.width > 0 && rect.height > 0);
     if (!word || !rect) return null;
     const { top, left, right, bottom, width, height } = rect;
-    return { word, anchor: { top, left, right, bottom, width, height } };
+    return { word, text, anchor: { top, left, right, bottom, width, height } };
   }, []);
   const { selection, clear } = useHeldSelection({ menuRef, contains, read, same: sameSelection });
   useLayoutEffect(() => {
@@ -68,8 +69,29 @@ function PageSelection({ root, open }: { root: RefObject<HTMLDivElement | null>;
       <button type="button" onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onClick={() => { clear(); open(selection.word); }}>
         Explore “{selection.word}”
       </button>
+      <CopySelection key={selection.text} text={selection.text} />
       <button type="button" aria-label="Clear selection" onClick={clear}>×</button>
     </div>, document.body,
+  );
+}
+
+function CopySelection({ text }: { text: string }) {
+  const [notice, setNotice] = useState<"idle" | "copied" | "failed">("idle");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice("copied");
+    } catch {
+      setNotice("failed");
+    }
+  };
+  return (
+    <button type="button" onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onClick={() => void copy()}>
+      <span className={styles.copyLabel}>
+        <span aria-hidden="true" className={styles.copyLabelReserve}>Copied</span>
+        <span aria-live="polite">{notice === "copied" ? "Copied" : notice === "failed" ? "Retry" : "Copy"}</span>
+      </span>
+    </button>
   );
 }
 

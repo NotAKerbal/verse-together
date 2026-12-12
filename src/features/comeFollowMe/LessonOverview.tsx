@@ -5,10 +5,14 @@ import AccountControl from "@/components/AccountControl";
 import { useId, useMemo } from "react";
 import { PUBLISHED_GUIDES } from "./guideIndex";
 import LessonChapters from "./LessonChapters";
+import LessonPicker from "./LessonPicker";
 import LessonCoverImage, { CoverCredit } from "./LessonCoverImage";
 import { shortCoverCredit } from "./lessonCovers";
 import { getLessonOverview, weekReading, type Lesson, type ScheduleStatus } from "./lessons";
 import { useTodayKey } from "./useTodayKey";
+import type { DailyStudyPlan } from "./dailyStudy";
+import { studyHref } from "./studyLinks";
+import WeeklyStudy from "./WeeklyStudy";
 import styles from "./lessons.module.css";
 
 function FeaturedLesson({ lesson }: { lesson: Lesson }) {
@@ -52,10 +56,7 @@ function FeaturedLesson({ lesson }: { lesson: Lesson }) {
             <p className={styles.summary}>{guide.summary}</p>
           </>
         ) : (
-          <p className={styles.summary}>
-            {week?.suggestion ? `${week.suggestion.note}. ` : ""}
-            There is no study guide for this week yet. You can still read the assigned scripture.
-          </p>
+          week?.suggestion ? <p className={styles.summary}>{week.suggestion.note}.</p> : null
         )}
         {week && ranges.length > 0 ? (
           <div className={styles.reading}>
@@ -89,7 +90,7 @@ function NoLessonThisWeek({ schedule }: { schedule: ScheduleStatus }) {
   );
 }
 
-function LessonCard({ lesson }: { lesson: Lesson }) {
+function LessonCard({ lesson, daily }: { lesson: Lesson; daily: boolean }) {
   const titleId = useId();
   const credit = shortCoverCredit(lesson.cover);
   const body = (
@@ -113,9 +114,8 @@ function LessonCard({ lesson }: { lesson: Lesson }) {
       </div>
     </>
   );
-  // One link per card, named by its title; the cover, dates, and summary are its description.
   return lesson.href ? (
-    <Link href={lesson.href} className={styles.card} aria-labelledby={titleId} data-tap>
+    <Link href={daily ? studyHref(lesson.start) : lesson.href} prefetch={false} className={styles.card} aria-labelledby={titleId} data-tap>
       {body}
     </Link>
   ) : (
@@ -125,12 +125,12 @@ function LessonCard({ lesson }: { lesson: Lesson }) {
   );
 }
 
-function LessonGrid({ lessons }: { lessons: Lesson[] }) {
+function LessonGrid({ lessons, studyWeeks }: { lessons: Lesson[]; studyWeeks: string[] }) {
   return (
     <ul className={styles.grid}>
       {lessons.map((lesson) => (
         <li key={lesson.start}>
-          <LessonCard lesson={lesson} />
+          <LessonCard lesson={lesson} daily={studyWeeks.includes(lesson.start)} />
         </li>
       ))}
     </ul>
@@ -138,40 +138,44 @@ function LessonGrid({ lessons }: { lessons: Lesson[] }) {
 }
 
 type Props = {
-  /** The server's day, used for the first render; the reader's own day replaces it after hydration. */
   serverToday: string;
+  plans: DailyStudyPlan[];
+  studyWeeks: string[];
 };
 
-export default function LessonOverview({ serverToday }: Props) {
+export default function LessonOverview({ serverToday, plans, studyWeeks }: Props) {
   const today = useTodayKey(serverToday) ?? serverToday;
   const overview = useMemo(() => getLessonOverview(today, PUBLISHED_GUIDES), [today]);
+  const plan = plans.find((entry) => entry.start === overview.current?.start);
   const hasPaintings = [overview.current, ...overview.previous, ...overview.upcoming].some(
     (lesson) => lesson?.cover.kind === "painting"
   );
 
   return (
     <>
-      <section className={styles.section} aria-labelledby="cfm-this-week">
-        <div className={styles.sectionHeader}>
-          <h2 id="cfm-this-week" className={styles.sectionHeading}>
-            This week
-          </h2>
-          {/* Phones have no app header; the account sits at the page's top right, as on Notes. */}
-          <AccountControl variant="page" />
-        </div>
-        {overview.current ? (
-          <FeaturedLesson key={overview.current.start} lesson={overview.current} />
-        ) : (
-          <NoLessonThisWeek schedule={overview.schedule} />
-        )}
-      </section>
+      {plan && overview.current ? (
+        <WeeklyStudy key={plan.start} plan={plan} lesson={overview.current} studyWeeks={studyWeeks} homeToday={today} />
+      ) : (
+        <section className={styles.section} aria-labelledby="cfm-this-week">
+          <div className={styles.sectionHeader}>
+            <h2 id="cfm-this-week" className={styles.sectionHeading}>This week</h2>
+            <LessonPicker studyWeeks={studyWeeks} />
+            <AccountControl variant="page" />
+          </div>
+          {overview.current ? (
+            <FeaturedLesson key={overview.current.start} lesson={overview.current} />
+          ) : (
+            <NoLessonThisWeek schedule={overview.schedule} />
+          )}
+        </section>
+      )}
 
       {overview.upcoming.length > 0 ? (
         <section className={styles.section} aria-labelledby="cfm-upcoming">
           <h2 id="cfm-upcoming" className={styles.sectionHeading}>
             Coming up
           </h2>
-          <LessonGrid lessons={overview.upcoming} />
+          <LessonGrid lessons={overview.upcoming} studyWeeks={studyWeeks} />
         </section>
       ) : null}
 
@@ -180,14 +184,14 @@ export default function LessonOverview({ serverToday }: Props) {
           <h2 id="cfm-previous" className={styles.sectionHeading}>
             Previous lessons
           </h2>
-          <LessonGrid lessons={overview.previous} />
+          <LessonGrid lessons={overview.previous} studyWeeks={studyWeeks} />
         </section>
       ) : null}
 
       <p className={styles.footnote}>
         Landscape and still-life covers are illustrations generated with AI and show no people.
         {hasPaintings
-          ? " Paintings of the Savior are historical public-domain works, credited on each cover and in full on each lesson."
+          ? " Historical artworks are in the public domain. Artist and source credits appear on each lesson."
           : ""}
       </p>
     </>

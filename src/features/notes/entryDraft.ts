@@ -4,6 +4,7 @@
 // was lost names the same entry. Pure functions; the provider holds the draft so it survives closing the panel.
 
 import { isSafeSourceHref, localDateKey, newRequestId, type NoteSource } from "./journal";
+import { studySourceHref } from "../comeFollowMe/studyLinks";
 
 export type EntryDraft = {
   requestId: string;
@@ -75,21 +76,19 @@ export function restartEntryDraft(draft: EntryDraft, defaults: EntryDefaults): E
   return { ...next, requestId: draft.requestId };
 }
 
-/**
- * An untouched draft follows the page in view (navigating with the panel open), keeping a reading choice the page
- * made; one with content, or a reading the person chose, stays put. The same page with another query or hash is
- * not a move. A draft linked to the page at `pathname` itself also stays: a note started from a Come, Follow Me
- * lesson keeps the lesson rather than following the chapter being read on it.
- */
 export function followEntrySource(draft: EntryDraft, source: NoteSource | null, pathname?: string): EntryDraft {
   if (!isPristineEntry(draft) || !source) return draft;
   if (draft.source && sourcePage(draft.source) === sourcePage(source)) return draft;
-  if (draft.source && pathname !== undefined && draft.source.href.split(/[?#]/)[0] === pathname) return draft;
+  if (draft.source && pathname !== undefined && sourcePath(draft.source) === pathname) return draft;
   return { ...draft, source };
 }
 
+function sourcePath(source: NoteSource): string {
+  return studySourceHref(source) ?? source.href.split(/[?#]/)[0];
+}
+
 function sourcePage(source: NoteSource): string {
-  return `${source.kind}|${source.href.split(/[?#]/)[0]}`;
+  return `${source.kind}|${sourcePath(source)}`;
 }
 
 type PageEntry = {

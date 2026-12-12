@@ -16,7 +16,7 @@ describe("guide note links", () => {
     expect(weeks.at(-1)).toBe(LAST_LESSON_WEEK);
     for (const week of weeks) expect(guideNoteLink(week)?.href).toBe(`/come-follow-me/${week}`);
     expect(guideNoteLink("2026-10-20")).toBeNull();
-    expect(guideNoteLink("2027-01-04")).toBeNull();
+    expect(guideNoteLink("2027-12-27")).toBeNull();
   });
 
   test("chapter guide links use the same rule as the chapter guide page", () => {

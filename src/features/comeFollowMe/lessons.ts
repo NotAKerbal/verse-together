@@ -1,7 +1,8 @@
 // Which Come, Follow Me lessons to show, and where, for a given local day. Pure and client-safe; the
 // guide list is passed in so tests can supply their own (see lessonIndex.ts for the published one).
 
-import { COME_FOLLOW_ME_WEEKS, type ChapterRange, type ComeFollowMeWeek } from "../../lib/comeFollowMe.ts";
+import { COME_FOLLOW_ME_WEEKS, getComeFollowMeWeekByStart, type ChapterRange, type ComeFollowMeWeek } from "../../lib/comeFollowMe.ts";
+import { toScriptureVolumeUrlSlug } from "../../lib/scriptureVolumes.ts";
 import type { NoteSource } from "../notes/journal.ts";
 import { getLessonCover, type LessonCover } from "./lessonCovers.ts";
 
@@ -61,11 +62,18 @@ export function lessonHref(weekStart: string): string {
   return `/come-follow-me/${weekStart}`;
 }
 
-/**
- * What a note or reading logged from a lesson page is linked to: the lesson's own page, whether or not the week has
- * a study guide yet. `label` names it in the journal: the guide's scripture and title, else the scheduled block.
- */
-export function lessonNoteSource(weekStart: string, label: string): NoteSource & { kind: "guide" } {
+const LAST_WEEK_IN_RELEASED_APPS = "2026-12-21";
+
+export function lessonNoteSource(weekStart: string, label: string): NoteSource {
+  const week = weekStart > LAST_WEEK_IN_RELEASED_APPS ? getComeFollowMeWeekByStart(weekStart) : null;
+  const first = week && weekReading(week)[0];
+  if (first) {
+    const { volume, book, from: chapter } = first;
+    return {
+      kind: "scripture", label, volume, book, chapter,
+      href: `/browse/${toScriptureVolumeUrlSlug(volume)}/${book}/${chapter}?cfmWeek=${weekStart}`,
+    };
+  }
   return { kind: "guide", label, href: lessonHref(weekStart) };
 }
 

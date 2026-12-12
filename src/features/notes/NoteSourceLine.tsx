@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { journalSourceLink } from "../comeFollowMe/studyLinks";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBookOpen, faFeather, faUser } from "@fortawesome/free-solid-svg-icons";
 import { formatTime, isSafeSourceHref, sourceKindLabel, type NoteSource } from "./journal";
@@ -32,7 +33,7 @@ export function NoteSourceLine({
         <>
           <span>from</span>
           <Link
-            href={source.href}
+            {...journalSourceLink(source)}
             className={`${raiseLink ? "relative z-[1] " : ""}inline-flex min-w-0 items-center gap-1 font-semibold wrap-anywhere text-[color:var(--ink)] underline decoration-[color:var(--rule-strong)] underline-offset-2 hover:decoration-[color:var(--accent-rubric)]`}
             title={`${sourceKindLabel(source)}: ${source.label}`}
           >

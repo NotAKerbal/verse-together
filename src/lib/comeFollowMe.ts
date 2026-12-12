@@ -22,18 +22,27 @@ export type ComeFollowMeWeek = {
 const PEARL_BOOKS: Record<string, { chapters: number }> = {
   moses: { chapters: 8 },
   abraham: { chapters: 5 },
+  josephsmithmatthew: { chapters: 1 },
 };
 
 const SPECIAL_WEEKS: Record<string, { ref: ChapterRange; note: string }> = {
-  "Introduction to the Old Testament": {
+  "2025-12-29": {
     ref: { volume: "oldtestament", book: "genesis", from: 1, to: 1 },
     note: "Start at the beginning",
   },
-  Easter: {
+  "2026-03-30": {
     ref: { volume: "oldtestament", book: "isaiah", from: 53, to: 53 },
     note: "Read about the Savior",
   },
-  Christmas: {
+  "2027-03-22": {
+    ref: { volume: "newtestament", book: "john", from: 20, to: 20 },
+    note: "Read about the Resurrection",
+  },
+  "2027-12-20": {
+    ref: { volume: "newtestament", book: "luke", from: 2, to: 2 },
+    note: "Read about the birth of Jesus Christ",
+  },
+  "2026-12-21": {
     ref: { volume: "oldtestament", book: "isaiah", from: 9, to: 9 },
     note: "Read about the Savior",
   },
@@ -95,14 +104,69 @@ const SCHEDULE_2026: ReadonlyArray<readonly [string, string, string]> = [
   ["2026-12-21", "2026-12-27", "Christmas"],
 ];
 
+const SCHEDULE_2027: ReadonlyArray<readonly [string, string, string]> = [
+  ["2026-12-28", "2027-01-03", "Matthew 1; Luke 1"],
+  ["2027-01-04", "2027-01-10", "Matthew 2; Luke 2"],
+  ["2027-01-11", "2027-01-17", "John 1"],
+  ["2027-01-18", "2027-01-24", "Matthew 3; Mark 1; Luke 3"],
+  ["2027-01-25", "2027-01-31", "Matthew 4; Luke 4–5"],
+  ["2027-02-01", "2027-02-07", "John 2–4"],
+  ["2027-02-08", "2027-02-14", "Matthew 5; Luke 6"],
+  ["2027-02-15", "2027-02-21", "Matthew 6–7"],
+  ["2027-02-22", "2027-02-28", "Matthew 8; Mark 2–4; Luke 7"],
+  ["2027-03-01", "2027-03-07", "Matthew 9–10; Mark 5; Luke 9"],
+  ["2027-03-08", "2027-03-14", "Matthew 11–12; Luke 11"],
+  ["2027-03-15", "2027-03-21", "Matthew 13; Luke 8; 13"],
+  ["2027-03-22", "2027-03-28", "Easter Week"],
+  ["2027-03-29", "2027-04-04", "Matthew 14; Mark 6; John 5–6"],
+  ["2027-04-05", "2027-04-11", "Matthew 15–17; Mark 7–9"],
+  ["2027-04-12", "2027-04-18", "Matthew 18; Luke 10"],
+  ["2027-04-19", "2027-04-25", "John 7–10"],
+  ["2027-04-26", "2027-05-02", "Luke 12–17; John 11"],
+  ["2027-05-03", "2027-05-09", "Matthew 19–20; Mark 10; Luke 18"],
+  ["2027-05-10", "2027-05-16", "Matthew 21–23; Mark 11; Luke 19–20; John 12"],
+  ["2027-05-17", "2027-05-23", "Joseph Smith—Matthew 1; Matthew 24–25; Mark 12–13; Luke 21"],
+  ["2027-05-24", "2027-05-30", "Matthew 26; Mark 14; John 13"],
+  ["2027-05-31", "2027-06-06", "John 14–17"],
+  ["2027-06-07", "2027-06-13", "Luke 22; John 18"],
+  ["2027-06-14", "2027-06-20", "Matthew 27; Mark 15; Luke 23; John 19"],
+  ["2027-06-21", "2027-06-27", "Matthew 28; Mark 16; Luke 24; John 20–21"],
+  ["2027-06-28", "2027-07-04", "Acts 1–5"],
+  ["2027-07-05", "2027-07-11", "Acts 6–9"],
+  ["2027-07-12", "2027-07-18", "Acts 10–15"],
+  ["2027-07-19", "2027-07-25", "Acts 16–21"],
+  ["2027-07-26", "2027-08-01", "Acts 22–28"],
+  ["2027-08-02", "2027-08-08", "Romans 1–6"],
+  ["2027-08-09", "2027-08-15", "Romans 7–16"],
+  ["2027-08-16", "2027-08-22", "1 Corinthians 1–7"],
+  ["2027-08-23", "2027-08-29", "1 Corinthians 8–13"],
+  ["2027-08-30", "2027-09-05", "1 Corinthians 14–16"],
+  ["2027-09-06", "2027-09-12", "2 Corinthians 1–7"],
+  ["2027-09-13", "2027-09-19", "2 Corinthians 8–13"],
+  ["2027-09-20", "2027-09-26", "Galatians"],
+  ["2027-09-27", "2027-10-03", "Ephesians"],
+  ["2027-10-04", "2027-10-10", "Philippians; Colossians"],
+  ["2027-10-11", "2027-10-17", "1 Thessalonians; 2 Thessalonians"],
+  ["2027-10-18", "2027-10-24", "1 Timothy; 2 Timothy; Titus; Philemon"],
+  ["2027-10-25", "2027-10-31", "Hebrews 1–6"],
+  ["2027-11-01", "2027-11-07", "Hebrews 7–13"],
+  ["2027-11-08", "2027-11-14", "James"],
+  ["2027-11-15", "2027-11-21", "1 Peter; 2 Peter"],
+  ["2027-11-22", "2027-11-28", "1 John; 2 John; 3 John; Jude"],
+  ["2027-11-29", "2027-12-05", "Revelation 1–5"],
+  ["2027-12-06", "2027-12-12", "Revelation 6–14"],
+  ["2027-12-13", "2027-12-19", "Revelation 15–22"],
+  ["2027-12-20", "2027-12-26", "Christmas"],
+];
+
 type BookInfo = { volume: string; book: string; chapters: number };
 
 function lookupBook(name: string): BookInfo {
-  const slug = name.toLowerCase().replace(/\s+/g, "");
+  const slug = name.toLowerCase().replace(/[\s—]+/g, "");
   const pearl = PEARL_BOOKS[slug];
   if (pearl) return { volume: "pearl", book: slug, chapters: pearl.chapters };
   const bible = getBibleBookBySlug(slug);
-  if (bible && bible.testament === "old") return { volume: "oldtestament", book: slug, chapters: bible.chapters };
+  if (bible) return { volume: bible.testament === "old" ? "oldtestament" : "newtestament", book: slug, chapters: bible.chapters };
   throw new Error(`Come, Follow Me: unknown book "${name}"`);
 }
 
@@ -115,7 +179,7 @@ function expandRangeEnd(from: number, to: number): number {
   return Number(fromDigits.slice(0, fromDigits.length - toDigits.length) + toDigits);
 }
 
-const PART_PATTERN = /^(?:([123]?\s*[A-Za-z][A-Za-z ]*?))?\s*(?:(\d+)(?:\s*[–—-]\s*(\d+))?)?$/;
+const PART_PATTERN = /^(?:([123]?\s*[A-Za-z][A-Za-z —]*?))?\s*(?:(\d+)(?:\s*[–—-]\s*(\d+))?)?$/;
 
 /**
  * Expands a block like "Exodus 19–20; 24; 31–34" or "Ruth; 1 Samuel 1–7".
@@ -143,8 +207,8 @@ export function parseBlock(block: string): ChapterRange[] {
   return refs;
 }
 
-export const COME_FOLLOW_ME_WEEKS: ReadonlyArray<ComeFollowMeWeek> = SCHEDULE_2026.map(([start, end, block]) => {
-  const special = SPECIAL_WEEKS[block];
+export const COME_FOLLOW_ME_WEEKS: ReadonlyArray<ComeFollowMeWeek> = [...SCHEDULE_2026, ...SCHEDULE_2027].map(([start, end, block]) => {
+  const special = SPECIAL_WEEKS[start];
   return {
     start,
     end,
@@ -161,7 +225,6 @@ export function toLocalDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-/** The week containing `date` (local time), or null outside the 2026 schedule. */
 export function getComeFollowMeWeek(date: Date): ComeFollowMeWeek | null {
   const key = toLocalDateKey(date);
   return COME_FOLLOW_ME_WEEKS.find((week) => week.start <= key && key <= week.end) ?? null;
@@ -174,7 +237,7 @@ export function getComeFollowMeWeekByStart(start: string): ComeFollowMeWeek | nu
 
 /** The week `delta` steps away, or null past either end of the schedule. */
 export function getAdjacentWeek(week: ComeFollowMeWeek, delta: 1 | -1): ComeFollowMeWeek | null {
-  const index = COME_FOLLOW_ME_WEEKS.indexOf(week);
+  const index = COME_FOLLOW_ME_WEEKS.findIndex((item) => item.start === week.start);
   if (index < 0) return null;
   return COME_FOLLOW_ME_WEEKS[index + delta] ?? null;
 }

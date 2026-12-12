@@ -5,6 +5,61 @@
   },
   "releases": [
     {
+      "version": "2.29.0",
+      "date": "2026-12-12",
+      "title": "Daily study for Come, Follow Me",
+      "items": [
+        {
+          "kind": "new",
+          "text": "Come, Follow Me now has 98 daily studies from September 28, 2026 through January 3, 2027. Choose a day, read a short passage and save your reflection to your Journal. The daily selections, questions and activities were prepared with AI.",
+          "screenshot": {
+            "src": "/release-notes/2.29.0-daily-study.webp",
+            "width": 1600,
+            "height": 1274,
+            "alt": "The December 12 study shows Zechariah 9:9–10 beside a question about the King who comes riding a donkey, with a place to write and save a reflection.",
+            "caption": "Choose a day at the top of the lesson. You can save a reflection on this device even when you’re signed out."
+          }
+        },
+        {
+          "kind": "new",
+          "text": "Choose Compare to read a related passage without leaving the day’s study. On a wide screen the two passages appear side by side.",
+          "screenshot": {
+            "src": "/release-notes/2.29.0-compare-passages.webp",
+            "width": 1600,
+            "height": 729,
+            "alt": "The December 22 study shows Isaiah 9:6–7 and Luke 1:31–33 in two columns under the title Unto us a child is born.",
+            "caption": "In the Christmas lesson, compare Isaiah’s prophecy with the angel’s words to Mary."
+          }
+        },
+        {
+          "kind": "new",
+          "text": "My week gathers your Journal entries, highlights and underlines for the lesson. Open Family & class for an activity with children and a question to discuss together.",
+          "screenshot": {
+            "src": "/release-notes/2.29.0-family-class.webp",
+            "width": 1600,
+            "height": 518,
+            "alt": "The Family & class tab pairs an activity about Jesus entering Jerusalem with a discussion of Zechariah’s words about small things.",
+            "caption": "Open a scripture reference to read the verses together, then return to the activity or discussion."
+          }
+        },
+        {
+          "kind": "improved",
+          "text": "The weekly reading calendar now runs through 2027. In Daily study, select the date to jump to another week. If you’ve been reading the full guide in this browser, choose Continue at to return to your verse."
+        },
+        {
+          "kind": "improved",
+          "text": "The menu for a word in a lesson’s introduction now includes Copy alongside Explore. In Chrome on Android, the browser’s Copy and Share toolbar no longer covers Verse Together’s selection menu in chapters and lessons.",
+          "screenshot": {
+            "src": "/release-notes/2.29.0-copy-word.webp",
+            "width": 1512,
+            "height": 518,
+            "alt": "The word rebuilding is selected in the introduction to Holiness unto the Lord. The menu offers Explore and Copy.",
+            "caption": "Select a word in the introduction to copy it or explore its meaning."
+          }
+        }
+      ]
+    },
+    {
       "version": "2.28.0",
       "date": "2026-12-06",
       "title": "Install the app",

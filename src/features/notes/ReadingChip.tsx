@@ -5,6 +5,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faChevronDown } from "@fortawesome/free-solid-svg-icons";
 import { scriptureCatalog } from "../../lib/scriptureCatalog";
 import type { NoteSource } from "./journal";
+import { chapterSource, readingSource } from "./readingSource";
 
 export type ReadingOption = {
   source: NoteSource;
@@ -21,15 +22,6 @@ const INPUT_CLASS =
   "block h-11 w-full min-w-0 rounded-lg border-2 border-[color:var(--surface-border)] bg-transparent px-2 text-base lg:h-9 lg:text-sm";
 const BUTTON_CLASS =
   "inline-flex h-11 items-center rounded-full px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-secondary)] disabled:opacity-50 lg:h-9 lg:px-3 lg:text-xs";
-
-/** The whole chapter a scripture source points into. */
-function chapterSource(source: NoteSource): NoteSource {
-  if (source.kind !== "scripture" || source.verseStart === undefined) return source;
-  const chapter = { ...source };
-  delete chapter.verseStart;
-  delete chapter.verseEnd;
-  return { ...chapter, label: source.label.replace(/:\d+(?:[-–]\d+)?$/, ""), href: source.href.split("#")[0] };
-}
 
 function chapterKey(source: NoteSource) {
   const chapter = chapterSource(source);
@@ -111,8 +103,8 @@ export default function ReadingChip({
   }
 
   async function save(remove = false) {
-    if (busy.current || !whole) return;
-    let next = whole;
+    if (busy.current || !whole || !source) return;
+    let next = readingSource(source);
     if (!remove && part && scripture) {
       const first = Number(start);
       const last = Number(end);
@@ -120,13 +112,7 @@ export default function ReadingChip({
         setError(verseCount ? `Choose verses between 1 and ${verseCount}, in order.` : "Choose a valid verse range, in order.");
         return;
       }
-      next = {
-        ...whole,
-        label: `${whole.label}:${first}${last === first ? "" : `-${last}`}`.slice(0, 200),
-        href: `${whole.href}#v-${first}`,
-        verseStart: first,
-        verseEnd: last,
-      };
+      next = readingSource(source, first, last);
     }
     if (!remove && !JOURNAL_DATE.test(date)) {
       setError("Choose the day you read it.");
