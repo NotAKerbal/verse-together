@@ -827,8 +827,10 @@ mod tests {
         assert_eq!(current.title, "I Will Turn Their Mourning into Joy");
         assert_eq!(o.previous.len(), 4);
         assert_eq!(o.previous[0].start, "2026-10-19");
-        // A scheduled week without a guide is its reading, not an older guide.
-        let later = overview("2026-11-03", guides(), &weeks).current.unwrap();
+        let october_guide = current.guide.unwrap();
+        let later = overview("2026-11-03", &[october_guide], &weeks)
+            .current
+            .unwrap();
         assert!(later.guide.is_none());
         assert_eq!(later.title, "Ezekiel 1–3; 33–34; 36–37; 47");
         assert_eq!(
@@ -842,7 +844,11 @@ mod tests {
     }
     #[test]
     fn embedded_guides_match_their_published_checksums() {
-        assert_eq!(guides().len(), 5);
+        let published: Vec<Guide> =
+            serde_json::from_str(include_str!("../../content/cfm/guides.json")).unwrap();
+        assert!(!published.is_empty());
+        assert_eq!(guides(), published.as_slice());
+        assert_eq!(GUIDE_FILES.len(), published.len());
         for guide in guides() {
             let content = guide_content(&guide.slug).expect("guide text");
             let digest = sha2::Sha256::digest(content.as_bytes());

@@ -2640,20 +2640,23 @@ mod tests {
         send(&mut app, BuilderMsg::DateEnter);
         assert_eq!(form(&app).0, "2026-12-09");
         assert!(app.plans.builder.as_ref().unwrap().date.is_none());
-        // A finish date before the start can't be chosen from the calendar.
+        let minimum = model::today() + chrono::Days::new(7);
+        send(
+            &mut app,
+            BuilderMsg::DateText(DateTarget::Start, model::date_key(minimum)),
+        );
         send(&mut app, BuilderMsg::Driver(Driver::FinishBy));
         send(&mut app, BuilderMsg::DateOpen(DateTarget::Finish));
-        assert_eq!(
-            d(&app).focus.to_string(),
-            "2026-12-09",
-            "opens on its minimum"
-        );
+        assert_eq!(d(&app).focus, minimum, "opens on its minimum");
         send(&mut app, BuilderMsg::DateFocus(-3));
         send(&mut app, BuilderMsg::DateEnter);
         assert_eq!(form(&app).1, "");
         send(&mut app, BuilderMsg::DateFocus(10));
         send(&mut app, BuilderMsg::DateEnter);
-        assert_eq!(form(&app).1, "2026-12-16");
+        assert_eq!(
+            form(&app).1,
+            model::date_key(minimum + chrono::Days::new(7))
+        );
         // Clear empties the field.
         send(&mut app, BuilderMsg::DateOpen(DateTarget::Finish));
         send(&mut app, BuilderMsg::DatePick(DateTarget::Finish, None));
