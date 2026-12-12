@@ -446,8 +446,8 @@ impl App {
                         self.set_screen(Screen::Journal);
                         self.popover = None;
                         self.focus = false;
-                        self.reload_journal();
                         self.open_note(note, None);
+                        self.reload_journal();
                     }
                     Some(None) => {
                         // Deleted or moved by a sync since the chapter was read.

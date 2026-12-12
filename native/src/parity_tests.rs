@@ -841,10 +841,12 @@ fn published_notes_open_read_only_everywhere_and_text_typed_as_one_is_published_
     };
     let published = id_of(&app, "Shared covenant");
 
-    // The verse's "Note" link opens it read-only, as the website's journal shows a published note.
+    app.journal.day = "2026-12-12".into();
+    app.journal.month = crate::journal::month_of(&app.journal.day);
     let _ = app.update(Message::Navigate(jeremiah.clone(), None));
     let _ = app.update(Message::NoteLinks(note_links::NoteLinkMsg::Marker(3)));
     assert_eq!(app.screen, Screen::Journal);
+    assert_eq!(app.journal.day, published.journal_date);
     let open = app.journal.open.as_ref().unwrap();
     assert_eq!(open.note.id, published.id);
     assert!(open.read_only() && !open.can_delete());
