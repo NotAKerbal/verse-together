@@ -33,13 +33,13 @@ export function StudyNote({ note }: { note: InsightDraftSummary }) {
   );
 }
 
-type Props = { start: string; day: StudyDay; notes: InsightDraftSummary[] };
+type Props = { day: StudyDay; notes: InsightDraftSummary[] };
 
-export default function StudyReflection({ start, day, notes }: Props) {
+export default function StudyReflection({ day, notes }: Props) {
   const { user, ready, loading } = useConvexSignedIn();
   const { error, pendingDeletion, authUser } = useAuth();
   const { createJournalEntry, draftsLoaded, reflectionDrafts } = useInsightBuilder();
-  const source = reflectionSource(start, day);
+  const source = reflectionSource(day);
   const { date } = day;
   const draft = useSyncExternalStore(reflectionDrafts.subscribe, () => reflectionDrafts.get(date), () => undefined);
   const saved = draft?.status === "saved" && notes.some((note) => note.id === draft.id);

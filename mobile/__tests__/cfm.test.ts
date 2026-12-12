@@ -5,6 +5,7 @@ import type { Block, NativeGuide, Run } from "../src/cfm/guideTypes";
 import { getNativeGuide, nativeGuides, PUBLISHED_GUIDES } from "../src/cfm/guides";
 import { getChapter } from "../src/data/scripture";
 import { PUBLIC_IMAGES } from "../src/generated/images";
+import { toAppHref } from "../src/navigation/hrefs";
 import {
   COME_FOLLOW_ME_WEEKS,
   getLessonCover,
@@ -149,6 +150,12 @@ describe("the October 26 guide (Jeremiah 31–33; 36–39; Lamentations 1; 3)", 
 });
 
 describe("lesson schedule", () => {
+  it("opens a synced daily reflection at the selected scripture verse", () => {
+    expect(toAppHref("/browse/oldtestament/zechariah/9?cfmDay=2026-12-12#v-9")).toBe(
+      "/browse/oldtestament/zechariah/9?cfmDay=2026-12-12&verse=9"
+    );
+  });
+
   it("shows this week's guide and the published guides before it", () => {
     const overview = getLessonOverview("2026-10-27", PUBLISHED_GUIDES);
     expect(overview.current).toMatchObject({ start: "2026-10-26", title: "I Will Turn Their Mourning into Joy", href: "/come-follow-me/2026-10-26" });

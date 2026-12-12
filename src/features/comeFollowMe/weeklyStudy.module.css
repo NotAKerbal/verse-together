@@ -76,6 +76,23 @@
   max-width: calc(100% + 1.45rem);
 }
 
+.chooseWeek {
+  display: inline-flex;
+  min-width: 0;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.chooseWeek button {
+  color: var(--foreground);
+  font: 650 0.85rem/1.2 var(--font-dm-sans), system-ui, sans-serif;
+  text-transform: none;
+  text-decoration: underline;
+  text-underline-offset: 0.15rem;
+  letter-spacing: normal;
+  min-height: 2.75rem;
+}
+
 .picker {
   position: relative;
   display: inline-flex;

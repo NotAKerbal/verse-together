@@ -18,7 +18,7 @@ import { notesForStudy, reflectionSource, studyHash, studyHref, studyLocation, t
 import LessonChapters from "./LessonChapters";
 import LessonPicker from "./LessonPicker";
 import LessonCoverImage, { CoverCredit } from "./LessonCoverImage";
-import { lessonHref, weekReading, type Lesson } from "./lessons";
+import { lessonHref, lessonNoteSource, weekReading, type Lesson } from "./lessons";
 import StudyReflection from "./StudyReflection";
 import StudyTogether from "./StudyTogether";
 import WeekNotebook from "./WeekNotebook";
@@ -79,10 +79,7 @@ export default function WeeklyStudy({ lesson, plan, studyWeeks, homeToday }: Pro
   const readings = useMemo(() => lesson.week ? weekReading(lesson.week) : [], [lesson.week]);
   const position = useGuidePosition(start, readings);
   const notes = useMemo(() => loading ? [] : notesForStudy(drafts, plan, readings), [drafts, loading, plan, readings]);
-  const source = section === "daily" ? reflectionSource(start, day) : {
-    kind: "guide" as const, label: lesson.title,
-    href: studyHref(start) + studyHash(day.date, section),
-  };
+  const source = section === "daily" ? reflectionSource(day) : lessonNoteSource(start, lesson.title);
   const { week, cover, guide } = lesson;
   if (!week) return null;
   const current = today && week.start <= today && today <= week.end;
@@ -92,7 +89,7 @@ export default function WeeklyStudy({ lesson, plan, studyWeeks, homeToday }: Pro
     : `${getChapterHref(day.read)}#v-${day.read.first}`;
   return (
     <div className={styles.week}>
-      <NoteSourceRegistrar kind={source.kind} href={source.href} label={source.label} />
+      <NoteSourceRegistrar {...source} />
       <header className={styles.hero}>
         <div className={styles.landscape}>
           <LessonCoverImage cover={cover} className={styles.art} priority />
@@ -138,10 +135,12 @@ export default function WeeklyStudy({ lesson, plan, studyWeeks, homeToday }: Pro
 
       <div hidden={section !== "daily"} className={styles.daily}>
         <nav className={styles.days} aria-label="Choose a study day">
-          {days.map(({ date }) => {
+          {days.map((entry) => {
+            const { date } = entry;
             const number = dateFromKey(date);
             const label = number.toLocaleDateString("en-US", { month: "long", day: "numeric", weekday: "long" });
-            const hasNote = !simple && notes.some((note) => note.source?.href === studyHref(start, date));
+            const href = reflectionSource(entry).href;
+            const hasNote = !simple && notes.some((note) => note.source?.href === href);
             return (
               <a key={date} href={`#day-${date}`} aria-current={date === day.date ? "date" : undefined}
                 data-today={today === date} aria-label={`${label}${today === date ? ", today" : ""}${hasNote ? ", reflection saved" : ""}`}
@@ -172,7 +171,7 @@ export default function WeeklyStudy({ lesson, plan, studyWeeks, homeToday }: Pro
             </Link>
           </div>
           {compare ? <div className={styles.secondary}><DailyPassage passage={day.compare} key={day.compare.label} /></div> : null}
-          <StudyReflection key={user?.id ?? "device"} start={start} day={day} notes={notes} />
+          <StudyReflection key={user?.id ?? "device"} day={day} notes={notes} />
         </div>
       </div>
 

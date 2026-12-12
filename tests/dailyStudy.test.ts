@@ -5,7 +5,7 @@ import { getComeFollowMeWeekByStart } from "../src/lib/comeFollowMe";
 import { scriptureCatalog } from "../src/lib/scriptureCatalog";
 import type { InsightDraftSummary, NoteSource } from "../src/lib/appData";
 import {
-  dayKey, guidePosition, notesForStudy, reflectionSource, studyHash, studyHref,
+  dayKey, guidePosition, journalSourceLink, notesForStudy, reflectionSource, studyHash, studyHref,
   studyLocation, studyReference, type DailyStudyPlan,
 } from "../src/features/comeFollowMe/dailyStudy";
 import { weekReading } from "../src/features/comeFollowMe/lessons";
@@ -36,9 +36,15 @@ describe("daily study content", () => {
       const week = getComeFollowMeWeekByStart(start);
       expect(week?.end).toBe(dayKey(start, 6));
       expect(data.days).toHaveLength(7);
-      for (const day of data.days) {
+      for (const [index, day] of data.days.entries()) {
         const read = passage(day.read);
         const compare = passage(day.compare);
+        const date = dayKey(start, index);
+        const source = reflectionSource({ ...day, read, compare, date });
+        expect(journalSourceLink(source).href).toBe(studyHref(start, date));
+        expect(source.href).toMatch(/^\/browse\//);
+        expect(source.verseStart).toBe(read.first);
+        expect(source.verseEnd).toBe(read.last);
         expect(read.last - read.first).toBeLessThan(5);
         expect(compare.last - compare.first).toBeLessThan(5);
         if (week!.refs.length) {
@@ -75,13 +81,18 @@ describe("daily study navigation", () => {
     expect(studyLocation(plan, saturday.date, "").day).toBe(saturday);
     expect(studyLocation(plan, null, "").day).toBe(plan.days[0]);
     expect(studyLocation(plan, "2027-01-10", "#day-2027-01-10-notebook")).toEqual({ day: plan.days[0], section: "daily" });
-    const source = reflectionSource(plan.start, saturday);
+    const source = reflectionSource(saturday);
     expect(source).toEqual({
-      kind: "guide", label: "Zechariah 9:9–10 · Thy King cometh lowly",
-      href: "/come-follow-me/2026-12-07/study#day-2026-12-12",
+      kind: "scripture", label: "Zechariah 9:9–10 · Thy King cometh lowly",
+      href: "/browse/oldtestament/zechariah/9?cfmDay=2026-12-12#v-9",
+      volume: "oldtestament", book: "zechariah", chapter: 9, verseStart: 9, verseEnd: 10,
     });
     expect(saturday.compare.label).toBe("Matthew 21:5–9");
-    expect(studyLocation(plan, "2026-12-13", new URL(source.href, "https://example.org").hash).day).toBe(saturday);
+    const web = journalSourceLink(source);
+    expect(web.href).toBe("/come-follow-me/2026-12-07/study#day-2026-12-12");
+    expect(studyLocation(plan, "2026-12-13", new URL(web.href, "https://example.org").hash).day).toBe(saturday);
+    const regular = { ...source, href: "/browse/oldtestament/zechariah/9#v-9" };
+    expect(journalSourceLink(regular)).toEqual({ href: regular.href });
     for (const section of ["daily", "notebook", "together"] as const) {
       expect(studyLocation(plan, null, studyHash(saturday.date, section))).toEqual({ day: saturday, section });
     }
@@ -91,6 +102,7 @@ describe("daily study navigation", () => {
     const next = weekPlan("2026-12-28");
     expect(studyLocation(next, "2027-01-01", "").day.read.label).toBe("Luke 1:41–45");
     expect(next.days[6].date).toBe("2027-01-03");
+    expect(journalSourceLink(reflectionSource(next.days[6])).href).toBe("/come-follow-me/2026-12-28/study#day-2027-01-03");
   });
 
   test("continue links accept only an assigned verse in an actual chapter", () => {
@@ -111,8 +123,8 @@ function note(id: string, source: NoteSource): InsightDraftSummary {
 }
 
 test("My week brings together lesson notes and scripture notes without unrelated or reading-only entries", () => {
-  const day = reflectionSource(plan.start, saturday);
-  const lesson: NoteSource = { ...day, href: "/come-follow-me/2026-12-07#haggai" };
+  const day = reflectionSource(saturday);
+  const lesson: NoteSource = { kind: "guide", label: "Haggai", href: "/come-follow-me/2026-12-07#haggai" };
   const scripture: NoteSource = {
     kind: "scripture", href: "/browse/newtestament/matthew/21", label: "Matthew 21",
     volume: "newtestament", book: "matthew", chapter: 21,
@@ -120,7 +132,7 @@ test("My week brings together lesson notes and scripture notes without unrelated
   const items: InsightDraftSummary[] = [
     note("a", lesson), note("b", day), note("c", { ...scripture, verseStart: 3, verseEnd: 5 }),
     note("d", { ...scripture, volume: "oldtestament", book: "haggai", chapter: 2, verseStart: 20 }),
-    note("e", { ...scripture, verseStart: 10 }), note("f", { ...day, href: studyHref("2026-12-14") }),
+    note("e", { ...scripture, verseStart: 10 }), note("f", { ...lesson, href: studyHref("2026-12-14") }),
     { ...note("g", day), markdown_body: "" }, { ...note("h", lesson), status: "archived" },
     { ...note("i", lesson), has_reflection: false }, note("j", { ...lesson, href: lesson.href.replace("07#", "070#") }),
   ];
@@ -129,7 +141,7 @@ test("My week brings together lesson notes and scripture notes without unrelated
 
 describe("reflection drafts", () => {
   const { date } = saturday;
-  const source = reflectionSource(plan.start, saturday);
+  const source = reflectionSource(saturday);
 
   test("drafts stay with one day and one account, and a double submit creates only one entry", async () => {
     const drafts = new ReflectionDrafts(null);

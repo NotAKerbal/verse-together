@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore, type RefObject } from "react";
+import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
 import { useAuth } from "@/lib/auth";
 import { scriptureCatalog } from "@/lib/scriptureCatalog";
 import type { ChapterRange } from "@/lib/comeFollowMe";
@@ -37,7 +37,7 @@ export function useGuidePosition(week: string, readings: ChapterRange[]) {
 
 export function useRememberGuideVerse(week: string, root: RefObject<HTMLElement | null>) {
   const key = usePositionKey(week);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = root.current;
     if (!key || !container) return;
     const verses = container.querySelectorAll('li[data-cfm-selection="scripture"][id]');
@@ -66,13 +66,22 @@ export function useRememberGuideVerse(week: string, root: RefObject<HTMLElement 
       window.clearTimeout(timer);
       timer = window.setTimeout(remember, 180);
     };
+    const flush = () => {
+      window.clearTimeout(timer);
+      remember();
+    };
+    const beforeLink = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest("a[href]")) flush();
+    };
     schedule();
     window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("pagehide", remember);
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("click", beforeLink, true);
     return () => {
-      window.clearTimeout(timer);
+      flush();
       window.removeEventListener("scroll", schedule);
-      window.removeEventListener("pagehide", remember);
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("click", beforeLink, true);
     };
   }, [key, root]);
 }

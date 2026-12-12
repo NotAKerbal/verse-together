@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
+import { journalSourceLink } from "../comeFollowMe/dailyStudy";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowRight, faBookOpen, faFeather, faTrashCan, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { DRAFT_FOCUS_TARGET, useInsightBuilder, useNoteOutboxEntry } from "@/features/insights/InsightBuilderProvider";
@@ -45,7 +46,7 @@ function NoteSourceLink({ source, compact }: { source: NoteSource | null; compac
   const label = `${sourceKindLabel(source)}: ${source.label}`;
   if (compact) {
     return (
-      <Link href={source.href} aria-label={`Open ${source.label}`} title={`Open ${label}`} className={OPEN_SOURCE_CLASS}>
+      <Link {...journalSourceLink(source)} aria-label={`Open ${source.label}`} title={`Open ${label}`} className={OPEN_SOURCE_CLASS}>
         <FontAwesomeIcon icon={faArrowRight} className="h-3.5 w-3.5" aria-hidden="true" />
       </Link>
     );
@@ -53,7 +54,7 @@ function NoteSourceLink({ source, compact }: { source: NoteSource | null; compac
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-[color:var(--foreground-muted)]">
       From
-      <Link href={source.href} title={label} className={SOURCE_LINK_CLASS}>
+      <Link {...journalSourceLink(source)} title={label} className={SOURCE_LINK_CLASS}>
         <FontAwesomeIcon icon={source.kind === "guide" ? faFeather : faBookOpen} className="h-2.5 w-2.5" aria-hidden="true" />
         {source.label}
       </Link>

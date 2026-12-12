@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { faChevronDown } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { COME_FOLLOW_ME_WEEKS, type ComeFollowMeWeek } from "@/lib/comeFollowMe";
@@ -21,29 +22,36 @@ type Props = { studyWeeks: string[]; start?: string; label?: string };
 
 export default function LessonPicker({ studyWeeks, start, label = "Choose a week" }: Props) {
   const router = useRouter();
+  const [selected, setSelected] = useState(start ?? "");
+  const choice = selected !== start && COME_FOLLOW_ME_WEEKS.find((week) => week.start === selected);
   return (
-    <label className={styles.picker}>
-      <span aria-hidden="true">{label}</span>
-      <FontAwesomeIcon icon={faChevronDown} aria-hidden="true" />
-      <select
-        value={start ?? ""}
-        aria-label="Choose a lesson week"
-        onChange={(event) => {
-          const date = event.target.value;
-          router.push(studyWeeks.includes(date) ? studyHref(date) : lessonHref(date));
-        }}
-      >
-        {!start ? <option value="" disabled>{label}</option> : null}
-        {Object.entries(months).map(([month, weeks]) => (
-          <optgroup key={month} label={monthLabel(month)}>
-            {weeks.map((week) => (
-              <option key={week.start} value={week.start}>
-                {formatLessonDates(week.start, week.end)} · {week.block}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-    </label>
+    <form className={styles.chooseWeek} onSubmit={(event) => {
+      event.preventDefault();
+      if (!choice) return;
+      router.push(studyWeeks.includes(selected) ? studyHref(selected) : lessonHref(selected));
+      setSelected(start ?? "");
+    }}>
+      <label className={styles.picker}>
+        <span aria-hidden="true">{choice ? formatLessonDates(choice.start, choice.end) : label}</span>
+        <FontAwesomeIcon icon={faChevronDown} aria-hidden="true" />
+        <select
+          value={selected}
+          aria-label="Choose a lesson week"
+          onChange={(event) => setSelected(event.target.value)}
+        >
+          {!start ? <option value="" disabled>{label}</option> : null}
+          {Object.entries(months).map(([month, weeks]) => (
+            <optgroup key={month} label={monthLabel(month)}>
+              {weeks.map((week) => (
+                <option key={week.start} value={week.start}>
+                  {formatLessonDates(week.start, week.end)} · {week.block}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      {choice ? <button type="submit" aria-label={`Open ${choice.block}`}>Open</button> : null}
+    </form>
   );
 }

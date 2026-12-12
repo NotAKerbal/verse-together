@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
+import { journalSourceLink } from "../comeFollowMe/dailyStudy";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBook, faChevronLeft, faChevronRight, faPlus } from "@fortawesome/free-solid-svg-icons";
 import {
@@ -257,7 +258,7 @@ function EntryRow({
     return linked ? (
       <li>
         <Link
-          href={entry.source.href}
+          {...journalSourceLink(entry.source)}
           className={`block rounded-[1rem] border-2 border-[color:var(--surface-border)] bg-[color:var(--surface-card)] transition-[background-color,border-color,box-shadow] hover:bg-[color:var(--surface-button-hover)] hover:shadow-[var(--surface-shadow-lift)] focus-visible:border-[color:var(--accent-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-secondary)] ${padding}`}
         >
           {reading}
@@ -326,7 +327,7 @@ function ReadLine({
             {onOpenReading ? (
               <button type="button" className={styles.readLineItem} onClick={() => onOpenReading(entry)}>{label}</button>
             ) : isSafeSourceHref(entry.source.href) ? (
-              <Link href={entry.source.href} className={styles.readLineItem}>{label}</Link>
+              <Link {...journalSourceLink(entry.source)} className={styles.readLineItem}>{label}</Link>
             ) : (
               label
             )}

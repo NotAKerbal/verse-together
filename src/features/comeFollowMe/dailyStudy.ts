@@ -2,7 +2,8 @@ import type { InsightDraftSummary } from "../../lib/appData";
 import type { ScriptureCatalogIndex } from "../../lib/scriptureCatalogIndex";
 import { hasReaderNote, sourceMatchesChapter } from "../notes/chapterReadStatus.ts";
 import type { NoteSource } from "../notes/journal";
-import type { ChapterRange } from "../../lib/comeFollowMe";
+import { COME_FOLLOW_ME_WEEKS, type ChapterRange } from "../../lib/comeFollowMe";
+import { toScriptureVolumeUrlSlug } from "../../lib/scriptureVolumes";
 import { parseScriptureAnchor, scriptureVerseId } from "../../lib/cfm/cfmAnchors";
 
 export type StudyReference = {
@@ -89,11 +90,31 @@ export function studyLocation(plan: DailyStudyPlan, today: string | null, hash: 
   return { day, section };
 }
 
-export function reflectionSource(start: string, day: StudyDay): NoteSource {
+export function reflectionSource(day: StudyDay): NoteSource {
+  const { volume, book, chapter, first, last, label } = day.read;
   return {
-    kind: "guide",
-    label: `${day.read.label} · ${day.title}`,
-    href: studyHref(start, day.date),
+    kind: "scripture",
+    label: `${label} · ${day.title}`,
+    href: `/browse/${toScriptureVolumeUrlSlug(volume)}/${book}/${chapter}?cfmDay=${day.date}#v-${first}`,
+    volume, book, chapter, verseStart: first, verseEnd: last,
+  };
+}
+
+export function journalSourceLink(source: NoteSource) {
+  const match = source.kind === "scripture" && /^\/browse\/[a-z]+\/[a-z0-9]+\/\d+\?cfmDay=(\d{4}-\d{2}-\d{2})#v-\d+$/.exec(source.href);
+  if (!match) return { href: source.href };
+  const date = match[1];
+  const week = COME_FOLLOW_ME_WEEKS.find((item) => item.start <= date && date <= item.end);
+  if (!week) return { href: source.href };
+  const path = studyHref(week.start);
+  const hash = studyHash(date, "daily");
+  return {
+    href: path + hash,
+    onNavigate(event: { preventDefault(): void }) {
+      if (window.location.pathname !== path) return;
+      event.preventDefault();
+      window.location.hash = hash;
+    },
   };
 }
 
