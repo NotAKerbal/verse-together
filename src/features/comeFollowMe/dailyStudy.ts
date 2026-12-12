@@ -3,7 +3,7 @@ import type { ScriptureCatalogIndex } from "../../lib/scriptureCatalogIndex";
 import { hasReaderNote, sourceMatchesChapter } from "../notes/chapterReadStatus.ts";
 import type { NoteSource } from "../notes/journal";
 import type { ChapterRange } from "../../lib/comeFollowMe";
-import { studyHref, type StudySection } from "./studyLinks";
+import { studyHref, studySourceHref, type StudySection } from "./studyLinks";
 import { toScriptureVolumeUrlSlug } from "../../lib/scriptureVolumes";
 import { parseScriptureAnchor, scriptureVerseId } from "../../lib/cfm/cfmAnchors";
 
@@ -106,6 +106,7 @@ export function notesForStudy(
       return path === lesson || path === studyHref(plan.start);
     }
     if (source.kind !== "scripture" || !source.volume || !source.chapter) return false;
+    if (studySourceHref(source)?.startsWith(`${studyHref(plan.start)}#`)) return true;
     const chapter = source.chapter;
     if (readings.some((r) => chapter >= r.from && chapter <= r.to && sourceMatchesChapter(source, { ...r, chapter }))) return true;
     const first = source.verseStart;

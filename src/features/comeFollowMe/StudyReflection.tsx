@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth";
 import { markdownExcerpt, NOTE_MARKDOWN_MAX } from "../../../convex/noteJournal";
 import type { InsightDraftSummary } from "@/lib/appData";
 import { studyNoteSource, type StudyDay } from "./dailyStudy";
+import { isDailyReflection } from "./studyLinks";
 import styles from "./weeklyStudy.module.css";
 
 export function StudyNote({ note }: { note: InsightDraftSummary }) {
@@ -77,7 +78,7 @@ export default function StudyReflection({ day, notes }: Props) {
         {draft?.status === "failed" ? <p role="alert">Your reflection couldn’t be saved. Copy your text or try again.</p> : null}
         {!loading && blocked ? <p role="alert">Check your account to resume writing.</p> : null}
       </form>
-      {notes.filter((note) => note.source?.href === source.href).map((note) => <StudyNote key={note.id} note={note} />)}
+      {notes.filter((note) => isDailyReflection(note.source, date)).map((note) => <StudyNote key={note.id} note={note} />)}
     </aside>
   );
 }

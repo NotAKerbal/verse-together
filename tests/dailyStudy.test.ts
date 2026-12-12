@@ -8,10 +8,11 @@ import {
   dayKey, guidePosition, notesForStudy, studyNoteSource,
   studyLocation, studyReference, type DailyStudyPlan,
 } from "../src/features/comeFollowMe/dailyStudy";
-import { journalSourceLink, studyHash, studyHref } from "../src/features/comeFollowMe/studyLinks";
+import { isDailyReflection, journalSourceLink, studyHash, studyHref } from "../src/features/comeFollowMe/studyLinks";
 import { followEntrySource, freshEntryDraft, latestEntryForPage } from "../src/features/notes/entryDraft";
+import { readingSource } from "../src/features/notes/readingSource";
 import { noteSourceProblem } from "../convex/noteJournal";
-import { weekReading } from "../src/features/comeFollowMe/lessons";
+import { lessonNoteSource, weekReading } from "../src/features/comeFollowMe/lessons";
 import { ReflectionDrafts } from "../src/features/comeFollowMe/reflectionDrafts";
 
 function passage(ref: string) {
@@ -132,6 +133,48 @@ describe("daily study navigation", () => {
         }
       }
     }
+  });
+
+  test("editing the logged verses or chapter retains the web day and tab and updates the native verse", () => {
+    const next = weekPlan("2026-12-28");
+    const day = next.days[6];
+    for (const section of ["daily", "notebook", "together"] as const) {
+      const original = studyNoteSource(day, section);
+      const changed = readingSource(original, 21, 22);
+      const whole = readingSource(changed);
+      const single = readingSource(whole, 24);
+      const href = original.href.split("#")[0];
+      expect(readingSource(original, 20, 23)).toBe(original);
+      expect(changed).toMatchObject({ href: href + "#v-21", verseStart: 21, verseEnd: 22 });
+      expect(changed.label).toBe(original.label.replace("20–23", "21-22"));
+      expect(whole.href).toBe(href);
+      expect(whole.verseStart).toBeUndefined();
+      expect(whole.verseEnd).toBeUndefined();
+      expect(single).toMatchObject({ href: href + "#v-24", verseStart: 24, verseEnd: 24 });
+      expect(single.label).toBe(original.label.replace("20–23", "24"));
+      for (const source of [original, changed, whole, single]) {
+        expect(noteSourceProblem(source)).toBeNull();
+        expect(isDailyReflection(source, day.date)).toBe(section === "daily");
+        expect(journalSourceLink(source).href).toBe(studyHref(next.start) + studyHash(day.date, section));
+      }
+    }
+    const holiday = weekPlan("2026-12-21");
+    const later = readingSource(studyNoteSource(holiday.days[6]), 45, 46);
+    expect(notesForStudy([note("late", later)], holiday, [])).toHaveLength(1);
+    const scheduled = readingSource(lessonNoteSource("2027-01-04", "Matthew 2; Luke 2"), 2, 4);
+    expect(scheduled.href).toBe("/browse/newtestament/matthew/2?cfmWeek=2027-01-04#v-2");
+    expect(journalSourceLink(scheduled).href).toBe("/come-follow-me/2027-01-04");
+  });
+
+  test("ordinary scripture links still retain reader options when adjusting a reading", () => {
+    const regular: NoteSource = {
+      kind: "scripture", label: "John 1:5–8", volume: "newtestament", book: "john", chapter: 1,
+      href: "/browse/newtestament/john/1?compare=kjv#v-5", verseStart: 5, verseEnd: 8,
+    };
+    const adjusted = readingSource(regular, 9, 10);
+    expect(adjusted).toMatchObject({ label: "John 1:9-10", href: "/browse/newtestament/john/1?compare=kjv#v-9" });
+    expect(journalSourceLink(adjusted)).toEqual({ href: adjusted.href });
+    expect(readingSource(adjusted)).toMatchObject({ label: "John 1", href: "/browse/newtestament/john/1?compare=kjv" });
   });
 
   test("continue links accept only an assigned verse in an actual chapter", () => {

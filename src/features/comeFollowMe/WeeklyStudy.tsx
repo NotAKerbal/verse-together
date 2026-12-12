@@ -15,7 +15,7 @@ import { useAuth } from "@/lib/auth";
 import { useSimpleMode } from "@/lib/simpleMode";
 import DailyPassage from "./DailyPassage";
 import { notesForStudy, studyNoteSource, studyLocation, type DailyStudyPlan } from "./dailyStudy";
-import { studyHash, studyHref } from "./studyLinks";
+import { isDailyReflection, studyHash, studyHref } from "./studyLinks";
 import LessonChapters from "./LessonChapters";
 import LessonPicker from "./LessonPicker";
 import LessonCoverImage, { CoverCredit } from "./LessonCoverImage";
@@ -140,8 +140,7 @@ export default function WeeklyStudy({ lesson, plan, studyWeeks, homeToday }: Pro
             const { date } = entry;
             const number = dateFromKey(date);
             const label = number.toLocaleDateString("en-US", { month: "long", day: "numeric", weekday: "long" });
-            const href = studyNoteSource(entry).href;
-            const hasNote = !simple && notes.some((note) => note.source?.href === href);
+            const hasNote = !simple && notes.some((note) => isDailyReflection(note.source, date));
             return (
               <a key={date} href={`#day-${date}`} aria-current={date === day.date ? "date" : undefined}
                 data-today={today === date} aria-label={`${label}${today === date ? ", today" : ""}${hasNote ? ", reflection saved" : ""}`}
