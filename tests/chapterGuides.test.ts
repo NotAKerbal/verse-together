@@ -2287,6 +2287,10 @@ describe("crossing into a new calendar month", () => {
   const LAST_MINUTE = Date.UTC(2026, 10, 30, 23, 59, 30);
   const EARLY_DECEMBER = Date.UTC(2026, 11, 1, 0, 10);
 
+  beforeEach(() => {
+    vi.setSystemTime(LATE_NOVEMBER);
+  });
+
   async function startJob(chapter = 1, owner = "owner-a") {
     const { as } = await signInAs(t, owner);
     expect(await as.mutation(api.chapterGuides.requestGeneration, { serviceSecret: SECRET, ...chapterArgs(chapter) })).toEqual({ status: "started" });
