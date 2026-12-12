@@ -1,7 +1,20 @@
 {
   "unreleased": {
     "title": "Upcoming changes",
-    "items": []
+    "items": [
+      {
+        "kind": "new",
+        "text": "The Come, Follow Me lessons on Micah and Zechariah include diagrams of what the Lord requires in Micah 6:8 and of Zechariah’s eight night visions."
+      },
+      {
+        "kind": "new",
+        "text": "Come, Follow Me weeks from September 28, 2026 through January 3, 2027 now have a daily study, with a short passage, a passage to compare and a question to answer in your journal each day, plus family and class ideas. The daily selections and questions were prepared with AI, and the lesson calendar now runs through 2027."
+      },
+      {
+        "kind": "improved",
+        "text": "In Chrome on Android, selecting text in a Come, Follow Me lesson or a chapter shows Verse Together’s selection menu without the browser’s Copy and Share toolbar covering it. The Explore menu for a single word in a lesson’s introduction now has its own Copy."
+      }
+    ]
   },
   "releases": [
     {
