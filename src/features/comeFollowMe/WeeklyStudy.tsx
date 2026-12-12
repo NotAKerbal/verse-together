@@ -14,11 +14,12 @@ import { scriptureAnchor } from "@/lib/cfm/cfmAnchors";
 import { useAuth } from "@/lib/auth";
 import { useSimpleMode } from "@/lib/simpleMode";
 import DailyPassage from "./DailyPassage";
-import { notesForStudy, reflectionSource, studyHash, studyHref, studyLocation, type DailyStudyPlan } from "./dailyStudy";
+import { notesForStudy, studyNoteSource, studyLocation, type DailyStudyPlan } from "./dailyStudy";
+import { studyHash, studyHref } from "./studyLinks";
 import LessonChapters from "./LessonChapters";
 import LessonPicker from "./LessonPicker";
 import LessonCoverImage, { CoverCredit } from "./LessonCoverImage";
-import { lessonHref, lessonNoteSource, weekReading, type Lesson } from "./lessons";
+import { lessonHref, weekReading, type Lesson } from "./lessons";
 import StudyReflection from "./StudyReflection";
 import StudyTogether from "./StudyTogether";
 import WeekNotebook from "./WeekNotebook";
@@ -79,7 +80,7 @@ export default function WeeklyStudy({ lesson, plan, studyWeeks, homeToday }: Pro
   const readings = useMemo(() => lesson.week ? weekReading(lesson.week) : [], [lesson.week]);
   const position = useGuidePosition(start, readings);
   const notes = useMemo(() => loading ? [] : notesForStudy(drafts, plan, readings), [drafts, loading, plan, readings]);
-  const source = section === "daily" ? reflectionSource(day) : lessonNoteSource(start, lesson.title);
+  const source = studyNoteSource(day, section);
   const { week, cover, guide } = lesson;
   if (!week) return null;
   const current = today && week.start <= today && today <= week.end;
@@ -139,7 +140,7 @@ export default function WeeklyStudy({ lesson, plan, studyWeeks, homeToday }: Pro
             const { date } = entry;
             const number = dateFromKey(date);
             const label = number.toLocaleDateString("en-US", { month: "long", day: "numeric", weekday: "long" });
-            const href = reflectionSource(entry).href;
+            const href = studyNoteSource(entry).href;
             const hasNote = !simple && notes.some((note) => note.source?.href === href);
             return (
               <a key={date} href={`#day-${date}`} aria-current={date === day.date ? "date" : undefined}

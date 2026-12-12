@@ -10,6 +10,7 @@ import {
 } from "../src/features/notes/entryDraft";
 import type { NoteSource } from "../src/features/notes/journal";
 import { lessonNoteSource } from "../src/features/comeFollowMe/lessons";
+import { journalSourceLink } from "../src/features/comeFollowMe/studyLinks";
 import { COME_FOLLOW_ME_WEEKS } from "../src/lib/comeFollowMe";
 import { noteSourceProblem } from "../convex/noteJournal";
 
@@ -88,7 +89,17 @@ describe("a Come, Follow Me lesson's Add note", () => {
   test("every scheduled week, with or without a study guide, links its notes to a storable lesson source", () => {
     for (const week of COME_FOLLOW_ME_WEEKS) {
       const source = lessonNoteSource(week.start, week.block);
-      expect(source).toEqual({ kind: "guide", label: week.block, href: `/come-follow-me/${week.start}` });
+      const href = `/come-follow-me/${week.start}`;
+      expect(journalSourceLink(source).href).toBe(href);
+      if (week.start <= "2026-12-21") {
+        expect(source).toEqual({ kind: "guide", label: week.block, href });
+      } else {
+        const first = week.refs[0] ?? week.suggestion!.ref;
+        expect(source).toEqual({
+          kind: "scripture", label: week.block, volume: first.volume, book: first.book, chapter: first.from,
+          href: `/browse/${first.volume}/${first.book}/${first.from}?cfmWeek=${week.start}`,
+        });
+      }
       expect(noteSourceProblem(source), week.start).toBeNull();
     }
   });

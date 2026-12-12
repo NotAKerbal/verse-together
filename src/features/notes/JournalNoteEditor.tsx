@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { journalSourceLink } from "../comeFollowMe/dailyStudy";
+import { journalSourceLink } from "../comeFollowMe/studyLinks";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowRight, faBookOpen, faFeather, faTrashCan, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { DRAFT_FOCUS_TARGET, useInsightBuilder, useNoteOutboxEntry } from "@/features/insights/InsightBuilderProvider";

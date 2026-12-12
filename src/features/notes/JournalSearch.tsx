@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import Link from "next/link";
-import { journalSourceLink } from "../comeFollowMe/dailyStudy";
+import { journalSourceLink } from "../comeFollowMe/studyLinks";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faMagnifyingGlass, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { formatShortDayHeading, isSafeSourceHref } from "./journal";

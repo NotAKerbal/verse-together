@@ -13,6 +13,7 @@ import { preloadMarkdownEditor } from "@/features/notes/LazyMarkdownEditor";
 import ChapterNotesList from "@/features/notes/ChapterNotesList";
 import UnsavedNoteRecovery from "@/features/notes/UnsavedNoteRecovery";
 import { chapterNotes } from "@/features/notes/chapterNotes";
+import { studySourceHref } from "@/features/comeFollowMe/studyLinks";
 
 export default function NotebookPanel() {
   const pathname = usePathname();
@@ -63,9 +64,15 @@ export default function NotebookPanel() {
     if (isSheetOpen && (!sheetPage || belowLg === false)) setSheetOpen(false);
   }, [isSheetOpen, sheetPage, belowLg, setSheetOpen]);
 
+  const readingOptions = useMemo(() => {
+    if (readerChapter) return readerChapter.logOptions;
+    if (!currentSource?.href) return [];
+    const source = { ...currentSource, href: currentSource.href };
+    return studySourceHref(source) ? [{ source }] : [];
+  }, [currentSource, readerChapter]);
+
   if (!canUseInsights || onNotesPage || belowLg === null) return null;
 
-  const readingOptions = readerChapter?.logOptions ?? [];
   const composing = panelView === "log" || !activeDraftId;
   const editorKey = composing || !activeDraftId ? entryDraft.requestId : editorKeyFor(activeDraftId);
   const related = (

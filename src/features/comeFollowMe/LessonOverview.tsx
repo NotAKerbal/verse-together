@@ -10,7 +10,8 @@ import LessonCoverImage, { CoverCredit } from "./LessonCoverImage";
 import { shortCoverCredit } from "./lessonCovers";
 import { getLessonOverview, weekReading, type Lesson, type ScheduleStatus } from "./lessons";
 import { useTodayKey } from "./useTodayKey";
-import { studyHref, type DailyStudyPlan } from "./dailyStudy";
+import type { DailyStudyPlan } from "./dailyStudy";
+import { studyHref } from "./studyLinks";
 import WeeklyStudy from "./WeeklyStudy";
 import styles from "./lessons.module.css";
 

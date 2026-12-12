@@ -8,7 +8,7 @@ import { useConvexSignedIn } from "@/features/notes/useConvexSignedIn";
 import { useAuth } from "@/lib/auth";
 import { markdownExcerpt, NOTE_MARKDOWN_MAX } from "../../../convex/noteJournal";
 import type { InsightDraftSummary } from "@/lib/appData";
-import { reflectionSource, type StudyDay } from "./dailyStudy";
+import { studyNoteSource, type StudyDay } from "./dailyStudy";
 import styles from "./weeklyStudy.module.css";
 
 export function StudyNote({ note }: { note: InsightDraftSummary }) {
@@ -39,7 +39,7 @@ export default function StudyReflection({ day, notes }: Props) {
   const { user, ready, loading } = useConvexSignedIn();
   const { error, pendingDeletion, authUser } = useAuth();
   const { createJournalEntry, draftsLoaded, reflectionDrafts } = useInsightBuilder();
-  const source = reflectionSource(day);
+  const source = studyNoteSource(day);
   const { date } = day;
   const draft = useSyncExternalStore(reflectionDrafts.subscribe, () => reflectionDrafts.get(date), () => undefined);
   const saved = draft?.status === "saved" && notes.some((note) => note.id === draft.id);

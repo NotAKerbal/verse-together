@@ -5,7 +5,7 @@ import LessonCoverImage, { CoverCredit } from "@/features/comeFollowMe/LessonCov
 import { guideDiagramInserts } from "@/features/comeFollowMe/GuideDiagrams";
 import { getLessonCover, type LessonCover } from "@/features/comeFollowMe/lessonCovers";
 import LessonNoteButton from "@/features/comeFollowMe/LessonNoteButton";
-import { studyHref } from "@/features/comeFollowMe/dailyStudy";
+import { studyHref } from "@/features/comeFollowMe/studyLinks";
 import { studyWeeks } from "@/features/comeFollowMe/dailyStudy.server";
 import { lessonNoteSource } from "@/features/comeFollowMe/lessons";
 import StudyCompanion, { type CompanionChapter } from "@/features/comeFollowMe/StudyCompanion";
@@ -145,7 +145,7 @@ function NoGuide({ week }: { week: ComeFollowMeWeek }) {
         title={week.block}
         noteSource={noteSource}
       />
-      <NoteSourceRegistrar kind={noteSource.kind} label={noteSource.label} href={noteSource.href} />
+      <NoteSourceRegistrar {...noteSource} />
       <div className={styles.noGuide}>
         <p>{week.suggestion?.note ?? "Read this week’s scripture"}.</p>
         <ul>
@@ -200,7 +200,7 @@ export default async function ComeFollowMeWeekPage({ params }: Params) {
         noteSource={guideSource}
       />
 
-      <NoteSourceRegistrar kind={guideSource.kind} label={guideSource.label} href={guideSource.href} />
+      <NoteSourceRegistrar {...guideSource} />
       <StudyCompanion
         introductionHtml={parsed.introductionHtml}
         readerHtml={parsed.readerSections.length ? "" : parsed.readerHtml}

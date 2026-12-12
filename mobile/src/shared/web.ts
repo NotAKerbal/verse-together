@@ -43,6 +43,7 @@ export {
   type LessonOverview,
   type ScheduleStatus,
 } from "@/features/comeFollowMe/lessons";
+export { lessonWeekFromSource } from "@/features/comeFollowMe/studyLinks";
 export { FALLBACK_COVER, getLessonCover, shortCoverCredit, type LessonCover } from "@/features/comeFollowMe/lessonCovers";
 export { readingGroups, verseRangeLabel, type ReadingGroup } from "@/features/comeFollowMe/scriptureFirst";
 export { scriptureAnchor } from "../../../shared/cfmAnchors";

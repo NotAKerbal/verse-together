@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
-import { journalSourceLink } from "../comeFollowMe/dailyStudy";
+import { journalSourceLink } from "../comeFollowMe/studyLinks";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBook, faChevronLeft, faChevronRight, faPlus } from "@fortawesome/free-solid-svg-icons";
 import {

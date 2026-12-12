@@ -10,6 +10,7 @@ import {
   COME_FOLLOW_ME_WEEKS,
   getLessonCover,
   getLessonOverview,
+  lessonNoteSource,
   readingGroups,
   scriptureCatalog,
 } from "../src/shared/web";
@@ -154,6 +155,15 @@ describe("lesson schedule", () => {
     expect(toAppHref("/browse/oldtestament/zechariah/9?cfmDay=2026-12-12#v-9")).toBe(
       "/browse/oldtestament/zechariah/9?cfmDay=2026-12-12&verse=9"
     );
+    expect(toAppHref("/browse/newtestament/matthew/1?cfmDay=2027-01-03&cfmSection=together#v-20")).toBe(
+      "/browse/newtestament/matthew/1?cfmDay=2027-01-03&cfmSection=together&verse=20"
+    );
+  });
+
+  it("opens every available lesson from a synced note including the new calendar", () => {
+    for (const week of COME_FOLLOW_ME_WEEKS) {
+      expect(toAppHref(lessonNoteSource(week.start, week.block).href)).toBe(`/come-follow-me/${week.start}`);
+    }
   });
 
   it("shows this week's guide and the published guides before it", () => {

@@ -6,7 +6,7 @@ import { faChevronDown } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { COME_FOLLOW_ME_WEEKS, type ComeFollowMeWeek } from "@/lib/comeFollowMe";
 import { formatLessonDates, lessonHref } from "./lessons";
-import { studyHref } from "./dailyStudy";
+import { studyHref } from "./studyLinks";
 import styles from "./weeklyStudy.module.css";
 
 const months: Record<string, ComeFollowMeWeek[]> = {};
