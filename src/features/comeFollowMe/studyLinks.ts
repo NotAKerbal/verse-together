@@ -32,15 +32,15 @@ export function isDailyReflection(source: NoteSource | undefined | null, date: s
   return source?.kind === "scripture" && source.href.split("#")[0].endsWith(`?cfmDay=${date}`);
 }
 
-export function journalSourceLink(source: NoteSource) {
+export function journalSourceLink(source: NoteSource, onStudyOpen?: () => void) {
   const href = studySourceHref(source);
   if (!href) return { href: source.href };
   const [path, fragment] = href.split("#");
-  if (!fragment) return { href };
   return {
     href,
     onNavigate(event: { preventDefault(): void }) {
-      if (window.location.pathname !== path) return;
+      onStudyOpen?.();
+      if (!fragment || window.location.pathname !== path) return;
       event.preventDefault();
       window.location.hash = fragment;
     },

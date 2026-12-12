@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import studies from "../content/cfm/daily-study.json";
 import { namedVersePassages } from "../shared/cfmScriptures.mjs";
 import { getComeFollowMeWeekByStart } from "../src/lib/comeFollowMe";
@@ -99,6 +99,26 @@ describe("daily study navigation", () => {
     expect(journalSourceLink(regular)).toEqual({ href: regular.href });
     for (const section of ["daily", "notebook", "together"] as const) {
       expect(studyLocation(plan, null, studyHash(saturday.date, section))).toEqual({ day: saturday, section });
+    }
+  });
+
+  test("a study link dismisses the Journal sheet on same-week and cross-week navigation", () => {
+    const location = { pathname: studyHref(plan.start), hash: "" };
+    const close = vi.fn();
+    const preventDefault = vi.fn();
+    vi.stubGlobal("window", { location });
+    try {
+      const link = journalSourceLink(studyNoteSource(saturday, "together"), close);
+      link.onNavigate?.({ preventDefault });
+      expect(location.hash).toBe("day-2026-12-12-together");
+      expect(preventDefault).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+      location.pathname = "/come-follow-me";
+      link.onNavigate?.({ preventDefault });
+      expect(preventDefault).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 
