@@ -38,4 +38,8 @@ export const RELEASE_NOTE_IMAGES: Record<string, number> = {
   "/release-notes/2.26.0-language-details.webp": require("../../../../public/release-notes/2.26.0-language-details.webp"),
   "/release-notes/2.27.0-docked-journal.webp": require("../../../../public/release-notes/2.27.0-docked-journal.webp"),
   "/release-notes/2.27.0-selection-menu.webp": require("../../../../public/release-notes/2.27.0-selection-menu.webp"),
+  "/release-notes/2.29.0-compare-passages.webp": require("../../../../public/release-notes/2.29.0-compare-passages.webp"),
+  "/release-notes/2.29.0-copy-word.webp": require("../../../../public/release-notes/2.29.0-copy-word.webp"),
+  "/release-notes/2.29.0-daily-study.webp": require("../../../../public/release-notes/2.29.0-daily-study.webp"),
+  "/release-notes/2.29.0-family-class.webp": require("../../../../public/release-notes/2.29.0-family-class.webp"),
 };

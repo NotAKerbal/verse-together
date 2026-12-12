@@ -98,6 +98,61 @@ function pad(box, by, viewport) {
 /** Each shot opens its page, does what a reader would, and returns the area to keep. */
 const SHOTS = [
   {
+    name: "2.29.0-daily-study",
+    viewport: { width: 1280, height: 1280 },
+    async run(page, viewport) {
+      await open(page, "/come-follow-me/2026-12-07/study#day-2026-12-12");
+      await page.getByRole("heading", { name: "Thy King cometh lowly" }).waitFor();
+      await page.getByText("On this device", { exact: true }).waitFor();
+      const header = page.locator("main header");
+      await header.locator("img").evaluate((image) => image.decode());
+      return pad(union(await header.boundingBox(), await page.locator("main footer").boundingBox()), 16, viewport);
+    },
+  },
+  {
+    name: "2.29.0-compare-passages",
+    viewport: { width: 1280, height: 1260 },
+    async run(page, viewport) {
+      await open(page, "/come-follow-me/2026-12-21/study#day-2026-12-22");
+      await page.getByRole("button", { name: "Compare Luke 1:31–33" }).click();
+      const passages = page.locator('[data-compare="true"]');
+      await passages.getByRole("list", { name: "Luke 1:31–33" }).waitFor();
+      const heading = page.getByRole("heading", { name: "Unto us a child is born" });
+      const top = (await heading.locator("..").boundingBox()).y;
+      const { x, width } = await passages.boundingBox();
+      const bottom = (await page.getByRole("complementary", { name: "Reflection" }).boundingBox()).y;
+      return pad({ x, y: top, width, height: bottom - top - 16 }, 16, viewport);
+    },
+  },
+  {
+    name: "2.29.0-family-class",
+    viewport: { width: 1152, height: 1040 },
+    async run(page, viewport) {
+      await open(page, "/come-follow-me/2026-12-07/study");
+      const tabs = page.getByRole("group", { name: "Ways to study" });
+      await tabs.getByRole("button", { name: "Family & class" }).click();
+      await page.getByRole("heading", { name: "Class discussion" }).waitFor();
+      const plan = page.getByRole("link", { name: "Weekly study and discussion plan" });
+      await plan.waitFor();
+      const area = union(await tabs.boundingBox(), await plan.boundingBox());
+      return { x: area.x - 20, y: area.y, width: Math.min(area.width + 40, viewport.width), height: area.height + 24 };
+    },
+  },
+  {
+    name: "2.29.0-copy-word",
+    viewport: { width: 1280, height: 1100 },
+    async run(page, viewport) {
+      await open(page, "/come-follow-me/2026-12-07");
+      const title = page.getByRole("heading", { name: "Holiness unto the Lord", level: 1 });
+      const summary = page.locator("main header h1 + p");
+      const point = await wordPoint(page, summary, "rebuilding");
+      await page.mouse.dblclick(point.x, point.y);
+      const menu = page.getByRole("group", { name: "Selection actions" });
+      await menu.getByRole("button", { name: "Copy", exact: true }).waitFor();
+      return pad(union(await menu.boundingBox(), await title.boundingBox(), await summary.boundingBox()), 10, viewport);
+    },
+  },
+  {
     name: "2.27.0-selection-menu",
     viewport: { width: 1280, height: 860 },
     async run(page, viewport) {
