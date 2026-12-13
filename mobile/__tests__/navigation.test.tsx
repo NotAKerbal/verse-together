@@ -1,11 +1,32 @@
 import { act, fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
 import { Alert } from "react-native";
-import { usePanGesture } from "react-native-gesture-handler";
+import { GestureStateManager, usePanGesture, type GestureTouchEvent } from "react-native-gesture-handler";
 import { memoryStorage, setStoragePort } from "../src/storage/kv";
 import { LAST_POSITION_KEY, lastPosition, readerPreferences } from "../src/storage/preferences";
 import { annotationChapter, deviceChapterAnnotations, myAnnotationsByVerse } from "../src/shared/web";
 import { deviceStudy, initDeviceStudy } from "../src/storage/study";
-import { nativeCalls, nativeText, resetNativeCalls, selectText } from "../testing/scriptureText";
+import { collapseSelection, nativeCalls, nativeText, resetNativeCalls, selectText } from "../testing/scriptureText";
+
+const gesture = () => jest.mocked(usePanGesture).mock.lastCall![0]!;
+
+function touch(x: number, y: number) {
+  const point = { id: 0, x, y, absoluteX: 180 + x, absoluteY: 360 + y };
+  return { handlerTag: 7, numberOfTouches: 1, allTouches: [point], changedTouches: [point] } as GestureTouchEvent;
+}
+
+function releaseFlick(sign: 1 | -1, canceled = false) {
+  const pan = gesture();
+  pan.onTouchesDown!(touch(0, 0));
+  pan.onTouchesMove!(touch(sign * 18, 3));
+  pan.onDeactivate!({
+    absoluteX: 180 + sign * 40,
+    absoluteY: 366,
+    translationX: sign * 22,
+    translationY: 3,
+    velocityX: sign * 900,
+    canceled,
+  } as never);
+}
 
 /**
  * A press inside an async act, so the router's queued navigation (processed in a React transition) completes
@@ -26,6 +47,8 @@ async function settle() {
 }
 
 beforeEach(() => {
+  jest.mocked(GestureStateManager.activate).mockClear();
+  jest.mocked(GestureStateManager.fail).mockClear();
   setStoragePort(memoryStorage());
   readerPreferences.reset();
   lastPosition.reset();
@@ -97,13 +120,36 @@ describe("the app's real routes", () => {
     expect(screen).toHavePathname("/browse/oldtestament/genesis");
   });
 
-  it("ignores canceled swipes and selection drags, then accepts a flick", async () => {
+  it("leaves a diagonal start followed by vertical movement to the scroll view", async () => {
     await renderRouter("./app", { initialUrl: "/browse/newtestament/john/1" });
     await screen.findByTestId("reader-text");
-    const gesture = () => jest.mocked(usePanGesture).mock.lastCall![0]!;
+    const pan = gesture();
+    expect(pan.manualActivation).toBe(true);
+    pan.onTouchesDown!(touch(0, 0));
+    pan.onTouchesMove!(touch(6, 5));
+    expect(GestureStateManager.fail).not.toHaveBeenCalled();
+    pan.onTouchesMove!(touch(17, 15));
+    expect(GestureStateManager.fail).toHaveBeenCalledWith(7);
+    pan.onTouchesMove!(touch(18, 90));
+    expect(GestureStateManager.activate).not.toHaveBeenCalled();
+  });
+
+  it("blocks swipes for a native selection outside the verse words without opening actions", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/1" });
+    await screen.findByTestId("reader-text");
+    await selectText("1");
+    expect(screen.queryByTestId("verse-actions")).toBeNull();
+    expect(gesture().enabled).toBe(false);
+    await collapseSelection();
+    expect(gesture().enabled).toBe(true);
+  });
+
+  it("ignores canceled swipes and selection drags, then counts the full 40pt flick", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/1" });
+    await screen.findByTestId("reader-text");
     const flick = async (canceled: boolean) => {
       await act(async () => {
-        gesture().onDeactivate!({ translationX: -40, translationY: 6, velocityX: -900, canceled } as never);
+        releaseFlick(-1, canceled);
         jest.runAllTicks();
       });
       await settle();
@@ -118,6 +164,44 @@ describe("the app's real routes", () => {
     expect(gesture().enabled).toBe(true);
     await flick(false);
     expect(screen).toHavePathname("/browse/newtestament/john/2");
+  });
+
+  it("queues only the first of two opposite flicks until the next chapter mounts", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    await act(async () => {
+      const queue = jest.spyOn(globalThis, "queueMicrotask");
+      releaseFlick(-1);
+      releaseFlick(1);
+      const queued = queue.mock.calls.length;
+      queue.mockRestore();
+      expect(GestureStateManager.activate).toHaveBeenCalledTimes(1);
+      expect(queued).toBe(1);
+      jest.runAllTicks();
+    });
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/3");
+    await act(async () => {
+      releaseFlick(1);
+      jest.runAllTicks();
+    });
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/2");
+  });
+
+  it("ignores a queued callback after a button has already changed chapters", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    const queue = jest.spyOn(globalThis, "queueMicrotask").mockImplementationOnce(() => {});
+    releaseFlick(1);
+    const [navigate] = queue.mock.calls[0];
+    queue.mockRestore();
+    await press(screen.getByLabelText("Next: John 3"));
+    await act(async () => {
+      navigate();
+    });
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/3");
   });
 
   it("clears a passage jump and selection when turning the page", async () => {

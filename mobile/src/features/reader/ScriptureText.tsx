@@ -48,6 +48,7 @@ type Props = {
   /** This text's selection as the screen holds it, or null. */
   selection: readonly VerseTextRange[] | null;
   onSelectionChange: (ranges: VerseTextRange[] | null) => void;
+  onNativeSelectionChange?: (active: boolean) => void;
   /** Room left and right of the text (the reading rule and note cards draw into it). */
   textInset?: [number, number];
   onLaidOut?: () => void;
@@ -56,7 +57,7 @@ type Props = {
 };
 
 const ScriptureText = forwardRef<ScriptureTextHandle, Props>(function ScriptureText(
-  { document, marks, decorations = [], selection, onSelectionChange, textInset, onLaidOut, style, testID },
+  { document, marks, decorations = [], selection, onSelectionChange, onNativeSelectionChange, textInset, onLaidOut, style, testID },
   ref
 ) {
   const { colors } = useTheme();
@@ -110,15 +111,16 @@ const ScriptureText = forwardRef<ScriptureTextHandle, Props>(function ScriptureT
     reported.current = key;
     if (!selection?.length) {
       void native.current?.clearSelection();
+      onNativeSelectionChange?.(false);
       return;
     }
     const range = displaySelection(document, selection);
     if (range) void native.current?.setSelection(range.start, range.end);
-    // `selection` is read through its key; a new array of the same words is the same selection.
-  }, [key, document]);
+  }, [key, document, onNativeSelectionChange]);
 
   const onNativeSelection = (event: NativeSelectionEvent) => {
     const { start, end } = event.nativeEvent;
+    onNativeSelectionChange?.(start >= 0 && end >= 0 && start !== end);
     const ranges = selectionRanges(document, start, end);
     reported.current = selectionKey(ranges);
     onSelectionChange(ranges.length ? ranges : null);

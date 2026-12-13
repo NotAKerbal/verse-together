@@ -29,6 +29,11 @@ export function chapterNeighbours(volume: string, book: string, chapter: number,
 export type ChapterNeighbours = ReturnType<typeof chapterNeighbours>;
 export type ChapterDirection = keyof ChapterNeighbours;
 
+export function isHorizontalSwipe(x: number, y: number) {
+  "worklet";
+  return Math.abs(x) >= Math.abs(y) * 1.4;
+}
+
 export function chapterSwipeDirection(
   x: number,
   y: number,
@@ -38,7 +43,7 @@ export function chapterSwipeDirection(
 ): ChapterDirection | null {
   "worklet";
   const distance = Math.abs(x);
-  if (distance < 28 || distance < Math.abs(y) * 1.4) return null;
+  if (distance < 28 || !isHorizontalSwipe(x, y)) return null;
   const speed = Math.sign(x) * velocityX;
   if (speed <= -700 || (distance < 72 && speed < 700)) return null;
   if (x > 0) return hasPrevious ? "previous" : null;

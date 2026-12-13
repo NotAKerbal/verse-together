@@ -21,6 +21,7 @@ jest.mock("react-native-reanimated", () => require("react-native-reanimated/mock
 jest.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: require("react-native").View,
   GestureDetector: ({ children }) => children,
+  GestureStateManager: { activate: jest.fn(), fail: jest.fn() },
   usePanGesture: jest.fn((config) => config),
 }));
 // The native scripture text (modules/scripture-text) has no native runtime under Jest. A host element stands in for

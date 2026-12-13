@@ -1,11 +1,26 @@
-import { render, screen } from "@testing-library/react-native";
-import { View } from "react-native";
+import { act, render, renderHook, screen } from "@testing-library/react-native";
+import { AccessibilityInfo, View } from "react-native";
 import ChapterSwipe from "../src/features/reader/ChapterSwipe";
 import { ThemeProvider } from "../src/theme/theme";
 import { darkColors, lightColors } from "../src/theme/tokens";
+import { useReduceMotion } from "../src/theme/useReduceMotion";
 import { chapterNeighbours, chapterSwipeDirection } from "../src/features/reader/chapterNavigation";
 
 describe("chapter swipe", () => {
+  it("tracks reduced motion changes while the reader is open", async () => {
+    const remove = jest.fn();
+    const subscribe = jest.mocked(AccessibilityInfo.addEventListener).mockReturnValueOnce({ remove });
+    const { result, unmount } = await renderHook(useReduceMotion);
+    const [event, notify] = subscribe.mock.lastCall!;
+    expect(event).toBe("reduceMotionChanged");
+    await act(async () => notify(true));
+    expect(result.current).toBe(true);
+    await act(async () => notify(false));
+    expect(result.current).toBe(false);
+    await unmount();
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
   it("accepts a deliberate drag or a short fling in the same direction", () => {
     expect(chapterSwipeDirection(-72, 32, 0, true, true)).toBe("next");
     expect(chapterSwipeDirection(72, -10, 0, true, true)).toBe("previous");

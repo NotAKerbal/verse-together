@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, BackHandler, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isBibleVolume } from "@/lib/bibleCanon";
@@ -181,6 +181,7 @@ function ChapterScreen() {
   const [attemptKey, setAttemptKey] = useState(0);
   // The reader's selected words (exact ranges of each verse's text), or null.
   const [selection, setSelection] = useState<VerseTextRange[] | null>(null);
+  const [nativeSelectionActive, setNativeSelectionActive] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [translationsOpen, setTranslationsOpen] = useState(false);
   const [showJstOmitted, setShowJstOmitted] = useState(false);
@@ -207,6 +208,7 @@ function ChapterScreen() {
     let live = true;
     setPositionError(null);
     setSelection(null);
+    setNativeSelectionActive(false);
     setLaidOut(false);
     setShowJstOmitted(false);
     if (bundled) {
@@ -416,9 +418,18 @@ function ChapterScreen() {
     // Once the chapter's text has laid out; later layout changes (a note added) never jump back.
   }, [state.status, jumpVerse, laidOut]);
 
+  const canTurnPage = useRef(false);
+  useLayoutEffect(() => {
+    canTurnPage.current = true;
+    return () => {
+      canTurnPage.current = false;
+    };
+  }, []);
+
   const goTo = useCallback((direction: ChapterDirection) => {
     const target = neighbours[direction];
-    if (!target) return;
+    if (!target || !canTurnPage.current) return;
+    canTurnPage.current = false;
     const comparisons = isBibleVolume(target.volume) ? overlays : NO_TRANSLATIONS;
     navigation.replaceParams({
       volume: target.volume,
@@ -438,21 +449,19 @@ function ChapterScreen() {
     return () => subscription.remove();
   }, [simple, setSimple]);
 
-  // Shows or hides one comparison in this chapter only (BibleTranslationToolbar): the chapter's params change in
-  // place, so its scroll position and the reader's place are kept.
   const setShown = useCallback(
     (id: string, on: boolean) => {
       const next = withComparison(overlays, id, on);
       navigation.replaceParams({
-        volume: volumeSlug,
-        book,
-        chapter: String(chapter),
+        volume: params.volume,
+        book: params.book,
+        chapter: params.chapter,
         ...(params.verse ? { verse: params.verse } : {}),
         ...(sharedSpec ? { verses: sharedSpec } : {}),
         ...comparisonParams(next),
       });
     },
-    [overlays, navigation, volumeSlug, book, chapter, params.verse, sharedSpec]
+    [overlays, navigation, params.volume, params.book, params.chapter, params.verse, sharedSpec]
   );
 
   const back = () => (router.canGoBack() ? router.back() : router.replace(picker as never));
@@ -527,7 +536,7 @@ function ChapterScreen() {
           <Button variant="secondary" label={!entry ? "Back to Browse" : entry.chapterCount === 1 ? "Choose a book" : "Choose a chapter"} onPress={() => router.navigate(picker as never)} />
         </ScrollView>
       ) : (
-        <ChapterSwipe enabled={!selection} neighbours={neighbours} onNavigate={goTo}>
+        <ChapterSwipe enabled={!selection && !nativeSelectionActive} neighbours={neighbours} onNavigate={goTo}>
           <ScrollView
             ref={scrollRef}
             testID="reader-verses"
@@ -577,6 +586,7 @@ function ChapterScreen() {
                 decorations={decorations}
                 selection={selection}
                 onSelectionChange={setSelection}
+                onNativeSelectionChange={setNativeSelectionActive}
                 textInset={[TEXT_INSET, textRightInset]}
                 onLaidOut={() => {
                   setLaidOut(true);

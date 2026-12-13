@@ -1,15 +1,15 @@
 import type { ReactNode } from "react";
 import { Text, View } from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, type SharedValue } from "react-native-reanimated";
+import { GestureDetector, GestureStateManager, usePanGesture } from "react-native-gesture-handler";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useTheme } from "../../theme/theme";
 import { fonts, radii } from "../../theme/tokens";
-import { chapterSwipeDirection, type ChapterDirection, type ChapterNeighbours } from "./chapterNavigation";
+import { useReduceMotion } from "../../theme/useReduceMotion";
+import { chapterSwipeDirection, isHorizontalSwipe, type ChapterDirection, type ChapterNeighbours } from "./chapterNavigation";
 
-function SwipeCue({ direction, label, drag }: { direction: ChapterDirection; label?: string; drag: SharedValue<number> }) {
+function SwipeCue({ direction, label, drag, reduced }: { direction: ChapterDirection; label?: string; drag: SharedValue<number>; reduced: boolean }) {
   const { colors } = useTheme();
-  const reduced = useReducedMotion();
   const previous = direction === "previous";
   const style = useAnimatedStyle(() => {
     const progress = Math.min(1, Math.max(0, drag.get() * (previous ? 1 : -1)) / 52);
@@ -49,22 +49,56 @@ type Props = {
 
 export default function ChapterSwipe({ children, enabled, neighbours, onNavigate }: Props) {
   const drag = useSharedValue(0);
-  const reduced = useReducedMotion();
+  const start = useSharedValue<{ x: number; y: number; activated: boolean } | null>(null);
+  const committed = useSharedValue(false);
+  const reduced = useReduceMotion();
   const hasPrevious = !!neighbours.previous;
   const hasNext = !!neighbours.next;
   const pan = usePanGesture({
     enabled,
     maxPointers: 1,
-    activeOffsetX: [-16, 16],
-    failOffsetY: [-16, 16],
+    manualActivation: true,
+    onTouchesDown: (event) => {
+      "worklet";
+      const touch = event.allTouches[0];
+      if (!enabled || committed.get() || event.numberOfTouches !== 1 || !touch) {
+        start.set(null);
+        GestureStateManager.fail(event.handlerTag);
+        return;
+      }
+      start.set({ x: touch.absoluteX, y: touch.absoluteY, activated: false });
+    },
+    onTouchesMove: (event) => {
+      "worklet";
+      const origin = start.get();
+      const touch = event.allTouches[0];
+      if (!origin || origin.activated || !touch) return;
+      const x = touch.absoluteX - origin.x;
+      const y = touch.absoluteY - origin.y;
+      if (Math.max(Math.abs(x), Math.abs(y)) < 16) return;
+      if (!isHorizontalSwipe(x, y)) {
+        start.set(null);
+        GestureStateManager.fail(event.handlerTag);
+        return;
+      }
+      start.set({ ...origin, activated: true });
+      GestureStateManager.activate(event.handlerTag);
+    },
     onUpdate: (event) => {
       "worklet";
-      drag.set(event.translationX);
+      const origin = start.get();
+      if (origin) drag.set(event.absoluteX - origin.x);
     },
     onDeactivate: (event) => {
       "worklet";
-      const direction = event.canceled ? null : chapterSwipeDirection(event.translationX, event.translationY, event.velocityX, hasPrevious, hasNext);
-      if (direction && enabled) {
+      if (committed.get()) return;
+      const origin = start.get();
+      start.set(null);
+      const direction = !enabled || event.canceled || !origin?.activated
+        ? null
+        : chapterSwipeDirection(event.absoluteX - origin.x, event.absoluteY - origin.y, event.velocityX, hasPrevious, hasNext);
+      if (direction) {
+        committed.set(true);
         scheduleOnRN(onNavigate, direction);
       } else {
         drag.set(reduced ? 0 : withSpring(0, { stiffness: 320, damping: 32, overshootClamping: true }));
@@ -84,8 +118,8 @@ export default function ChapterSwipe({ children, enabled, neighbours, onNavigate
         <Animated.View style={[{ flex: 1 }, content]}>{children}</Animated.View>
         {enabled ? (
           <>
-            <SwipeCue direction="previous" label={neighbours.previous?.label} drag={drag} />
-            <SwipeCue direction="next" label={neighbours.next?.label} drag={drag} />
+            <SwipeCue direction="previous" label={neighbours.previous?.label} drag={drag} reduced={reduced} />
+            <SwipeCue direction="next" label={neighbours.next?.label} drag={drag} reduced={reduced} />
           </>
         ) : null}
       </View>
