@@ -44,7 +44,8 @@ const SOURCE_FILES = {
   "content/cfm/2026-11-23-amos-obadiah-jonah.md": ["5bc5cce39bc1f459b23f3b30abba906ed4a09734f031d93cdd7fcc146f00270c", 153738],
   "content/cfm/2026-11-30-micah-nahum-habakkuk-zephaniah.md": ["b3a90294a03a5d0649e3c3100179e28e79131f91dc8749347317d859b46dc743", 209434],
   "content/cfm/2026-12-07-haggai-zechariah.md": ["f7c3230000d4186661a6edbc3899dbdaa7779554568d8c7ff4d74354814e98ec", 197381],
-  "content/cfm/guides.json": ["1a9075ff5a6068ab8895bf1af16a9aa1c9731bdb382fd93ad8530ccc717d469e", 6998],
+  "content/cfm/2026-12-14-malachi.md": ["553238034c6b5229f98b11be41906f4bae908aeacc36cbe93fd61497738ae763", 78467],
+  "content/cfm/guides.json": ["6588b6d281a5567b47ff1a34dd362a3623f9a148b9da08aa4675894bf55ec265", 7530],
   "public/cfm/art/bloch-gethsemane.webp": ["662fae8d460212a7463c5ac3a8eaedd9baef03fa6ef08604eeb4de00f19ce1a2", 71832],
   "public/cfm/art/tissot-good-shepherd.webp": ["c12267233200e7b1a19bc7712a231282d390f1ad1ef26d0e9a506eab802bf463", 49526],
 };
@@ -196,7 +197,7 @@ test("every guide splits into introduction, reader, and closing sections, losing
   const closes = (html) => (html.match(/<\/section>/g) ?? []).length;
   const opens = (guide, chapter, item) =>
     `<section class="cfm-section" data-kind="chapter" data-chapter="${chapter}" aria-labelledby="${item.id}">`;
-  assert.equal(parsed.size, 11);
+  assert.equal(parsed.size, 12);
   for (const guide of parsed.values()) {
     const name = guide.title;
     const parts = { introduction: guide.introductionHtml, reader: guide.readerHtml, closing: guide.closingHtml };
@@ -365,6 +366,8 @@ test("the guides' Gospel Library scripture citations preview their passages; oth
     ["2 Kings 22:11, 19", "https://www.churchofjesuschrist.org/study/scriptures/ot/2-kgs/22?lang=eng&id=p11#p11"],
     ["Jeremiah 27–28", "https://www.churchofjesuschrist.org/study/scriptures/ot/jer/28?lang=eng&id=p13-p14#p13"],
     ["2 Kings 9–10", "https://www.churchofjesuschrist.org/study/scriptures/ot/2-kgs/9?lang=eng"],
+    ["Malachi 1:6–2:9", "https://www.churchofjesuschrist.org/study/scriptures/ot/mal/1?lang=eng&id=p6#p6"],
+    ["Malachi 2:17–3:5", "https://www.churchofjesuschrist.org/study/scriptures/ot/mal/2?lang=eng&id=p17#p17"],
   ]);
   const seen = new Map(Array.from(complex.keys(), (label) => [label, 0]));
   let narrowed = 0;
