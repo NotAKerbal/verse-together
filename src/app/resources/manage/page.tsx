@@ -3,6 +3,8 @@ import ResourceManagerWorkspace from "@/components/ResourceManagerWorkspace";
 import { getServerViewer } from "@/lib/auth-server";
 import { getLocalLdsBooks, getLocalLdsVolumes } from "@/lib/ldsLocalData.server";
 
+export const metadata = { title: "Resource manager · Verse Together" };
+
 export default async function ResourceManagerPage() {
   const { viewer } = await getServerViewer();
 

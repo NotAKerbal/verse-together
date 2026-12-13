@@ -54,7 +54,6 @@ const icons: Metadata["icons"] = {
 };
 
 export const metadata: Metadata = {
-  title: "Verse Together",
   description: "Share verses, bear testimony, and learn together.",
   applicationName: "Verse Together",
   icons,

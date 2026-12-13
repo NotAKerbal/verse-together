@@ -6,6 +6,10 @@ already opened when the connection drops.
 
 ## Pieces
 
+Browser tabs start with the current scripture reference or section and put Verse Together last. Most pages use
+route metadata. Browse, Settings and daily study render their own title so it follows changes within the page.
+Journal and Search keep personal note titles and search terms out of the tab. The installed app keeps its name.
+
 | Piece | File |
 | --- | --- |
 | Manifest (`/manifest.webmanifest`): name, `standalone` display, start at `/browse`, colours, icons, shortcuts | `src/app/manifest.ts` |

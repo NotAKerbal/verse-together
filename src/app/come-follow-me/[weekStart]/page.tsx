@@ -42,10 +42,9 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const week = getComeFollowMeWeekByStart((await params).weekStart);
   if (!week) return { title: "Come, Follow Me · Verse Together" };
   const guide = findGuide(week);
-  if (!guide) return { title: `${week.block} · Come, Follow Me · Verse Together` };
-  // The guides' original publication asks search engines not to index them; keep that here.
+  if (!guide) return { title: `Come, Follow Me · ${week.block} · Verse Together` };
   return {
-    title: `${guide.scripture}: ${guide.title} · Come, Follow Me · Verse Together`,
+    title: `Come, Follow Me · ${guide.scripture} · Verse Together`,
     description: guide.summary,
     robots: { index: false, follow: false },
   };

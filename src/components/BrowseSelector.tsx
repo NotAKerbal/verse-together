@@ -170,15 +170,18 @@ export default function BrowseSelector({ fallbackBook }: Props) {
   }, [pathname]);
 
   let content: ReactNode = null;
+  let title = "Browse";
   if (!selection) {
     // Not a selection URL (the router is moving on to a chapter); this view is about to unmount.
   } else if (chapterHref) {
     // Its chapter's page, until the navigation to it (started below) takes over.
     const chrome = chapterChromeForHref(scriptureCatalog, chapterHref);
+    if (chrome) title = chrome.reference;
     content = chrome ? <ChapterReaderShell chrome={chrome} /> : null;
   } else if (selection.kind === "library") {
     content = <LibraryView />;
   } else if (selection.kind === "volume") {
+    title = getScriptureVolumeLabel(selection.volume);
     content = <VolumeView volume={selection.volume} volumeSlug={selection.volumeSlug} />;
   } else {
     const view =
@@ -192,8 +195,14 @@ export default function BrowseSelector({ fallbackBook }: Props) {
             chapterCount: 0,
             chapterDelineation: "Chapter",
           }));
+    title = view.label;
     content = <BookSelectionView view={view} />;
   }
 
-  return <BrowseNavigationContext.Provider value={navigate}>{content}</BrowseNavigationContext.Provider>;
+  return (
+    <BrowseNavigationContext.Provider value={navigate}>
+      {selection && <title>{`${title} · Verse Together`}</title>}
+      {content}
+    </BrowseNavigationContext.Provider>
+  );
 }

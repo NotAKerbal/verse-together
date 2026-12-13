@@ -12,6 +12,9 @@ the page says so in its footer.
 - `/come-follow-me/<Monday>/study` is the study page for one curated week, where `<Monday>` is the week's start date
   in `YYYY-MM-DD` form. `#day-YYYY-MM-DD` opens a given day. Without it, the page opens today, or Monday when today
   falls outside the week. Each saved reflection links back to its day this way.
+- The browser tab shows the selected study section and reading. A native day link can create a history entry
+  without the Next.js route state. WeeklyStudy keeps the study route on that entry so Back from a full guide
+  restores both the selected day and its tab title.
 - The page links to the week's chapters, to the full guide when one is published, and to the previous and next
   weeks. Pressing the date opens a list of every scheduled week. A curated week opens its study page and any other
   week opens its lesson.

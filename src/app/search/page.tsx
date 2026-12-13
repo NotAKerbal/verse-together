@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import ScriptureSearchExperience from "@/components/ScriptureSearchExperience";
 
+export const metadata = { title: "Search · Verse Together" };
+
 function SearchPageFallback() {
   return (
     <section className="page-shell">
