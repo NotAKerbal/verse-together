@@ -110,7 +110,8 @@ npm run brand:check      # launcher, splash and store graphics match their vecto
   Log, simple mode, settings), verse jump links with a highlight, reading-log margin line, text size / serif or
   sans / text width, and simple mode. Swipe left or right, flick, or use the buttons below the text to continue
   across chapters, books and visible volumes in scripture order. A horizontal swipe previews the destination.
-  If a chapter turn stalls, the text returns to rest and you can try again after a second.
+  If a chapter turn takes more than a second, the text returns to rest. You can retry once navigation
+  finishes if the chapter stayed the same.
   Swiping pauses while text is selected, including verse numbers and notes. Changing reduced motion takes
   effect while the reader is open. With reduced motion on, the text stays still. Back returns to where you
   opened the reader.

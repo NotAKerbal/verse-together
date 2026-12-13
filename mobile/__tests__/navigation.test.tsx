@@ -15,6 +15,20 @@ jest.mock("expo-router", () => {
   return { ...router, useNavigation: jest.fn(router.useNavigation) };
 });
 
+let mockPauseRouting: (paused: boolean) => void;
+jest.mock("expo-router/build/global-state/RoutingQueueDrainer", () => {
+  const React = jest.requireActual("react");
+  const routing = jest.requireActual("expo-router/build/global-state/RoutingQueueDrainer");
+  return {
+    ...routing,
+    RoutingQueueDrainer(props: object) {
+      const [paused, setPaused] = React.useState(false);
+      mockPauseRouting = setPaused;
+      return paused ? null : React.createElement(routing.RoutingQueueDrainer, props);
+    },
+  };
+});
+
 const { useSharedValue, ReduceMotion } = Reanimated;
 const gesture = () => jest.mocked(usePanGesture).mock.lastCall![0]!;
 
@@ -237,6 +251,47 @@ describe("the app's real routes", () => {
     releaseFlick(-1, true);
     expect(chapterDrag().get()).toBe(0);
     expect(Reanimated.withSpring).toHaveBeenCalledWith(0, expect.objectContaining({ reduceMotion: ReduceMotion.Never }));
+  });
+
+  it("keeps the first turn when the router cannot render the queued replacement for over a second", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    const replace = spyOnReplacement();
+    const previous = screen.getByLabelText("Previous: John 1");
+    await act(async () => {
+      releaseFlick(-1);
+      jest.runAllTicks();
+      jest.advanceTimersByTime(1500);
+      await fireEvent.press(previous);
+    });
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/3");
+    expect(replace).toHaveBeenCalledTimes(1);
+    replace.mockRestore();
+  });
+
+  it("returns the drag to rest but blocks retries while the router still has the turn queued", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    await act(async () => mockPauseRouting(true));
+    const replace = spyOnReplacement();
+    const drag = chapterDrag();
+    await act(async () => {
+      releaseFlick(-1);
+      jest.runAllTicks();
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(1500);
+    });
+    expect(screen).toHavePathname("/browse/newtestament/john/2");
+    expect(drag.get()).toBe(0);
+    releaseFlick(1);
+    await press(screen.getByLabelText("Previous: John 1"));
+    await act(async () => mockPauseRouting(false));
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/3");
+    expect(replace).toHaveBeenCalledTimes(1);
+    replace.mockRestore();
   });
 
   it.each(["swipe", "button"])("allows a retry by %s after a replacement leaves the chapter unchanged", async (retry) => {

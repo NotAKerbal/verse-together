@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { unstable_useIsNavigating as useIsNavigating, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, BackHandler, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -421,6 +421,8 @@ function ChapterScreen() {
   const swipeRef = useRef<ComponentRef<typeof ChapterSwipe>>(null);
   const mounted = useRef(false);
   const turnTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [turnTimedOut, setTurnTimedOut] = useState(false);
+  const isNavigating = useIsNavigating();
   useLayoutEffect(() => {
     mounted.current = true;
     return () => {
@@ -430,15 +432,20 @@ function ChapterScreen() {
     };
   }, []);
 
+  useLayoutEffect(() => {
+    if (!turnTimedOut || isNavigating) return;
+    turnTimeout.current = null;
+    setTurnTimedOut(false);
+  }, [turnTimedOut, isNavigating]);
+
   const goTo = useCallback((direction: ChapterDirection) => {
     const target = neighbours[direction];
     if (!target || !mounted.current || turnTimeout.current !== null) return;
-    const recover = () => {
-      turnTimeout.current = null;
-      swipeRef.current?.reset();
-    };
     const comparisons = isBibleVolume(target.volume) ? overlays : NO_TRANSLATIONS;
-    turnTimeout.current = setTimeout(recover, 1000);
+    turnTimeout.current = setTimeout(() => {
+      swipeRef.current?.reset();
+      setTurnTimedOut(true);
+    }, 1000);
     try {
       navigation.replaceParams({
         volume: target.volume,
@@ -448,7 +455,8 @@ function ChapterScreen() {
       });
     } catch {
       clearTimeout(turnTimeout.current);
-      recover();
+      turnTimeout.current = null;
+      swipeRef.current?.reset();
     }
   }, [neighbours, overlays, navigation]);
 
@@ -549,7 +557,7 @@ function ChapterScreen() {
           <Button variant="secondary" label={!entry ? "Back to Browse" : entry.chapterCount === 1 ? "Choose a book" : "Choose a chapter"} onPress={() => router.navigate(picker as never)} />
         </ScrollView>
       ) : (
-        <ChapterSwipe ref={swipeRef} enabled={!selection && !nativeSelectionActive} neighbours={neighbours} onNavigate={goTo}>
+        <ChapterSwipe ref={swipeRef} enabled={!selection && !nativeSelectionActive && !turnTimedOut} neighbours={neighbours} onNavigate={goTo}>
           <ScrollView
             ref={scrollRef}
             testID="reader-verses"
