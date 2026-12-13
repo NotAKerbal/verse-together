@@ -10,10 +10,10 @@ import { fonts } from "../../theme/tokens";
 
 type Legend = { id: string; label: string; title: string; color: string };
 
-function Link({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) {
+function Link({ label, onPress, testID, accessibilityLabel = label }: { label: string; onPress: () => void; testID?: string; accessibilityLabel?: string }) {
   const { colors } = useTheme();
   return (
-    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={10} style={{ minHeight: 32, justifyContent: "center" }}>
+    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} hitSlop={10} style={{ minHeight: 32, justifyContent: "center" }}>
       <Text style={{ fontFamily: fonts.sansMedium, fontSize: 12, color: colors.foreground, textDecorationLine: "underline" }}>{label}</Text>
     </Pressable>
   );
@@ -71,7 +71,7 @@ export default function ChapterStudyNotices({
           {notices.map((notice) => (
             <Text key={notice} style={warning}>{notice}</Text>
           ))}
-          {notices.some((notice) => notice.startsWith("Could not load")) ? <Link label="Try again" onPress={onRetryComparisons} testID="retry-comparisons" /> : null}
+          {notices.some((notice) => notice.startsWith("Could not load")) ? <Link label="Try again" accessibilityLabel="Retry comparison translations" onPress={onRetryComparisons} testID="retry-comparisons" /> : null}
         </View>
       ) : null}
       {jst.status === "loading" ? (
@@ -92,7 +92,7 @@ export default function ChapterStudyNotices({
       ) : jst.status === "failed" ? (
         <View accessibilityRole="alert" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8 }}>
           <Text style={warning}>{`Couldn't load Joseph Smith Translation excerpts. ${jst.message}`}</Text>
-          <Link label="Try again" onPress={jst.retry} testID="retry-jst" />
+          <Link label="Try again" accessibilityLabel="Retry Joseph Smith Translation excerpts" onPress={jst.retry} testID="retry-jst" />
         </View>
       ) : null}
     </View>

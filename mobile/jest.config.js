@@ -11,6 +11,7 @@ const babelTransform = expoPreset.transform["\\.[jt]sx?$"];
 
 module.exports = {
   preset: "jest-expo",
+  resolver: "react-native-reanimated/jest/resolver",
   roots: ["<rootDir>/__tests__"],
   setupFiles: ["<rootDir>/jest.setup.js"],
   moduleNameMapper: {

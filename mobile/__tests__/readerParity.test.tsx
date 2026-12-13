@@ -340,8 +340,10 @@ describe("the chapter route", () => {
     // Selecting the KJV words still quotes the KJV.
     await selectText("shineth");
     expect(screen.getByTestId("verse-actions")).toBeTruthy();
-    // The next chapter keeps the comparison.
-    expect(screen.getByLabelText("Next: John 2")).toBeTruthy();
+    await press(screen.getByTestId("clear-selection"));
+    await press(screen.getByLabelText("Next: John 2"));
+    await waitFor(() => expect(screen).toHavePathnameWithParams("/browse/newtestament/john/2?translation=BSB"));
+    expect(calls.some(({ url }) => url.searchParams.get("chapter") === "2" && url.searchParams.get("translation") === "BSB")).toBe(true);
   });
 
   it("names a comparison that couldn't load, and loads it on Try again", async () => {
@@ -360,24 +362,25 @@ describe("the chapter route", () => {
     await waitFor(() => expect(nativeText().text).toContain("shines"));
   });
 
-  it("turns a comparison on from the reader's Bible translations", async () => {
+  it.each(["newtestament", "new-testament"])("keeps the %s reader and translations sheet mounted when toggling a comparison", async (slug) => {
     route = (call) =>
       call.url.pathname === "/api/scriptures/chapter"
         ? { body: { reference: "John 1", translation: call.url.searchParams.get("translation"), verses: john1.map((verse) => ({ verse: verse.verse, text: verse.verse === 5 ? BSB_JOHN_1_5 : verse.text })) } }
         : defaultRoute(call);
     saveBible({ id: "BSB", label: "Berean Standard Bible", language: "English", abbreviation: "BSB" });
-    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/1" });
+    await renderRouter("./app", { initialUrl: `/browse/${slug}/john/1` });
     await screen.findByTestId("reader-text");
+    const reader = screen.getByTestId("reader-verses");
     await press(screen.getByTestId("reader-translations"));
-    // The same Your Bibles list as Settings, with a Show switch for this chapter.
     expect(screen.getByTestId("bible-row-lds")).toBeTruthy();
     expect(screen.getByTestId("add-bible")).toBeTruthy();
     const show = screen.getByLabelText("Show Berean Standard Bible");
     expect(show.props.accessibilityState).toMatchObject({ checked: false });
     await press(show);
     await waitFor(() => expect(nativeText().text).toContain("shines"));
+    expect(screen).toHavePathname(`/browse/${slug}/john/1`);
+    expect(screen.getByTestId("reader-verses")).toBe(reader);
     expect(screen.getByLabelText("Show Berean Standard Bible").props.accessibilityState).toMatchObject({ checked: true });
-    // Showing it here changes this chapter only: the saved default stays the King James Bible.
     expect(screen.getByLabelText("Use King James Bible (LDS edition) as default").props.accessibilityState).toMatchObject({ selected: true });
     await press(screen.getByLabelText("Show Berean Standard Bible"));
     await waitFor(() => expect(nativeText().text).not.toContain("shines"));
