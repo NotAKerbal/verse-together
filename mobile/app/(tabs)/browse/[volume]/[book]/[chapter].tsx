@@ -418,25 +418,38 @@ function ChapterScreen() {
     // Once the chapter's text has laid out; later layout changes (a note added) never jump back.
   }, [state.status, jumpVerse, laidOut]);
 
-  const canTurnPage = useRef(false);
+  const swipeRef = useRef<ComponentRef<typeof ChapterSwipe>>(null);
+  const mounted = useRef(false);
+  const turnTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   useLayoutEffect(() => {
-    canTurnPage.current = true;
+    mounted.current = true;
     return () => {
-      canTurnPage.current = false;
+      mounted.current = false;
+      if (turnTimeout.current !== null) clearTimeout(turnTimeout.current);
+      turnTimeout.current = null;
     };
   }, []);
 
   const goTo = useCallback((direction: ChapterDirection) => {
     const target = neighbours[direction];
-    if (!target || !canTurnPage.current) return;
-    canTurnPage.current = false;
+    if (!target || !mounted.current || turnTimeout.current !== null) return;
+    const recover = () => {
+      turnTimeout.current = null;
+      swipeRef.current?.reset();
+    };
     const comparisons = isBibleVolume(target.volume) ? overlays : NO_TRANSLATIONS;
-    navigation.replaceParams({
-      volume: target.volume,
-      book: target.book,
-      chapter: target.chapter,
-      ...comparisonParams(comparisons),
-    });
+    turnTimeout.current = setTimeout(recover, 1000);
+    try {
+      navigation.replaceParams({
+        volume: target.volume,
+        book: target.book,
+        chapter: target.chapter,
+        ...comparisonParams(comparisons),
+      });
+    } catch {
+      clearTimeout(turnTimeout.current);
+      recover();
+    }
   }, [neighbours, overlays, navigation]);
 
   // Android's back button leaves simple mode before it leaves the chapter (a selection's own menu handles it first).
@@ -536,7 +549,7 @@ function ChapterScreen() {
           <Button variant="secondary" label={!entry ? "Back to Browse" : entry.chapterCount === 1 ? "Choose a book" : "Choose a chapter"} onPress={() => router.navigate(picker as never)} />
         </ScrollView>
       ) : (
-        <ChapterSwipe enabled={!selection && !nativeSelectionActive} neighbours={neighbours} onNavigate={goTo}>
+        <ChapterSwipe ref={swipeRef} enabled={!selection && !nativeSelectionActive} neighbours={neighbours} onNavigate={goTo}>
           <ScrollView
             ref={scrollRef}
             testID="reader-verses"

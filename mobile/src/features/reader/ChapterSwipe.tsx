@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
+import { useImperativeHandle, type ReactNode, type Ref } from "react";
 import { Text, View } from "react-native";
 import { GestureDetector, GestureStateManager, usePanGesture } from "react-native-gesture-handler";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from "react-native-reanimated";
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useTheme } from "../../theme/theme";
 import { fonts, radii } from "../../theme/tokens";
@@ -41,19 +41,31 @@ function SwipeCue({ direction, label, drag, reduced }: { direction: ChapterDirec
 }
 
 type Props = {
+  ref?: Ref<{ reset: () => void }>;
   children: ReactNode;
   enabled: boolean;
   neighbours: ChapterNeighbours;
   onNavigate: (direction: ChapterDirection) => void;
 };
 
-export default function ChapterSwipe({ children, enabled, neighbours, onNavigate }: Props) {
+function returnToRest(drag: SharedValue<number>, reduced: boolean) {
+  "worklet";
+  drag.set(reduced ? 0 : withSpring(0, { stiffness: 320, damping: 32, overshootClamping: true, reduceMotion: ReduceMotion.Never }));
+}
+
+export default function ChapterSwipe({ ref, children, enabled, neighbours, onNavigate }: Props) {
   const drag = useSharedValue(0);
   const start = useSharedValue<{ x: number; y: number; activated: boolean } | null>(null);
   const committed = useSharedValue(false);
   const reduced = useReduceMotion();
   const hasPrevious = !!neighbours.previous;
   const hasNext = !!neighbours.next;
+  useImperativeHandle(ref, () => ({
+    reset() {
+      committed.set(false);
+      returnToRest(drag, reduced);
+    },
+  }), [committed, drag, reduced]);
   const pan = usePanGesture({
     enabled,
     maxPointers: 1,
@@ -101,7 +113,7 @@ export default function ChapterSwipe({ children, enabled, neighbours, onNavigate
         committed.set(true);
         scheduleOnRN(onNavigate, direction);
       } else {
-        drag.set(reduced ? 0 : withSpring(0, { stiffness: 320, damping: 32, overshootClamping: true }));
+        returnToRest(drag, reduced);
       }
     },
   });

@@ -1,31 +1,70 @@
+import { useNavigation } from "expo-router";
 import { act, fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
-import { Alert } from "react-native";
-import { GestureStateManager, usePanGesture, type GestureTouchEvent } from "react-native-gesture-handler";
+import { useState } from "react";
+import { AccessibilityInfo, Alert } from "react-native";
+import { GestureStateManager, usePanGesture, type GestureTouchEvent, type PanGestureActiveEvent } from "react-native-gesture-handler";
+import * as Reanimated from "react-native-reanimated";
 import { memoryStorage, setStoragePort } from "../src/storage/kv";
 import { LAST_POSITION_KEY, lastPosition, readerPreferences } from "../src/storage/preferences";
 import { annotationChapter, deviceChapterAnnotations, myAnnotationsByVerse } from "../src/shared/web";
 import { deviceStudy, initDeviceStudy } from "../src/storage/study";
 import { collapseSelection, nativeCalls, nativeText, resetNativeCalls, selectText } from "../testing/scriptureText";
 
+jest.mock("expo-router", () => {
+  const router = jest.requireActual("expo-router");
+  return { ...router, useNavigation: jest.fn(router.useNavigation) };
+});
+
+const { useSharedValue, ReduceMotion } = Reanimated;
 const gesture = () => jest.mocked(usePanGesture).mock.lastCall![0]!;
+
+function chapterDrag() {
+  const { calls, results } = jest.mocked(Reanimated.useSharedValue).mock;
+  const index = calls.map(([initial]) => initial).lastIndexOf(0);
+  return results[index].value as Reanimated.SharedValue<number>;
+}
+
+function spyOnReplacement() {
+  const navigation = jest.mocked(useNavigation).mock.results.at(-1)!.value as { replaceParams: (params: object) => void };
+  return jest.spyOn(navigation, "replaceParams");
+}
 
 function touch(x: number, y: number) {
   const point = { id: 0, x, y, absoluteX: 180 + x, absoluteY: 360 + y };
   return { handlerTag: 7, numberOfTouches: 1, allTouches: [point], changedTouches: [point] } as GestureTouchEvent;
 }
 
+function panEvent(x: number, y: number, translationX = 0, velocityX = 0) {
+  return {
+    handlerTag: 7, x, y, absoluteX: 180 + x, absoluteY: 360 + y,
+    translationX, translationY: translationX ? 3 : 0, velocityX, velocityY: 0,
+  } as PanGestureActiveEvent;
+}
+
 function releaseFlick(sign: 1 | -1, canceled = false) {
   const pan = gesture();
+  if (!pan.enabled) return;
+  const activations = jest.mocked(GestureStateManager.activate).mock.calls.length;
+  const failures = jest.mocked(GestureStateManager.fail).mock.calls.length;
+  const start = panEvent(0, 0);
+  pan.onBegin?.(start);
   pan.onTouchesDown!(touch(0, 0));
-  pan.onTouchesMove!(touch(sign * 18, 3));
-  pan.onDeactivate!({
-    absoluteX: 180 + sign * 40,
-    absoluteY: 366,
-    translationX: sign * 22,
-    translationY: 3,
-    velocityX: sign * 900,
-    canceled,
-  } as never);
+  if (jest.mocked(GestureStateManager.fail).mock.calls.length === failures) {
+    pan.onTouchesMove!(touch(sign * 18, 3));
+  }
+  if (jest.mocked(GestureStateManager.activate).mock.calls.length === activations) {
+    pan.onFinalize?.({ ...start, canceled: true });
+    return;
+  }
+  pan.onActivate?.(panEvent(sign * 18, 3));
+  const update = panEvent(sign * 40, 6, sign * 22, sign * 900);
+  const lastTouch = touch(sign * 40, 6);
+  pan.onTouchesMove!(lastTouch);
+  if (typeof pan.onUpdate === "function") pan.onUpdate(update);
+  if (canceled) pan.onTouchesCancel?.(lastTouch);
+  else pan.onTouchesUp?.(lastTouch);
+  pan.onDeactivate!({ ...update, canceled });
+  pan.onFinalize?.({ ...update, canceled });
 }
 
 /**
@@ -46,7 +85,19 @@ async function settle() {
   });
 }
 
+beforeAll(() => {
+  jest.spyOn(Reanimated, "useSharedValue").mockImplementation(function useStableSharedValue(initial) {
+    return useState(() => useSharedValue(initial))[0];
+  });
+  jest.spyOn(Reanimated, "withSpring");
+});
+
+afterAll(() => jest.restoreAllMocks());
+
 beforeEach(() => {
+  jest.mocked(Reanimated.useSharedValue).mockClear();
+  jest.mocked(Reanimated.withSpring).mockClear();
+  jest.mocked(AccessibilityInfo.addEventListener).mockClear();
   jest.mocked(GestureStateManager.activate).mockClear();
   jest.mocked(GestureStateManager.fail).mockClear();
   setStoragePort(memoryStorage());
@@ -130,8 +181,9 @@ describe("the app's real routes", () => {
     expect(GestureStateManager.fail).not.toHaveBeenCalled();
     pan.onTouchesMove!(touch(17, 15));
     expect(GestureStateManager.fail).toHaveBeenCalledWith(7);
-    pan.onTouchesMove!(touch(18, 90));
+    pan.onFinalize?.({ ...panEvent(17, 15), canceled: true });
     expect(GestureStateManager.activate).not.toHaveBeenCalled();
+    expect(chapterDrag().get()).toBe(0);
   });
 
   it("blocks swipes for a native selection outside the verse words without opening actions", async () => {
@@ -155,15 +207,82 @@ describe("the app's real routes", () => {
       await settle();
     };
     await flick(true);
+    expect(chapterDrag().get()).toBe(0);
+    expect(Reanimated.withSpring).toHaveBeenCalledWith(0, expect.objectContaining({ reduceMotion: ReduceMotion.Never }));
     expect(screen).toHavePathname("/browse/newtestament/john/1");
     await selectText("In the beginning");
     expect(gesture().enabled).toBe(false);
     await flick(false);
+    expect(GestureStateManager.activate).toHaveBeenCalledTimes(1);
+    expect(chapterDrag().get()).toBe(0);
     expect(screen).toHavePathname("/browse/newtestament/john/1");
     await press(screen.getByTestId("clear-selection"));
     expect(gesture().enabled).toBe(true);
     await flick(false);
     expect(screen).toHavePathname("/browse/newtestament/john/2");
+  });
+
+  it("follows live reduced motion changes when returning a canceled drag to rest", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    const listeners = jest.mocked(AccessibilityInfo.addEventListener).mock.calls.filter(([event]) => event === "reduceMotionChanged");
+    const setReduced = (reduced: boolean) => act(async () => {
+      for (const [, notify] of listeners) notify(reduced);
+    });
+    await setReduced(true);
+    releaseFlick(-1, true);
+    expect(chapterDrag().get()).toBe(0);
+    expect(Reanimated.withSpring).not.toHaveBeenCalled();
+    await setReduced(false);
+    releaseFlick(-1, true);
+    expect(chapterDrag().get()).toBe(0);
+    expect(Reanimated.withSpring).toHaveBeenCalledWith(0, expect.objectContaining({ reduceMotion: ReduceMotion.Never }));
+  });
+
+  it.each(["swipe", "button"])("allows a retry by %s after a replacement leaves the chapter unchanged", async (retry) => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    const replace = spyOnReplacement().mockImplementationOnce(() => {});
+    const drag = chapterDrag();
+    await act(async () => {
+      releaseFlick(-1);
+      jest.runAllTicks();
+    });
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(drag.get()).toBe(-40);
+    await press(screen.getByLabelText("Previous: John 1"));
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(screen).toHavePathname("/browse/newtestament/john/2");
+    await settle();
+    expect(drag.get()).toBe(0);
+    expect(Reanimated.withSpring).toHaveBeenCalledWith(0, expect.objectContaining({ reduceMotion: ReduceMotion.Never }));
+    if (retry === "button") {
+      await press(screen.getByLabelText("Previous: John 1"));
+    } else {
+      await act(async () => {
+        releaseFlick(1);
+        jest.runAllTicks();
+      });
+      await settle();
+    }
+    expect(screen).toHavePathname("/browse/newtestament/john/1");
+    replace.mockRestore();
+  });
+
+  it("resets the drag and accepts another swipe immediately when replacement throws", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    const replace = spyOnReplacement().mockImplementationOnce(() => { throw new Error("Navigation interrupted"); });
+    await act(async () => {
+      releaseFlick(-1);
+      jest.runAllTicks();
+      expect(chapterDrag().get()).toBe(0);
+      releaseFlick(1);
+      jest.runAllTicks();
+    });
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/1");
+    replace.mockRestore();
   });
 
   it("queues only the first of two opposite flicks until the next chapter mounts", async () => {
