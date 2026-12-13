@@ -1,7 +1,6 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, BackHandler, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isBibleVolume } from "@/lib/bibleCanon";
 import { chapterOverlayTranslations } from "@/lib/browseRoutes";
@@ -9,9 +8,11 @@ import { readJstChapter } from "@/lib/jst";
 import { FEATURED_BIBLES } from "@/lib/translationCatalog";
 import { LdsContentGate } from "../../../../../src/components/HiddenContent";
 import { Button, IconButton, Notice, PillBar, useBottomClearance } from "../../../../../src/components/ui";
-import { loadChapterAsync, type ChapterText, type Verse } from "../../../../../src/data/scripture";
+import { cachedChapter, loadChapterAsync, type Verse } from "../../../../../src/data/scripture";
 import { setDraftIntent } from "../../../../../src/features/journal/draftIntent";
 import { readPassagesFromEntries, readVerseMap } from "../../../../../src/features/readingProgress";
+import ChapterSwipe from "../../../../../src/features/reader/ChapterSwipe";
+import { chapterNeighbours, type ChapterDirection } from "../../../../../src/features/reader/chapterNavigation";
 import ChapterStudyNotices from "../../../../../src/features/reader/ChapterStudyNotices";
 import ChapterTranslationsSheet from "../../../../../src/features/reader/ChapterTranslationsSheet";
 import JstExcerptCard from "../../../../../src/features/reader/JstExcerptCard";
@@ -33,10 +34,9 @@ import {
 } from "../../../../../src/features/reader/scriptureDocument";
 import ScriptureText, { type ScriptureTextHandle } from "../../../../../src/features/reader/ScriptureText";
 import VerseActions from "../../../../../src/features/reader/VerseActions";
-import { toAppHref } from "../../../../../src/navigation/hrefs";
 import {
   annotationChapter,
-  buildChapterChrome,
+  formatChapterLabel,
   groupVerseRuns,
   normalizeScriptureVolume,
   parseVerseSpec,
@@ -59,16 +59,15 @@ import { fonts } from "../../../../../src/theme/tokens";
 // chapter, with a notice when that Bible couldn't load the chapter and the bundled text is shown instead.
 type LoadState =
   | { status: "loading" }
-  | { status: "ready"; data: ChapterText; verses: Verse[]; translation?: string; notice?: string }
+  | { status: "ready"; verses: Verse[]; translation?: string; notice?: string }
   | { status: "missing" }
-  | { status: "error"; message: string };
+  | { status: "error" };
 
 const TEXT_WIDTHS = { comfortable: 672, wide: 880, full: 10000 } as const;
 // The reading column's side padding, and how far the text reaches past it (its inset holds the rule and cards).
 const PAGE_PADDING = 20;
 const TEXT_BLEED = 8;
 const TEXT_INSET = 12;
-const SWIPE_DISTANCE = 80;
 const NO_TRANSLATIONS: string[] = [];
 const NO_VERSES: Verse[] = [];
 
@@ -92,6 +91,13 @@ function paramValues(value: string | string[] | undefined): string[] {
   return (Array.isArray(value) ? value : value ? [value] : []).flatMap((item) => item.split(",")).map((item) => item.trim()).filter(Boolean);
 }
 
+function comparisonParams(translations: string[]) {
+  return {
+    ...(translations[0] ? { translation: translations[0] } : {}),
+    ...(translations.length > 1 ? { compare: translations.slice(1) } : {}),
+  };
+}
+
 function extrasStyle(theme: Theme, fontScale: number, serif: string): ReaderExtrasStyle {
   const { colors, scheme } = theme;
   const size = 14 * fontScale;
@@ -112,25 +118,28 @@ function extrasStyle(theme: Theme, fontScale: number, serif: string): ReaderExtr
 
 /** The chapter, unless this device's faith tradition hides its volume (the web shows its notice instead). */
 export default function ChapterRoute() {
-  const params = useLocalSearchParams<{ volume: string }>();
+  const params = useLocalSearchParams<{ volume: string; book: string; chapter: string }>();
   return (
     <LdsContentGate volume={normalizeScriptureVolume(String(params.volume))}>
-      <ChapterScreen />
+      <ChapterScreen key={`${params.volume}/${params.book}/${params.chapter}`} />
     </LdsContentGate>
   );
 }
 
+type ChapterParams = {
+  volume: string;
+  book: string;
+  chapter: string;
+  verse?: string;
+  verses?: string;
+  translation?: string | string[];
+  compare?: string | string[];
+};
+
 function ChapterScreen() {
-  const params = useLocalSearchParams<{
-    volume: string;
-    book: string;
-    chapter: string;
-    verse?: string;
-    verses?: string;
-    translation?: string | string[];
-    compare?: string | string[];
-  }>();
+  const params = useLocalSearchParams<ChapterParams>();
   const router = useRouter();
+  const navigation = useNavigation<{ replaceParams: (params: ChapterParams) => void }>();
   const theme = useTheme();
   const { colors } = theme;
   const insets = useSafeAreaInsets();
@@ -156,12 +165,18 @@ function ChapterScreen() {
       ),
     [volume, translationParam, compareParam, primaryRequested]
   );
-  const overlayKey = overlays.join(",");
-  // Its links to the chapters before and after carry the comparisons along, as the web's do.
-  const chrome = useMemo(() => buildChapterChrome(scriptureCatalog, { volume, book, chapter }, overlayKey ? overlayKey.split(",") : []), [volume, book, chapter, overlayKey]);
-  const bookLabel = scriptureCatalog.getBook(volume, book)?.label ?? book;
+  const entry = scriptureCatalog.getBook(volume, book);
+  const bookLabel = entry?.label ?? book;
+  const validChapter = scriptureCatalog.hasChapter(volume, book, chapter);
+  const reference = validChapter ? formatChapterLabel({ volume, book, chapter }) : "Chapter unavailable";
+  const picker = !entry ? "/browse" : entry.chapterCount === 1 ? `/browse/${volumeSlug}` : `/browse/${volumeSlug}/${book}`;
 
-  const [state, setState] = useState<LoadState>({ status: "loading" });
+  const bundled = useMemo<LoadState | null>(() => {
+    if (!sameBibleId(primaryRequested, "lds")) return null;
+    const cached = cachedChapter(volume, book, chapter);
+    return cached ? { status: "ready", verses: cached.verses, translation: bible ? "lds" : undefined } : null;
+  }, [volume, book, chapter, bible, primaryRequested]);
+  const [state, setState] = useState<LoadState>(bundled ?? { status: "loading" });
   const [positionError, setPositionError] = useState<string | null>(null);
   const [attemptKey, setAttemptKey] = useState(0);
   // The reader's selected words (exact ranges of each verse's text), or null.
@@ -173,10 +188,10 @@ function ChapterScreen() {
   // Bumped whenever the text lays out again, so the markers beside it are placed again.
   const [layoutTick, setLayoutTick] = useState(0);
   const [flashing, setFlashing] = useState(jumpVerse !== null);
-  const [swipe, setSwipe] = useState(0);
   const [prefs] = useReaderPreferences();
   const [simple, setSimple] = useSimpleMode();
   const { showLdsContent } = useFaithTradition();
+  const neighbours = useMemo(() => chapterNeighbours(volume, book, chapter, showLdsContent), [volume, book, chapter, showLdsContent]);
   const [savedJst] = useJstPreference();
   const journal = useJournalData();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -186,15 +201,19 @@ function ChapterScreen() {
   const { height: windowHeight, width: windowWidth, fontScale: systemFontScale } = useWindowDimensions();
   // The text's own width, as laid out (until then, as the reading column's width gives it).
   const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
-  const bottomClearance = useBottomClearance(simple ? -60 : 0);
+  const bottomClearance = useBottomClearance(simple ? -24 : 0);
 
   useEffect(() => {
     let live = true;
-    setState({ status: "loading" });
     setPositionError(null);
     setSelection(null);
     setLaidOut(false);
     setShowJstOmitted(false);
+    if (bundled) {
+      setState(bundled);
+      return;
+    }
+    setState({ status: "loading" });
     loadChapterAsync(volume, book, chapter)
       .then(async (data) => {
         if (!live) return;
@@ -202,7 +221,7 @@ function ChapterScreen() {
           setState({ status: "missing" });
           return;
         }
-        let ready: Extract<LoadState, { status: "ready" }> = { status: "ready", data, verses: data.verses, translation: bible ? "lds" : undefined };
+        let ready: Extract<LoadState, { status: "ready" }> = { status: "ready", verses: data.verses, translation: bible ? "lds" : undefined };
         if (bible && !sameBibleId(primaryRequested, "lds")) {
           // The default Bible's text, from the site as the web reads it; offline or failing, the bundled text with
           // the web's notice. A substituted answer (the site's own fallback) carries the same notice.
@@ -216,13 +235,13 @@ function ChapterScreen() {
         }
         setState(ready);
       })
-      .catch((error: unknown) => {
-        if (live) setState({ status: "error", message: error instanceof Error ? error.message : "The chapter couldn't be read." });
+      .catch(() => {
+        if (live) setState({ status: "error" });
       });
     return () => {
       live = false;
     };
-  }, [volume, volumeSlug, book, chapter, attemptKey, bible, primaryRequested]);
+  }, [volume, book, chapter, attemptKey, bible, primaryRequested, bundled]);
 
   const ready = state.status === "ready";
   // Once the chapter shows, it is the reader's position for whoever's study is shown (readingPosition.ts): this
@@ -397,9 +416,18 @@ function ChapterScreen() {
     // Once the chapter's text has laid out; later layout changes (a note added) never jump back.
   }, [state.status, jumpVerse, laidOut]);
 
-  const goTo = useCallback((href?: string) => {
-    if (href) router.replace(toAppHref(href) as never);
-  }, [router]);
+  const goTo = useCallback((direction: ChapterDirection) => {
+    const target = neighbours[direction];
+    if (!target) return;
+    const comparisons = isBibleVolume(target.volume) ? overlays : NO_TRANSLATIONS;
+    navigation.replaceParams({
+      volume: target.volume,
+      book: target.book,
+      chapter: target.chapter,
+      ...comparisonParams(comparisons),
+    });
+  }, [neighbours, overlays, navigation]);
+
   // Android's back button leaves simple mode before it leaves the chapter (a selection's own menu handles it first).
   useEffect(() => {
     if (!simple) return;
@@ -415,66 +443,52 @@ function ChapterScreen() {
   const setShown = useCallback(
     (id: string, on: boolean) => {
       const next = withComparison(overlays, id, on);
-      router.setParams({ translation: next[0] ?? undefined, compare: next.length > 1 ? next.slice(1) : undefined } as never);
+      navigation.replaceParams({
+        volume: volumeSlug,
+        book,
+        chapter: String(chapter),
+        ...(params.verse ? { verse: params.verse } : {}),
+        ...(sharedSpec ? { verses: sharedSpec } : {}),
+        ...comparisonParams(next),
+      });
     },
-    [overlays, router]
+    [overlays, navigation, volumeSlug, book, chapter, params.verse, sharedSpec]
   );
 
-  const back = () => (router.canGoBack() ? router.back() : router.replace(`/browse/${volumeSlug}/${book}` as never));
+  const back = () => (router.canGoBack() ? router.back() : router.replace(picker as never));
   const openLog = () => {
     setDraftIntent({
-      source: scriptureSource({ volume: volumeSlug, book, chapter, reference: chrome.reference }),
+      source: scriptureSource({ volume: volumeSlug, book, chapter, reference }),
       body: "",
       reading: true,
-      verseCount: verses.length || undefined,
+      verseCount: verses.length || entry?.verseCounts[chapter - 1],
     });
     router.push("/notes/new");
   };
 
-  // Swipe between chapters, as the web reader does; the buttons below the text do the same. Never while text is
-  // selected (and a long press claims its own touch natively, cancelling the swipe), so selecting is never a swipe.
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .enabled(!selection)
-    .activeOffsetX([-24, 24])
-    .failOffsetY([-14, 14])
-    .onUpdate((event) => setSwipe(event.translationX))
-    .onEnd((event) => {
-      setSwipe(0);
-      if (event.translationX < -SWIPE_DISTANCE && chrome.nextHref) goTo(chrome.nextHref);
-      else if (event.translationX > SWIPE_DISTANCE && chrome.prevHref) goTo(chrome.prevHref);
-    })
-    .onFinalize(() => setSwipe(0));
-
-  const neighbour = (href?: string) => {
-    if (!href) return null;
-    const match = /\/(\d+)(?:\?|$)/.exec(href);
-    return match ? `${bookLabel} ${match[1]}` : null;
-  };
-  const swipeLabel = swipe < -30 ? neighbour(chrome.nextHref) : swipe > 30 ? neighbour(chrome.prevHref) : null;
-
+  const compact = windowWidth < (bible ? 330 : 286) + 64 * systemFontScale;
   const header = simple ? (
     <View style={{ paddingTop: 4, paddingBottom: 12, gap: 4 }}>
       <Text accessibilityRole="header" style={{ fontFamily: fonts.serif, fontSize: 30, lineHeight: 36, color: colors.foreground }}>
-        {chrome.reference}
+        {reference}
       </Text>
     </View>
   ) : (
-    <PillBar style={{ marginBottom: 12 }}>
+    <PillBar style={{ marginBottom: 12, flexWrap: "wrap", rowGap: 0, ...(compact ? { borderRadius: 24 } : {}) }}>
       <IconButton icon="chevron-left" label="Go back" onPress={back} />
       <IconButton icon="magnifying-glass" label="Search scriptures" onPress={() => router.push("/search")} />
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={`${chrome.reference}: choose a chapter`}
-        onPress={() => router.navigate(`/browse/${volumeSlug}/${book}` as never)}
+        accessibilityLabel={`${reference}: ${!entry ? "browse scriptures" : entry.chapterCount === 1 ? "choose a book" : "choose a chapter"}`}
+        onPress={() => router.navigate(picker as never)}
         style={({ pressed }) => ({ flex: 1, minHeight: 44, justifyContent: "center", paddingHorizontal: 6, borderRadius: 22, backgroundColor: pressed ? colors.surfaceButtonHover : "transparent" })}
       >
-        <Text numberOfLines={1} style={{ fontFamily: fonts.sansSemiBold, fontSize: 14, color: colors.foreground }}>
-          {chrome.reference}
+        <Text numberOfLines={2} ellipsizeMode="middle" style={{ fontFamily: fonts.sansSemiBold, fontSize: 14, color: colors.foreground }}>
+          {reference}
         </Text>
       </Pressable>
-      <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 4, borderLeftWidth: 1, borderLeftColor: colors.surfaceBorder }}>
-        <IconButton icon="pen" label={`Log reading of ${chrome.reference}`} onPress={openLog} testID="reader-log" />
+      <View style={{ flexDirection: "row", alignItems: "center", ...(compact ? { width: "100%", justifyContent: "space-evenly" } : { paddingLeft: 4, borderLeftWidth: 1, borderLeftColor: colors.surfaceBorder }) }}>
+        <IconButton icon="pen" disabled={!validChapter || state.status === "error" || state.status === "missing"} label={`Log reading of ${reference}`} onPress={openLog} testID="reader-log" />
         {bible ? <IconButton icon="language" label="Bible translations" onPress={() => setTranslationsOpen(true)} testID="reader-translations" /> : null}
         <IconButton icon="eye" label="Turn simple mode on" onPress={() => setSimple(true)} />
         <IconButton icon="gear" label="Reader settings" onPress={() => setSettingsOpen(true)} testID="reader-settings-button" />
@@ -483,9 +497,13 @@ function ChapterScreen() {
   );
 
   const footer = (
-    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12, paddingTop: 24 }} accessibilityLabel="Chapter navigation">
-      {chrome.prevHref ? <Button variant="secondary" label={`← ${neighbour(chrome.prevHref) ?? "Previous"}`} accessibilityLabel={`Previous: ${neighbour(chrome.prevHref)}`} onPress={() => goTo(chrome.prevHref)} /> : <View />}
-      {chrome.nextHref ? <Button variant="secondary" label={`${neighbour(chrome.nextHref) ?? "Next"} →`} accessibilityLabel={`Next: ${neighbour(chrome.nextHref)}`} onPress={() => goTo(chrome.nextHref)} /> : <View />}
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingTop: 24 }} accessibilityLabel="Chapter navigation">
+      {neighbours.previous ? (
+        <Button variant="secondary" label={`← ${neighbours.previous.label}`} accessibilityLabel={`Previous: ${neighbours.previous.label}`} onPress={() => goTo("previous")} />
+      ) : null}
+      {neighbours.next ? (
+        <Button variant="secondary" style={{ marginLeft: "auto" }} label={`${neighbours.next.label} →`} accessibilityLabel={`Next: ${neighbours.next.label}`} onPress={() => goTo("next")} />
+      ) : null}
     </View>
   );
 
@@ -499,21 +517,17 @@ function ChapterScreen() {
         </View>
       ) : null}
       {state.status === "loading" ? (
-        <View accessibilityLiveRegion="polite" accessibilityLabel={`Loading ${chrome.reference}`} style={{ paddingTop: 48, alignItems: "center" }}>
-          <ActivityIndicator color={colors.foregroundMuted} />
-        </View>
-      ) : state.status === "missing" ? (
-        <View style={{ padding: 16, gap: 12 }}>
-          <Notice tone="warning">{`${chrome.reference} isn't in the scripture library.`}</Notice>
-          <Button variant="secondary" label="Back to Browse" onPress={() => router.navigate("/browse")} />
-        </View>
-      ) : state.status === "error" ? (
-        <View style={{ padding: 16, gap: 12 }}>
-          <Notice tone="warning">{`${chrome.reference} couldn't be opened: ${state.message}`}</Notice>
-          <Button variant="secondary" label="Try again" onPress={() => setAttemptKey((key) => key + 1)} />
-        </View>
+        <ChapterLoading reference={reference} />
+      ) : state.status === "missing" || state.status === "error" ? (
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: bottomClearance }}>
+          <Notice tone="warning">
+            {state.status === "missing" ? "This chapter isn’t in the library. Choose another chapter." : `We couldn’t open ${reference}. Try again or choose another chapter.`}
+          </Notice>
+          {state.status === "error" ? <Button label="Try again" onPress={() => setAttemptKey((key) => key + 1)} /> : null}
+          <Button variant="secondary" label={!entry ? "Back to Browse" : entry.chapterCount === 1 ? "Choose a book" : "Choose a chapter"} onPress={() => router.navigate(picker as never)} />
+        </ScrollView>
       ) : (
-        <GestureDetector gesture={pan}>
+        <ChapterSwipe enabled={!selection} neighbours={neighbours} onNavigate={goTo}>
           <ScrollView
             ref={scrollRef}
             testID="reader-verses"
@@ -586,13 +600,8 @@ function ChapterScreen() {
             </View>
             {footer}
           </ScrollView>
-        </GestureDetector>
+        </ChapterSwipe>
       )}
-      {swipeLabel ? (
-        <View pointerEvents="none" style={{ position: "absolute", top: "45%", [swipe < 0 ? "right" : "left"]: 16, paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999, backgroundColor: colors.surfaceButtonActive }}>
-          <Text style={{ fontFamily: fonts.sansSemiBold, color: colors.surfaceButtonActiveText }}>{swipe < 0 ? `${swipeLabel} →` : `← ${swipeLabel}`}</Text>
-        </View>
-      ) : null}
       {simple ? (
         <View style={{ position: "absolute", bottom: Math.max(insets.bottom, 14), alignSelf: "center" }}>
           <Button label="Exit simple mode" icon="eye-slash" onPress={() => setSimple(false)} testID="exit-simple-mode" />
@@ -629,6 +638,27 @@ function ChapterScreen() {
           router.push({ pathname: "/settings", params: { tab: "study-tools" } });
         }}
       />
+    </View>
+  );
+}
+
+function ChapterLoading({ reference }: { reference: string }) {
+  const { colors } = useTheme();
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(true), 180);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityState={{ busy: true }}
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={`Loading ${reference}`}
+      style={{ flex: 1, paddingTop: 32, alignItems: "center" }}
+    >
+      {visible ? <ActivityIndicator accessible={false} color={colors.foregroundMuted} /> : null}
     </View>
   );
 }

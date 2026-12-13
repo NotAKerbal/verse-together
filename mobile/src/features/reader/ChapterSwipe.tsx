@@ -1,0 +1,94 @@
+import type { ReactNode } from "react";
+import { Text, View } from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, type SharedValue } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
+import { useTheme } from "../../theme/theme";
+import { fonts, radii } from "../../theme/tokens";
+import { chapterSwipeDirection, type ChapterDirection, type ChapterNeighbours } from "./chapterNavigation";
+
+function SwipeCue({ direction, label, drag }: { direction: ChapterDirection; label?: string; drag: SharedValue<number> }) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const previous = direction === "previous";
+  const style = useAnimatedStyle(() => {
+    const progress = Math.min(1, Math.max(0, drag.get() * (previous ? 1 : -1)) / 52);
+    return {
+      opacity: progress,
+      transform: [{ translateX: reduced ? 0 : (previous ? -24 : 24) * (1 - progress) }],
+    };
+  });
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[
+        {
+          position: "absolute", top: "36%", [previous ? "left" : "right"]: 12, maxWidth: "85%",
+          paddingVertical: 9, paddingHorizontal: 14, borderRadius: radii.pill,
+          backgroundColor: label ? colors.surfaceButtonActive : colors.surfaceCardStrong,
+          borderWidth: 1, borderColor: label ? colors.surfaceButtonActive : colors.surfaceBorder,
+        },
+        style,
+      ]}
+    >
+      <Text style={{ fontFamily: fonts.sansSemiBold, fontSize: 14, color: label ? colors.surfaceButtonActiveText : colors.foregroundMuted }}>
+        {label ? (previous ? `← ${label}` : `${label} →`) : `No ${direction} chapter`}
+      </Text>
+    </Animated.View>
+  );
+}
+
+type Props = {
+  children: ReactNode;
+  enabled: boolean;
+  neighbours: ChapterNeighbours;
+  onNavigate: (direction: ChapterDirection) => void;
+};
+
+export default function ChapterSwipe({ children, enabled, neighbours, onNavigate }: Props) {
+  const drag = useSharedValue(0);
+  const reduced = useReducedMotion();
+  const hasPrevious = !!neighbours.previous;
+  const hasNext = !!neighbours.next;
+  const pan = usePanGesture({
+    enabled,
+    maxPointers: 1,
+    activeOffsetX: [-16, 16],
+    failOffsetY: [-16, 16],
+    onUpdate: (event) => {
+      "worklet";
+      drag.set(event.translationX);
+    },
+    onDeactivate: (event) => {
+      "worklet";
+      const direction = event.canceled ? null : chapterSwipeDirection(event.translationX, event.translationY, event.velocityX, hasPrevious, hasNext);
+      if (direction && enabled) {
+        scheduleOnRN(onNavigate, direction);
+      } else {
+        drag.set(reduced ? 0 : withSpring(0, { stiffness: 320, damping: 32, overshootClamping: true }));
+      }
+    },
+  });
+  const content = useAnimatedStyle(() => {
+    const x = drag.get();
+    const available = x > 0 ? hasPrevious : hasNext;
+    const limit = available ? 128 : 24;
+    const travel = limit * Math.tanh(x * (available ? 0.8 : 0.25) / limit);
+    return { transform: [{ translateX: reduced || !enabled ? 0 : travel }] };
+  });
+  return (
+    <GestureDetector gesture={pan}>
+      <View style={{ flex: 1, overflow: "hidden" }}>
+        <Animated.View style={[{ flex: 1 }, content]}>{children}</Animated.View>
+        {enabled ? (
+          <>
+            <SwipeCue direction="previous" label={neighbours.previous?.label} drag={drag} />
+            <SwipeCue direction="next" label={neighbours.next?.label} drag={drag} />
+          </>
+        ) : null}
+      </View>
+    </GestureDetector>
+  );
+}

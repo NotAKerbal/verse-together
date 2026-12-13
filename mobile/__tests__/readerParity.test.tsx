@@ -340,8 +340,10 @@ describe("the chapter route", () => {
     // Selecting the KJV words still quotes the KJV.
     await selectText("shineth");
     expect(screen.getByTestId("verse-actions")).toBeTruthy();
-    // The next chapter keeps the comparison.
-    expect(screen.getByLabelText("Next: John 2")).toBeTruthy();
+    await press(screen.getByTestId("clear-selection"));
+    await press(screen.getByLabelText("Next: John 2"));
+    await waitFor(() => expect(screen).toHavePathnameWithParams("/browse/newtestament/john/2?translation=BSB"));
+    expect(calls.some(({ url }) => url.searchParams.get("chapter") === "2" && url.searchParams.get("translation") === "BSB")).toBe(true);
   });
 
   it("names a comparison that couldn't load, and loads it on Try again", async () => {

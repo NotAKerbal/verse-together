@@ -1,5 +1,6 @@
 import { act, fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
 import { Alert } from "react-native";
+import { usePanGesture } from "react-native-gesture-handler";
 import { memoryStorage, setStoragePort } from "../src/storage/kv";
 import { LAST_POSITION_KEY, lastPosition, readerPreferences } from "../src/storage/preferences";
 import { annotationChapter, deviceChapterAnnotations, myAnnotationsByVerse } from "../src/shared/web";
@@ -81,6 +82,63 @@ describe("the app's real routes", () => {
     const saved = myAnnotationsByVerse(deviceChapterAnnotations(deviceStudy.getSnapshot().annotations, annotationChapter("bookofmormon", "alma", 32)));
     expect(saved.get(21)).toMatchObject({ highlight_color: null, body: "", text_marks: [{ text: "faith is not to have a perfect knowledge", kind: "highlight", color: "yellow" }] });
     expect(lastPosition.get()).toMatchObject({ volume: "bookofmormon", book: "alma", chapter: 32 });
+  });
+
+  it("moves across a book boundary in place and goes back to the original chapter list", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/oldtestament/genesis" });
+    await press(await screen.findByTestId("chapter-50"));
+    await press(await screen.findByLabelText("Next: Exodus 1"));
+    await screen.findByTestId("reader-text");
+    expect(screen).toHavePathname("/browse/oldtestament/exodus/1");
+    expect(screen.getByLabelText("Exodus 1: choose a chapter")).toBeTruthy();
+    expect(screen.getByLabelText("Previous: Genesis 50")).toBeTruthy();
+    expect(nativeText().text).toContain("Now these are the names");
+    await press(screen.getByLabelText("Go back"));
+    expect(screen).toHavePathname("/browse/oldtestament/genesis");
+  });
+
+  it("ignores canceled swipes and selection drags, then accepts a flick", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/1" });
+    await screen.findByTestId("reader-text");
+    const gesture = () => jest.mocked(usePanGesture).mock.lastCall![0]!;
+    const flick = async (canceled: boolean) => {
+      await act(async () => {
+        gesture().onDeactivate!({ translationX: -40, translationY: 6, velocityX: -900, canceled } as never);
+        jest.runAllTicks();
+      });
+      await settle();
+    };
+    await flick(true);
+    expect(screen).toHavePathname("/browse/newtestament/john/1");
+    await selectText("In the beginning");
+    expect(gesture().enabled).toBe(false);
+    await flick(false);
+    expect(screen).toHavePathname("/browse/newtestament/john/1");
+    await press(screen.getByTestId("clear-selection"));
+    expect(gesture().enabled).toBe(true);
+    await flick(false);
+    expect(screen).toHavePathname("/browse/newtestament/john/2");
+  });
+
+  it("clears a passage jump and selection when turning the page", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/dnc/doctrineandcovenants/4?verse=2&verses=2-3" });
+    await screen.findByTestId("reader-text");
+    await selectText("Therefore, O ye");
+    expect(screen.getByTestId("verse-actions")).toBeTruthy();
+    await press(screen.getByLabelText("Next: D&C 5"));
+    await screen.findByTestId("reader-text");
+    expect(screen).toHavePathnameWithParams("/browse/dnc/doctrineandcovenants/5");
+    expect(screen.queryByTestId("verse-actions")).toBeNull();
+    expect(nativeText().decorations.some((item) => item.kind === "box")).toBe(false);
+  });
+
+  it("offers a chapter list for a bad link without logging an unavailable chapter", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/oldtestament/genesis/bad" });
+    await screen.findByText(/isn’t in the library/);
+    expect(screen.getByTestId("reader-log")).toBeDisabled();
+    expect(screen.queryByText(/NaN/)).toBeNull();
+    await press(screen.getByLabelText("Choose a chapter"));
+    expect(screen).toHavePathname("/browse/oldtestament/genesis");
   });
 
   it("opens a one-chapter book straight to its chapter, and D&C to its sections", async () => {

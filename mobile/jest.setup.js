@@ -16,12 +16,13 @@ jest.mock("@expo/vector-icons/FontAwesome6", () => {
   Icon.font = {};
   return { __esModule: true, default: Icon };
 });
-// Chapter swipes use a gesture-handler Pan gesture backed by Reanimated, which has no native runtime under Jest.
-jest.mock("react-native-gesture-handler", () => {
-  const actual = jest.requireActual("react-native-gesture-handler");
-  const chain = () => new Proxy({}, { get: (_target, _key, proxy) => () => proxy });
-  return { ...actual, GestureDetector: ({ children }) => children, Gesture: { Pan: chain } };
-});
+jest.mock("react-native-worklets", () => require("react-native-worklets/src/mock"));
+jest.mock("react-native-reanimated", () => require("react-native-reanimated/mock"));
+jest.mock("react-native-gesture-handler", () => ({
+  GestureHandlerRootView: require("react-native").View,
+  GestureDetector: ({ children }) => children,
+  usePanGesture: jest.fn((config) => config),
+}));
 // The native scripture text (modules/scripture-text) has no native runtime under Jest. A host element stands in for
 // it with the same props and events, so route tests drive selections through the view's real onSelectionChange
 // payload (UTF-16 offsets into its text). This is a mocked bridge: it verifies the app's mapping, state and actions,
