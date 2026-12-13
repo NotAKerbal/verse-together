@@ -111,7 +111,8 @@ npm run brand:check      # launcher, splash and store graphics match their vecto
   sans / text width, and simple mode. Swipe left or right, flick, or use the buttons below the text to continue
   across chapters, books and visible volumes in scripture order. A horizontal swipe previews the destination.
   If a chapter turn takes more than a second, the text returns to rest. You can retry once navigation
-  finishes if the chapter stayed the same.
+  finishes if the chapter stayed the same. Bible translations are unavailable during the turn, so changing
+  comparisons can’t take you back to the previous chapter.
   Swiping pauses while text is selected, including verse numbers and notes. Changing reduced motion takes
   effect while the reader is open. With reduced motion on, the text stays still. Back returns to where you
   opened the reader.

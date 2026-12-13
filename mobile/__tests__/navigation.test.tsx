@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AccessibilityInfo, Alert } from "react-native";
 import { GestureStateManager, usePanGesture, type GestureTouchEvent, type PanGestureActiveEvent } from "react-native-gesture-handler";
 import * as Reanimated from "react-native-reanimated";
+import { resetBibleLibrary, saveBible } from "../src/storage/bibleLibrary";
 import { memoryStorage, setStoragePort } from "../src/storage/kv";
 import { LAST_POSITION_KEY, lastPosition, readerPreferences } from "../src/storage/preferences";
 import { annotationChapter, deviceChapterAnnotations, myAnnotationsByVerse } from "../src/shared/web";
@@ -115,6 +116,7 @@ beforeEach(() => {
   jest.mocked(GestureStateManager.activate).mockClear();
   jest.mocked(GestureStateManager.fail).mockClear();
   setStoragePort(memoryStorage());
+  resetBibleLibrary();
   readerPreferences.reset();
   lastPosition.reset();
   initDeviceStudy();
@@ -294,6 +296,55 @@ describe("the app's real routes", () => {
     replace.mockRestore();
   });
 
+  it("keeps a queued chapter turn when the reader tries to open Bible translations", async () => {
+    saveBible({ id: "BSB", label: "Berean Standard Bible" });
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    await act(async () => mockPauseRouting(true));
+    await press(screen.getByLabelText("Next: John 3"));
+    expect(screen.getByTestId("reader-translations")).toBeDisabled();
+    await settle();
+    expect(screen.getByTestId("reader-translations").props.accessibilityState).toMatchObject({ disabled: true });
+    await press(screen.getByTestId("reader-translations"));
+    expect(screen.queryByTestId("chapter-translations")).toBeNull();
+    await act(async () => mockPauseRouting(false));
+    await settle();
+    expect(screen).toHavePathnameWithParams("/browse/newtestament/john/3");
+    await press(screen.getByTestId("reader-translations"));
+    expect(screen.getByLabelText("Show Berean Standard Bible")).toBeTruthy();
+  });
+
+  it("ignores a comparison toggle from an open sheet as a chapter turn starts", async () => {
+    saveBible({ id: "BSB", label: "Berean Standard Bible" });
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    const next = screen.getByLabelText("Next: John 3");
+    await press(screen.getByTestId("reader-translations"));
+    const show = screen.getByLabelText("Show Berean Standard Bible");
+    await act(async () => mockPauseRouting(true));
+    await act(async () => {
+      await fireEvent.press(next);
+      await fireEvent.press(show);
+    });
+    expect(screen.queryByTestId("chapter-translations")).toBeNull();
+    await act(async () => mockPauseRouting(false));
+    await settle();
+    expect(screen).toHavePathnameWithParams("/browse/newtestament/john/3");
+  });
+
+  it("keeps the picker fallback from replacing a pending chapter turn without back history", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    await act(async () => mockPauseRouting(true));
+    await press(screen.getByLabelText("Next: John 3"));
+    await press(screen.getByLabelText("Go back"));
+    await act(async () => mockPauseRouting(false));
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/3");
+    await press(screen.getByLabelText("Go back"));
+    expect(screen).toHavePathname("/browse/newtestament/john");
+  });
+
   it.each(["swipe", "button"])("allows a retry by %s after a replacement leaves the chapter unchanged", async (retry) => {
     await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
     await screen.findByTestId("reader-text");
@@ -305,11 +356,13 @@ describe("the app's real routes", () => {
     });
     expect(replace).toHaveBeenCalledTimes(1);
     expect(drag.get()).toBe(-40);
+    expect(screen.getByTestId("reader-translations")).toBeDisabled();
     await press(screen.getByLabelText("Previous: John 1"));
     expect(replace).toHaveBeenCalledTimes(1);
     expect(screen).toHavePathname("/browse/newtestament/john/2");
     await settle();
     expect(drag.get()).toBe(0);
+    expect(screen.getByTestId("reader-translations")).toBeEnabled();
     expect(Reanimated.withSpring).toHaveBeenCalledWith(0, expect.objectContaining({ reduceMotion: ReduceMotion.Never }));
     if (retry === "button") {
       await press(screen.getByLabelText("Previous: John 1"));

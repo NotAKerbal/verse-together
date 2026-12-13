@@ -421,7 +421,8 @@ function ChapterScreen() {
   const swipeRef = useRef<ComponentRef<typeof ChapterSwipe>>(null);
   const mounted = useRef(false);
   const turnTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [turnTimedOut, setTurnTimedOut] = useState(false);
+  const [turnState, setTurnState] = useState<"idle" | "pending" | "timedOut">("idle");
+  const turnPending = turnState !== "idle";
   const isNavigating = useIsNavigating();
   useLayoutEffect(() => {
     mounted.current = true;
@@ -433,18 +434,22 @@ function ChapterScreen() {
   }, []);
 
   useLayoutEffect(() => {
-    if (!turnTimedOut || isNavigating) return;
+    if (turnState !== "timedOut" || isNavigating) return;
     turnTimeout.current = null;
-    setTurnTimedOut(false);
-  }, [turnTimedOut, isNavigating]);
+    setTurnState("idle");
+  }, [turnState, isNavigating]);
+
+  const canReplaceRoute = useCallback(() => mounted.current && turnTimeout.current === null, []);
 
   const goTo = useCallback((direction: ChapterDirection) => {
     const target = neighbours[direction];
-    if (!target || !mounted.current || turnTimeout.current !== null) return;
+    if (!target || !canReplaceRoute()) return;
     const comparisons = isBibleVolume(target.volume) ? overlays : NO_TRANSLATIONS;
+    setTurnState("pending");
+    setTranslationsOpen(false);
     turnTimeout.current = setTimeout(() => {
       swipeRef.current?.reset();
-      setTurnTimedOut(true);
+      setTurnState("timedOut");
     }, 1000);
     try {
       navigation.replaceParams({
@@ -456,9 +461,10 @@ function ChapterScreen() {
     } catch {
       clearTimeout(turnTimeout.current);
       turnTimeout.current = null;
+      setTurnState("idle");
       swipeRef.current?.reset();
     }
-  }, [neighbours, overlays, navigation]);
+  }, [neighbours, overlays, navigation, canReplaceRoute]);
 
   // Android's back button leaves simple mode before it leaves the chapter (a selection's own menu handles it first).
   useEffect(() => {
@@ -472,6 +478,7 @@ function ChapterScreen() {
 
   const setShown = useCallback(
     (id: string, on: boolean) => {
+      if (!canReplaceRoute()) return;
       const next = withComparison(overlays, id, on);
       navigation.replaceParams({
         volume: params.volume,
@@ -482,10 +489,13 @@ function ChapterScreen() {
         ...comparisonParams(next),
       });
     },
-    [overlays, navigation, params.volume, params.book, params.chapter, params.verse, sharedSpec]
+    [overlays, navigation, params.volume, params.book, params.chapter, params.verse, sharedSpec, canReplaceRoute]
   );
 
-  const back = () => (router.canGoBack() ? router.back() : router.replace(picker as never));
+  const back = () => {
+    if (router.canGoBack()) router.back();
+    else if (canReplaceRoute()) router.replace(picker as never);
+  };
   const openLog = () => {
     setDraftIntent({
       source: scriptureSource({ volume: volumeSlug, book, chapter, reference }),
@@ -519,7 +529,18 @@ function ChapterScreen() {
       </Pressable>
       <View style={{ flexDirection: "row", alignItems: "center", ...(compact ? { width: "100%", justifyContent: "space-evenly" } : { paddingLeft: 4, borderLeftWidth: 1, borderLeftColor: colors.surfaceBorder }) }}>
         <IconButton icon="pen" disabled={!validChapter || state.status === "error" || state.status === "missing"} label={`Log reading of ${reference}`} onPress={openLog} testID="reader-log" />
-        {bible ? <IconButton icon="language" label="Bible translations" onPress={() => setTranslationsOpen(true)} testID="reader-translations" /> : null}
+        {bible ? (
+          <IconButton
+            icon="language"
+            label="Bible translations"
+            disabled={turnPending}
+            accessibilityState={{ disabled: turnPending }}
+            onPress={() => {
+              if (canReplaceRoute()) setTranslationsOpen(true);
+            }}
+            testID="reader-translations"
+          />
+        ) : null}
         <IconButton icon="eye" label="Turn simple mode on" onPress={() => setSimple(true)} />
         <IconButton icon="gear" label="Reader settings" onPress={() => setSettingsOpen(true)} testID="reader-settings-button" />
       </View>
@@ -557,7 +578,7 @@ function ChapterScreen() {
           <Button variant="secondary" label={!entry ? "Back to Browse" : entry.chapterCount === 1 ? "Choose a book" : "Choose a chapter"} onPress={() => router.navigate(picker as never)} />
         </ScrollView>
       ) : (
-        <ChapterSwipe ref={swipeRef} enabled={!selection && !nativeSelectionActive && !turnTimedOut} neighbours={neighbours} onNavigate={goTo}>
+        <ChapterSwipe ref={swipeRef} enabled={!selection && !nativeSelectionActive && turnState !== "timedOut"} neighbours={neighbours} onNavigate={goTo}>
           <ScrollView
             ref={scrollRef}
             testID="reader-verses"
