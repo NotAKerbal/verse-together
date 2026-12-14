@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "2.30.0",
+      "date": "2026-12-13",
+      "title": "Smoother chapter swiping on Android and iOS",
+      "items": [
+        {
+          "kind": "improved",
+          "text": "On Android and iOS, swipe left or right to see which chapter you’ll open, or flick to change chapters quickly. Swipes and the Previous and Next buttons now take you across books and volumes."
+        }
+      ]
+    },
+    {
       "version": "2.29.0",
       "date": "2026-12-12",
       "title": "Daily study for Come, Follow Me",

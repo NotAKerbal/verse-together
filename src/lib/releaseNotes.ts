@@ -43,6 +43,18 @@ export const UNRELEASED_TITLE = "Upcoming changes";
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2.30.0",
+    date: "2026-12-13",
+    title: "Smoother chapter swiping on Android and iOS",
+    items: [
+      {
+        kind: "improved",
+        text: "On Android and iOS, swipe left or right to see which chapter you’ll open, or flick to change chapters quickly. Swipes and the Previous and Next buttons now take you across books and volumes.",
+      },
+    ],
+    commits: ["49e0406b", "efff118b", "bf8479d0", "cabf65a3", "f96cc3fa"],
+  },
+  {
     version: "2.29.0",
     date: "2026-12-12",
     title: "Daily study for Come, Follow Me",
@@ -97,6 +109,7 @@ export const RELEASES: readonly Release[] = [
       },
     ],
     commits: ["78cc12f9", "536fc257", "82278757", "b7590fb1", "c50c2cfd", "92d20656"],
+    masterCommit: "467a9311",
   },
   {
     version: "2.28.0",

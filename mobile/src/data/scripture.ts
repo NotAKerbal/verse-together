@@ -50,6 +50,11 @@ export function loadVolume(volume: string): IndexedVolume | null {
 
 export type ChapterText = { volume: VolumeId; book: BundleBook; chapter: number; verses: Verse[] };
 
+export function cachedChapter(volume: string, book: string, chapter: number): ChapterText | null {
+  const id = normalizeScriptureVolume(volume);
+  return isVolumeId(id) && cache.has(id) ? getChapter(id, book, chapter) : null;
+}
+
 /** One chapter's verses, or null when the volume, book or chapter does not exist. */
 export function getChapter(volume: string, book: string, chapter: number): ChapterText | null {
   const entry = loadVolume(volume);

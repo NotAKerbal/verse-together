@@ -6,12 +6,13 @@
 import type { BottomTabBarProps } from "expo-router/tabs";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { AccessibilityInfo, Keyboard, LayoutAnimation, Platform, Pressable, Text, View } from "react-native";
+import { Keyboard, LayoutAnimation, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isLdsContentPath, useFaithTradition } from "../storage/faithTradition";
 import { useSimpleMode } from "../storage/preferences";
 import { useTheme } from "../theme/theme";
 import { fonts, radii } from "../theme/tokens";
+import { useReduceMotion } from "../theme/useReduceMotion";
 import { Icon, softShadow, type IconName } from "./ui";
 
 export const PRIMARY_NAV: ReadonlyArray<{ route: string; label: string; icon: IconName }> = [
@@ -42,12 +43,7 @@ export function FloatingNavBar({ activeRoute, onSelect }: { activeRoute: string;
   const { colors, scheme } = useTheme();
   const { showLdsContent } = useFaithTradition();
   const insets = useSafeAreaInsets();
-  const [reduceMotion, setReduceMotion] = useState(false);
-  useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
-    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
-    return () => sub.remove();
-  }, []);
+  const reduceMotion = useReduceMotion();
 
   return (
     <View

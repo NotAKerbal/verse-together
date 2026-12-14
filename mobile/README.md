@@ -107,8 +107,15 @@ npm run brand:check      # launcher, splash and store graphics match their vecto
   tinted), one-chapter books opening straight to the chapter, and D&C straight to its sections. Same routes as the
   web (`/browse/...`), built by the web's own `browseRoutes.ts`.
 - **Reader.** Real text from the bundled standard works (offline), header pill (back, search, chapter list,
-  Log, simple mode, settings), swipe or buttons for the previous/next chapter, verse jump links with a highlight,
-  reading-log margin line, text size / serif or sans / text width, and simple mode.
+  Log, simple mode, settings), verse jump links with a highlight, reading-log margin line, text size / serif or
+  sans / text width, and simple mode. Swipe left or right, flick, or use the buttons below the text to continue
+  across chapters, books and visible volumes in scripture order. A horizontal swipe previews the destination.
+  If a chapter turn takes more than a second, the text returns to rest. You can retry once navigation
+  finishes if the chapter stayed the same. Bible translations are unavailable during the turn, so changing
+  comparisons can’t take you back to the previous chapter.
+  Swiping pauses while text is selected, including verse numbers and notes. Changing reduced motion takes
+  effect while the reader is open. With reduced motion on, the text stays still. Back returns to where you
+  opened the reader.
 - **Text selection.** As on the web, the reader selects words, not verses: a long press selects a word and the
   platform's own handles extend it to an exact phrase, across verses (the whole chapter is one text; in a study
   guide, each run of verses between context blocks is). Verse numbers, notes and line breaks are never part of

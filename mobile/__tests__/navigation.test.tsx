@@ -1,10 +1,86 @@
+import { useNavigation } from "expo-router";
 import { act, fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
-import { Alert } from "react-native";
+import { useState } from "react";
+import { AccessibilityInfo, Alert } from "react-native";
+import { GestureStateManager, usePanGesture, type GestureTouchEvent, type PanGestureActiveEvent } from "react-native-gesture-handler";
+import * as Reanimated from "react-native-reanimated";
+import { resetBibleLibrary, saveBible } from "../src/storage/bibleLibrary";
 import { memoryStorage, setStoragePort } from "../src/storage/kv";
 import { LAST_POSITION_KEY, lastPosition, readerPreferences } from "../src/storage/preferences";
 import { annotationChapter, deviceChapterAnnotations, myAnnotationsByVerse } from "../src/shared/web";
 import { deviceStudy, initDeviceStudy } from "../src/storage/study";
-import { nativeCalls, nativeText, resetNativeCalls, selectText } from "../testing/scriptureText";
+import { collapseSelection, nativeCalls, nativeText, resetNativeCalls, selectText } from "../testing/scriptureText";
+
+jest.mock("expo-router", () => {
+  const router = jest.requireActual("expo-router");
+  return { ...router, useNavigation: jest.fn(router.useNavigation) };
+});
+
+let mockPauseRouting: (paused: boolean) => void;
+jest.mock("expo-router/build/global-state/RoutingQueueDrainer", () => {
+  const React = jest.requireActual("react");
+  const routing = jest.requireActual("expo-router/build/global-state/RoutingQueueDrainer");
+  return {
+    ...routing,
+    RoutingQueueDrainer(props: object) {
+      const [paused, setPaused] = React.useState(false);
+      mockPauseRouting = setPaused;
+      return paused ? null : React.createElement(routing.RoutingQueueDrainer, props);
+    },
+  };
+});
+
+const { useSharedValue, ReduceMotion } = Reanimated;
+const gesture = () => jest.mocked(usePanGesture).mock.lastCall![0]!;
+
+function chapterDrag() {
+  const { calls, results } = jest.mocked(Reanimated.useSharedValue).mock;
+  const index = calls.map(([initial]) => initial).lastIndexOf(0);
+  return results[index].value as Reanimated.SharedValue<number>;
+}
+
+function spyOnReplacement() {
+  const navigation = jest.mocked(useNavigation).mock.results.at(-1)!.value as { replaceParams: (params: object) => void };
+  return jest.spyOn(navigation, "replaceParams");
+}
+
+function touch(x: number, y: number) {
+  const point = { id: 0, x, y, absoluteX: 180 + x, absoluteY: 360 + y };
+  return { handlerTag: 7, numberOfTouches: 1, allTouches: [point], changedTouches: [point] } as GestureTouchEvent;
+}
+
+function panEvent(x: number, y: number, translationX = 0, velocityX = 0) {
+  return {
+    handlerTag: 7, x, y, absoluteX: 180 + x, absoluteY: 360 + y,
+    translationX, translationY: translationX ? 3 : 0, velocityX, velocityY: 0,
+  } as PanGestureActiveEvent;
+}
+
+function releaseFlick(sign: 1 | -1, canceled = false) {
+  const pan = gesture();
+  if (!pan.enabled) return;
+  const activations = jest.mocked(GestureStateManager.activate).mock.calls.length;
+  const failures = jest.mocked(GestureStateManager.fail).mock.calls.length;
+  const start = panEvent(0, 0);
+  pan.onBegin?.(start);
+  pan.onTouchesDown!(touch(0, 0));
+  if (jest.mocked(GestureStateManager.fail).mock.calls.length === failures) {
+    pan.onTouchesMove!(touch(sign * 18, 3));
+  }
+  if (jest.mocked(GestureStateManager.activate).mock.calls.length === activations) {
+    pan.onFinalize?.({ ...start, canceled: true });
+    return;
+  }
+  pan.onActivate?.(panEvent(sign * 18, 3));
+  const update = panEvent(sign * 40, 6, sign * 22, sign * 900);
+  const lastTouch = touch(sign * 40, 6);
+  pan.onTouchesMove!(lastTouch);
+  if (typeof pan.onUpdate === "function") pan.onUpdate(update);
+  if (canceled) pan.onTouchesCancel?.(lastTouch);
+  else pan.onTouchesUp?.(lastTouch);
+  pan.onDeactivate!({ ...update, canceled });
+  pan.onFinalize?.({ ...update, canceled });
+}
 
 /**
  * A press inside an async act, so the router's queued navigation (processed in a React transition) completes
@@ -24,8 +100,23 @@ async function settle() {
   });
 }
 
+beforeAll(() => {
+  jest.spyOn(Reanimated, "useSharedValue").mockImplementation(function useStableSharedValue(initial) {
+    return useState(() => useSharedValue(initial))[0];
+  });
+  jest.spyOn(Reanimated, "withSpring");
+});
+
+afterAll(() => jest.restoreAllMocks());
+
 beforeEach(() => {
+  jest.mocked(Reanimated.useSharedValue).mockClear();
+  jest.mocked(Reanimated.withSpring).mockClear();
+  jest.mocked(AccessibilityInfo.addEventListener).mockClear();
+  jest.mocked(GestureStateManager.activate).mockClear();
+  jest.mocked(GestureStateManager.fail).mockClear();
   setStoragePort(memoryStorage());
+  resetBibleLibrary();
   readerPreferences.reset();
   lastPosition.reset();
   initDeviceStudy();
@@ -81,6 +172,284 @@ describe("the app's real routes", () => {
     const saved = myAnnotationsByVerse(deviceChapterAnnotations(deviceStudy.getSnapshot().annotations, annotationChapter("bookofmormon", "alma", 32)));
     expect(saved.get(21)).toMatchObject({ highlight_color: null, body: "", text_marks: [{ text: "faith is not to have a perfect knowledge", kind: "highlight", color: "yellow" }] });
     expect(lastPosition.get()).toMatchObject({ volume: "bookofmormon", book: "alma", chapter: 32 });
+  });
+
+  it("moves across a book boundary in place and goes back to the original chapter list", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/oldtestament/genesis" });
+    await press(await screen.findByTestId("chapter-50"));
+    await press(await screen.findByLabelText("Next: Exodus 1"));
+    await screen.findByTestId("reader-text");
+    expect(screen).toHavePathname("/browse/oldtestament/exodus/1");
+    expect(screen.getByLabelText("Exodus 1: choose a chapter")).toBeTruthy();
+    expect(screen.getByLabelText("Previous: Genesis 50")).toBeTruthy();
+    expect(nativeText().text).toContain("Now these are the names");
+    await press(screen.getByLabelText("Go back"));
+    expect(screen).toHavePathname("/browse/oldtestament/genesis");
+  });
+
+  it("leaves a diagonal start followed by vertical movement to the scroll view", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/1" });
+    await screen.findByTestId("reader-text");
+    const pan = gesture();
+    expect(pan.manualActivation).toBe(true);
+    pan.onTouchesDown!(touch(0, 0));
+    pan.onTouchesMove!(touch(6, 5));
+    expect(GestureStateManager.fail).not.toHaveBeenCalled();
+    pan.onTouchesMove!(touch(17, 15));
+    expect(GestureStateManager.fail).toHaveBeenCalledWith(7);
+    pan.onFinalize?.({ ...panEvent(17, 15), canceled: true });
+    expect(GestureStateManager.activate).not.toHaveBeenCalled();
+    expect(chapterDrag().get()).toBe(0);
+  });
+
+  it("blocks swipes for a native selection outside the verse words without opening actions", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/1" });
+    await screen.findByTestId("reader-text");
+    await selectText("1");
+    expect(screen.queryByTestId("verse-actions")).toBeNull();
+    expect(gesture().enabled).toBe(false);
+    await collapseSelection();
+    expect(gesture().enabled).toBe(true);
+  });
+
+  it("ignores canceled swipes and selection drags, then counts the full 40pt flick", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/1" });
+    await screen.findByTestId("reader-text");
+    const flick = async (canceled: boolean) => {
+      await act(async () => {
+        releaseFlick(-1, canceled);
+        jest.runAllTicks();
+      });
+      await settle();
+    };
+    await flick(true);
+    expect(chapterDrag().get()).toBe(0);
+    expect(Reanimated.withSpring).toHaveBeenCalledWith(0, expect.objectContaining({ reduceMotion: ReduceMotion.Never }));
+    expect(screen).toHavePathname("/browse/newtestament/john/1");
+    await selectText("In the beginning");
+    expect(gesture().enabled).toBe(false);
+    await flick(false);
+    expect(GestureStateManager.activate).toHaveBeenCalledTimes(1);
+    expect(chapterDrag().get()).toBe(0);
+    expect(screen).toHavePathname("/browse/newtestament/john/1");
+    await press(screen.getByTestId("clear-selection"));
+    expect(gesture().enabled).toBe(true);
+    await flick(false);
+    expect(screen).toHavePathname("/browse/newtestament/john/2");
+  });
+
+  it("follows live reduced motion changes when returning a canceled drag to rest", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    const listeners = jest.mocked(AccessibilityInfo.addEventListener).mock.calls.filter(([event]) => event === "reduceMotionChanged");
+    const setReduced = (reduced: boolean) => act(async () => {
+      for (const [, notify] of listeners) notify(reduced);
+    });
+    await setReduced(true);
+    releaseFlick(-1, true);
+    expect(chapterDrag().get()).toBe(0);
+    expect(Reanimated.withSpring).not.toHaveBeenCalled();
+    await setReduced(false);
+    releaseFlick(-1, true);
+    expect(chapterDrag().get()).toBe(0);
+    expect(Reanimated.withSpring).toHaveBeenCalledWith(0, expect.objectContaining({ reduceMotion: ReduceMotion.Never }));
+  });
+
+  it("keeps the first turn when the router cannot render the queued replacement for over a second", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    const replace = spyOnReplacement();
+    const previous = screen.getByLabelText("Previous: John 1");
+    await act(async () => {
+      releaseFlick(-1);
+      jest.runAllTicks();
+      jest.advanceTimersByTime(1500);
+      await fireEvent.press(previous);
+    });
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/3");
+    expect(replace).toHaveBeenCalledTimes(1);
+    replace.mockRestore();
+  });
+
+  it("returns the drag to rest but blocks retries while the router still has the turn queued", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    await act(async () => mockPauseRouting(true));
+    const replace = spyOnReplacement();
+    const drag = chapterDrag();
+    await act(async () => {
+      releaseFlick(-1);
+      jest.runAllTicks();
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(1500);
+    });
+    expect(screen).toHavePathname("/browse/newtestament/john/2");
+    expect(drag.get()).toBe(0);
+    releaseFlick(1);
+    await press(screen.getByLabelText("Previous: John 1"));
+    await act(async () => mockPauseRouting(false));
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/3");
+    expect(replace).toHaveBeenCalledTimes(1);
+    replace.mockRestore();
+  });
+
+  it("keeps a queued chapter turn when the reader tries to open Bible translations", async () => {
+    saveBible({ id: "BSB", label: "Berean Standard Bible" });
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    await act(async () => mockPauseRouting(true));
+    await press(screen.getByLabelText("Next: John 3"));
+    expect(screen.getByTestId("reader-translations")).toBeDisabled();
+    await settle();
+    expect(screen.getByTestId("reader-translations").props.accessibilityState).toMatchObject({ disabled: true });
+    await press(screen.getByTestId("reader-translations"));
+    expect(screen.queryByTestId("chapter-translations")).toBeNull();
+    await act(async () => mockPauseRouting(false));
+    await settle();
+    expect(screen).toHavePathnameWithParams("/browse/newtestament/john/3");
+    await press(screen.getByTestId("reader-translations"));
+    expect(screen.getByLabelText("Show Berean Standard Bible")).toBeTruthy();
+  });
+
+  it("ignores a comparison toggle from an open sheet as a chapter turn starts", async () => {
+    saveBible({ id: "BSB", label: "Berean Standard Bible" });
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    const next = screen.getByLabelText("Next: John 3");
+    await press(screen.getByTestId("reader-translations"));
+    const show = screen.getByLabelText("Show Berean Standard Bible");
+    await act(async () => mockPauseRouting(true));
+    await act(async () => {
+      await fireEvent.press(next);
+      await fireEvent.press(show);
+    });
+    expect(screen.queryByTestId("chapter-translations")).toBeNull();
+    await act(async () => mockPauseRouting(false));
+    await settle();
+    expect(screen).toHavePathnameWithParams("/browse/newtestament/john/3");
+  });
+
+  it("keeps the picker fallback from replacing a pending chapter turn without back history", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    await act(async () => mockPauseRouting(true));
+    await press(screen.getByLabelText("Next: John 3"));
+    await press(screen.getByLabelText("Go back"));
+    await act(async () => mockPauseRouting(false));
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/3");
+    await press(screen.getByLabelText("Go back"));
+    expect(screen).toHavePathname("/browse/newtestament/john");
+  });
+
+  it.each(["swipe", "button"])("allows a retry by %s after a replacement leaves the chapter unchanged", async (retry) => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    const replace = spyOnReplacement().mockImplementationOnce(() => {});
+    const drag = chapterDrag();
+    await act(async () => {
+      releaseFlick(-1);
+      jest.runAllTicks();
+    });
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(drag.get()).toBe(-40);
+    expect(screen.getByTestId("reader-translations")).toBeDisabled();
+    await press(screen.getByLabelText("Previous: John 1"));
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(screen).toHavePathname("/browse/newtestament/john/2");
+    await settle();
+    expect(drag.get()).toBe(0);
+    expect(screen.getByTestId("reader-translations")).toBeEnabled();
+    expect(Reanimated.withSpring).toHaveBeenCalledWith(0, expect.objectContaining({ reduceMotion: ReduceMotion.Never }));
+    if (retry === "button") {
+      await press(screen.getByLabelText("Previous: John 1"));
+    } else {
+      await act(async () => {
+        releaseFlick(1);
+        jest.runAllTicks();
+      });
+      await settle();
+    }
+    expect(screen).toHavePathname("/browse/newtestament/john/1");
+    replace.mockRestore();
+  });
+
+  it("resets the drag and accepts another swipe immediately when replacement throws", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    const replace = spyOnReplacement().mockImplementationOnce(() => { throw new Error("Navigation interrupted"); });
+    await act(async () => {
+      releaseFlick(-1);
+      jest.runAllTicks();
+      expect(chapterDrag().get()).toBe(0);
+      releaseFlick(1);
+      jest.runAllTicks();
+    });
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/1");
+    replace.mockRestore();
+  });
+
+  it("queues only the first of two opposite flicks until the next chapter mounts", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    await act(async () => {
+      const queue = jest.spyOn(globalThis, "queueMicrotask");
+      releaseFlick(-1);
+      releaseFlick(1);
+      const queued = queue.mock.calls.length;
+      queue.mockRestore();
+      expect(GestureStateManager.activate).toHaveBeenCalledTimes(1);
+      expect(queued).toBe(1);
+      jest.runAllTicks();
+    });
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/3");
+    await act(async () => {
+      releaseFlick(1);
+      jest.runAllTicks();
+    });
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/2");
+  });
+
+  it("ignores a queued callback after a button has already changed chapters", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/newtestament/john/2" });
+    await screen.findByTestId("reader-text");
+    const queue = jest.spyOn(globalThis, "queueMicrotask").mockImplementationOnce(() => {});
+    releaseFlick(1);
+    const [navigate] = queue.mock.calls[0];
+    queue.mockRestore();
+    await press(screen.getByLabelText("Next: John 3"));
+    await act(async () => {
+      navigate();
+    });
+    await settle();
+    expect(screen).toHavePathname("/browse/newtestament/john/3");
+  });
+
+  it("clears a passage jump and selection when turning the page", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/dnc/doctrineandcovenants/4?verse=2&verses=2-3" });
+    await screen.findByTestId("reader-text");
+    await selectText("Therefore, O ye");
+    expect(screen.getByTestId("verse-actions")).toBeTruthy();
+    await press(screen.getByLabelText("Next: D&C 5"));
+    await screen.findByTestId("reader-text");
+    expect(screen).toHavePathnameWithParams("/browse/dnc/doctrineandcovenants/5");
+    expect(screen.queryByTestId("verse-actions")).toBeNull();
+    expect(nativeText().decorations.some((item) => item.kind === "box")).toBe(false);
+  });
+
+  it("offers a chapter list for a bad link without logging an unavailable chapter", async () => {
+    await renderRouter("./app", { initialUrl: "/browse/oldtestament/genesis/bad" });
+    await screen.findByText(/isn’t in the library/);
+    expect(screen.getByTestId("reader-log")).toBeDisabled();
+    expect(screen.queryByText(/NaN/)).toBeNull();
+    await press(screen.getByLabelText("Choose a chapter"));
+    expect(screen).toHavePathname("/browse/oldtestament/genesis");
   });
 
   it("opens a one-chapter book straight to its chapter, and D&C to its sections", async () => {
