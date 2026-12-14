@@ -1792,3 +1792,294 @@
     max-width: 100%;
   }
 }
+
+.page[data-weekly-guide] .heroImage {
+  height: clamp(13rem, 27vw, 23rem);
+}
+
+.page[data-weekly-guide] .readingChapter {
+  margin-top: 0;
+  padding-top: 0;
+  border: 0;
+}
+
+.weeklyToolbar {
+  --guide-control: var(--desktop-nav-control-size);
+}
+
+.weeklyToolbar :global(.guide-header-label) {
+  display: none;
+}
+
+.sectionNav {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.125rem;
+  padding-right: 0.375rem;
+  border-right: 1px solid var(--rule);
+}
+
+.weeklyToolbar :global(.reader-toolbar-button),
+.sectionNav > a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--guide-control);
+  height: var(--guide-control);
+  padding: 0;
+  border-radius: 50%;
+}
+
+.sectionNav > a {
+  color: var(--foreground-muted);
+}
+
+.weeklyToolbar :global(.reader-toolbar-button) > svg,
+.sectionNav svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.sectionNav > a:hover {
+  color: var(--foreground);
+  background: var(--surface-button-hover);
+}
+
+.sectionNav > a[aria-current] {
+  background: var(--surface-button-active);
+  color: var(--surface-button-active-text);
+}
+
+.sectionNav svg {
+  pointer-events: none;
+}
+
+.sectionNav > a::before {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 0.75rem;
+  visibility: hidden;
+}
+
+.sectionNav > a::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: calc(100% + 0.75rem);
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.5rem;
+  background: var(--surface-button-active);
+  color: var(--surface-button-active-text);
+  box-shadow: var(--surface-shadow-soft);
+  white-space: nowrap;
+  font: 500 0.8125rem/1.25 var(--font-dm-sans), system-ui, sans-serif;
+  visibility: hidden;
+}
+
+.sectionNav > a:first-child::after {
+  left: 0;
+}
+
+.sectionNav:not([data-dismissed]) > a:focus-visible::after {
+  visibility: visible;
+}
+
+@media (hover: hover) {
+  .sectionNav:not([data-dismissed]) > a:hover::before,
+  .sectionNav:not([data-dismissed]) > a:hover::after {
+    visibility: visible;
+  }
+}
+
+@media (max-width: 639px) {
+  .weeklyToolbar {
+    --guide-control: min(2.75rem, calc((100vw - 2 * var(--fixed-gutter) - 2.75rem) / 7));
+  }
+}
+
+.weeklySections {
+  width: min(100%, var(--cfm-reading-width));
+  margin-inline: auto;
+}
+
+.weeklySections .guide {
+  max-width: none;
+}
+
+.overviewDetail {
+  border-top: 1px solid var(--cfm-rule);
+}
+
+.overviewDetail > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-height: 3.35rem;
+  padding-block: 0.75rem;
+  cursor: pointer;
+  list-style: none;
+  color: var(--cfm-ink-2);
+  font: 500 0.9375rem/1.4 var(--cfm-sans);
+}
+
+.overviewDetail > summary::-webkit-details-marker {
+  display: none;
+}
+
+.overviewDetail[open] > summary .contextChevron {
+  transform: rotate(180deg);
+}
+
+.overviewDetail > .guide {
+  padding-block: 0.5rem 1.75rem;
+}
+
+.overviewDetail .guide :global(.cfm-preamble) {
+  margin: 0;
+}
+
+.overviewDetail .guide h2 {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.overviewDetail .guide h2 + * {
+  margin-top: 0;
+}
+
+.chapterList {
+  border-block: 1px solid var(--cfm-rule);
+  padding-top: 2rem;
+}
+
+.chapterList h2 {
+  margin-bottom: 1rem;
+  font: 400 clamp(1.6rem, 3vw, 2rem)/1.2 var(--cfm-serif);
+  letter-spacing: -0.02em;
+}
+
+.chapterList a {
+  display: grid;
+  grid-template-columns: minmax(7rem, 24%) 1fr auto;
+  align-items: baseline;
+  gap: 1rem;
+  border-top: 1px solid var(--cfm-rule);
+  padding-block: 1rem;
+  font: 400 1.125rem/1.45 var(--cfm-serif);
+  color: var(--cfm-ink-2);
+}
+
+.chapterList a span:first-child, .chapterSteps {
+  color: var(--cfm-rubric);
+  font: 600 0.9375rem/1.4 var(--cfm-sans);
+}
+
+.chapterList svg {
+  width: 0.85rem;
+  align-self: center;
+  color: var(--cfm-muted);
+}
+
+.chapterList a:hover, .chapterList a:hover svg, .overviewDetail summary:hover {
+  color: var(--cfm-rubric);
+}
+
+.chapterSteps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 2rem;
+  padding-block: 0.5rem;
+  border-block: 1px solid var(--cfm-rule);
+  font-size: 0.875rem;
+}
+
+.chapterSteps a {
+  padding-block: 0.875rem;
+}
+
+.chapterSteps a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.sectionNav a:focus-visible,
+.weeklySections :is(summary, a):focus-visible,
+.chapterSteps a:focus-visible {
+  outline: 2px solid var(--accent-rubric);
+  outline-offset: 2px;
+}
+
+@media (max-width: 540px) {
+  .chapterList a {
+    grid-template-columns: 1fr auto;
+    row-gap: 0.25rem;
+  }
+
+  .chapterList a span:nth-child(2):not(:empty) {
+    grid-column: 1;
+  }
+
+  .chapterList a span:empty {
+    display: none;
+  }
+
+  .chapterList svg {
+    grid-area: 1 / 2 / 3;
+  }
+}
+
+.noteAction.beginReading {
+  color: var(--surface-button-active-text);
+  background: var(--surface-button-active);
+  border-color: transparent;
+}
+
+.noteAction.beginReading:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+@media (max-width: 540px) {
+  .page[data-weekly-guide] .noteAction {
+    padding-inline: 0.75rem;
+    letter-spacing: 0.045em;
+    font-size: 0.6875rem;
+  }
+}
+
+@media (max-width: 440px) {
+  .page[data-weekly-guide] button.noteAction {
+    width: 2.75rem;
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .page[data-weekly-guide] button.noteAction span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (max-width: 359px) {
+  .page[data-weekly-guide] .heroActions {
+    gap: 0.25rem;
+  }
+
+  .page[data-weekly-guide] .noteAction {
+    padding-inline: 0.5rem;
+  }
+
+  .beginReading span {
+    display: none;
+  }
+}

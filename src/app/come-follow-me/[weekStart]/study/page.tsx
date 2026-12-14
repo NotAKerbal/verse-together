@@ -14,10 +14,7 @@ export function generateStaticParams() {
 
 type Props = { params: Promise<{ weekStart: string }> };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const lesson = getLessonForWeek((await params).weekStart, PUBLISHED_GUIDES);
-  return { title: `${lesson?.title ?? "Come, Follow Me"} · Daily study · Verse Together`, robots: { index: false } };
-}
+export const metadata: Metadata = { robots: { index: false } };
 
 export default async function DailyStudyPage({ params }: Props) {
   const { weekStart } = await params;

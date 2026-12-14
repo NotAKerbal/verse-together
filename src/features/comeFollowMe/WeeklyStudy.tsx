@@ -28,10 +28,19 @@ import { useGuidePosition } from "./useGuidePosition";
 import styles from "./weeklyStudy.module.css";
 
 function watchHash(update: () => void) {
-  window.addEventListener("hashchange", update);
+  const pathname = window.location.pathname;
+  const routeState = window.history.state;
+  function followDayLink() {
+    if (window.location.pathname === pathname && window.location.hash.startsWith("#day-") &&
+        routeState && window.history.state === null) {
+      window.history.replaceState(routeState, "");
+    }
+    update();
+  }
+  window.addEventListener("hashchange", followDayLink);
   window.addEventListener("popstate", update);
   return () => {
-    window.removeEventListener("hashchange", update);
+    window.removeEventListener("hashchange", followDayLink);
     window.removeEventListener("popstate", update);
   };
 }
@@ -73,6 +82,9 @@ export default function WeeklyStudy({ lesson, plan, studyWeeks, homeToday }: Pro
   const [simple] = useSimpleMode();
   const { day, section: selected } = studyLocation(plan, today, hash);
   const section = simple && selected === "notebook" ? "daily" : selected;
+  const sectionName = sections.find((item) => item.key === section)!.name;
+  const reading = section === "daily" ? day.read.label : lesson.scripture;
+  const location = homeToday && !hash.startsWith("#day-") ? "Come, Follow Me" : `${sectionName} · ${reading}`;
   const [comparison, setComparison] = useState<string | null>(null);
   const compare = comparison === day.date;
   const { user, loading } = useAuth();
@@ -90,6 +102,7 @@ export default function WeeklyStudy({ lesson, plan, studyWeeks, homeToday }: Pro
     : `${getChapterHref(day.read)}#v-${day.read.first}`;
   return (
     <div className={styles.week}>
+      <title>{`${location} · Verse Together`}</title>
       <NoteSourceRegistrar {...source} />
       <header className={styles.hero}>
         <div className={styles.landscape}>

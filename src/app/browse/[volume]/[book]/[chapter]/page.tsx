@@ -3,6 +3,7 @@ import { DEFAULT_BIBLE_COOKIE, defaultBibleNotice, normalizeDefaultBible } from 
 import { redirect } from "next/navigation";
 import BibleChapterReader from "@/components/BibleChapterReader";
 import ChapterReader from "@/components/ChapterReader";
+import { formatChapterLabel } from "@/features/reading/scriptureCatalog";
 import { isBibleVolume } from "@/lib/bibleCanon";
 import { buildChapterChrome, chapterOverlayTranslations, chapterQueryChoosesTranslations } from "@/lib/browseRoutes";
 import { scriptureCatalog } from "@/lib/scriptureCatalog";
@@ -13,6 +14,13 @@ type Params = {
   params: Promise<{ volume: string; book: string; chapter: string }>;
   searchParams: Promise<{ translation?: string | string[]; compare?: string | string[] }>;
 };
+
+export async function generateMetadata({ params }: Params) {
+  const { volume, book, chapter } = await params;
+  const number = Number(chapter);
+  if (!Number.isSafeInteger(number) || number < 1) return { title: "Browse · Verse Together" };
+  return { title: `${formatChapterLabel({ volume, book, chapter: number })} · Verse Together` };
+}
 
 export default async function ChapterPage({ params, searchParams }: Params) {
   const { volume, book, chapter } = await params;

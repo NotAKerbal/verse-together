@@ -3,6 +3,8 @@ import ChapterGuideOwnerPanel from "@/features/chapterGuides/ChapterGuideOwnerPa
 import ChapterGuideReviewQueue from "@/features/chapterGuides/ChapterGuideReviewQueue";
 import { getServerViewer } from "@/lib/auth-server";
 
+export const metadata = { title: "AI chapter guides · Verse Together" };
+
 export default async function ChapterGuideOwnerPage() {
   const { viewer } = await getServerViewer();
   if (viewer?.isAdmin) {

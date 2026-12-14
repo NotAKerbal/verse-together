@@ -2,6 +2,8 @@ import CuratedFeed from "@/components/CuratedFeed";
 import { getCuratedFeedSectionSummaries } from "@/lib/feedCatalog";
 import { isSpotifyConfigured } from "@/lib/spotify";
 
+export const metadata = { title: "Feed · Verse Together" };
+
 export const revalidate = 1800;
 
 export default async function FeedPage() {

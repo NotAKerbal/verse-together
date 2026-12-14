@@ -46,6 +46,7 @@ import {
   type TextIndex,
 } from "./guideAnchors";
 import styles from "./studyCompanion.module.css";
+import { weeklyMarkAnchor } from "./guideSections";
 import { useHeldSelection } from "./useHeldSelection";
 import { useSelectionExplore } from "./WordExplore";
 
@@ -426,14 +427,16 @@ function GuideSelectionMenu({
       ready: !authLoading,
       source: () => noteSource,
       excerpt: () => {
-      if (!selection) return "";
-      // Linked to the block the selection starts in (an id in the guide's HTML), else to the lesson.
-      const block = selection.described.ok ? selection.described.anchor.startBlock : "";
-      const lesson = noteSource.href.split("#")[0];
-      return quotedExcerpt(selection.text, {
-        label: `${noteSource.label} · ${selection.reference}`,
-        href: block ? `${lesson}#${block}` : lesson,
-      });
+        if (!selection) return "";
+        const start = selection.described.ok ? selection.described.anchor.startBlock : "";
+        const lesson = noteSource.href.split("#")[0];
+        const block = selection.described.ok && lesson.startsWith("/come-follow-me/")
+          ? weeklyMarkAnchor(selection.part, start)
+          : start;
+        return quotedExcerpt(selection.text, {
+          label: `${noteSource.label} · ${selection.reference}`,
+          href: block ? `${lesson}#${block}` : lesson,
+        });
       },
     },
     clear
@@ -539,14 +542,14 @@ function GuideSelectionMenu({
 
 export function useGuideHighlights(
   guide: string,
-  introduction: RefObject<HTMLElement | null>,
+  introduction: Roots["introduction"],
   reader: ReadonlyArray<RefObject<HTMLElement | null>>,
   layoutKey: string,
   noteSource: NoteSource
 ) {
   const { user } = useAuth();
   const device = useDeviceStudy();
-  const roots = useMemo<Roots>(() => ({ introduction: [introduction], reader }), [introduction, reader]);
+  const roots = useMemo<Roots>(() => ({ introduction, reader }), [introduction, reader]);
   // useQueries rather than useQuery: a backend that doesn't have this query yet answers with an Error
   // instead of throwing, and the guide reads on without marks.
   const queries = useMemo(() => {

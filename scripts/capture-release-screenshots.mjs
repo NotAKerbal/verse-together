@@ -98,6 +98,33 @@ function pad(box, by, viewport) {
 /** Each shot opens its page, does what a reader would, and returns the area to keep. */
 const SHOTS = [
   {
+    name: "2.31.0-guide-overview",
+    viewport: { width: 1000, height: 1380 },
+    keepPointer: true,
+    async run(page, viewport) {
+      await open(page, "/come-follow-me/2026-12-14");
+      await page.locator("main header img").evaluate((image) => image.decode());
+      const sections = page.getByRole("navigation", { name: "Guide sections" });
+      await sections.getByRole("link", { name: "Insights" }).hover();
+      const list = page.getByRole("navigation", { name: "Chapters", exact: true });
+      const last = await list.getByRole("link").last().boundingBox();
+      return { x: 0, y: 0, width: viewport.width, height: last.y + last.height + 16 };
+    },
+  },
+  {
+    name: "2.31.0-guide-chapter",
+    viewport: { width: 1120, height: 1400 },
+    async run(page, viewport) {
+      await open(page, "/come-follow-me/2026-12-14");
+      const list = page.getByRole("navigation", { name: "Chapters", exact: true });
+      await list.getByRole("link", { name: /^Malachi 3 / }).click();
+      const chapter = page.locator("#scripture-malachi-3");
+      const heading = await chapter.locator("h2").boundingBox();
+      const context = await chapter.locator("details[data-context]").filter({ hasText: "Context for verse 1" }).first().boundingBox();
+      return pad(union(heading, context), 16, viewport);
+    },
+  },
+  {
     name: "2.29.0-daily-study",
     viewport: { width: 1280, height: 1280 },
     async run(page, viewport) {

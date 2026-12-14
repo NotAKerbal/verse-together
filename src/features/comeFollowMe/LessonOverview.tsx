@@ -157,6 +157,7 @@ export default function LessonOverview({ serverToday, plans, studyWeeks }: Props
         <WeeklyStudy key={plan.start} plan={plan} lesson={overview.current} studyWeeks={studyWeeks} homeToday={today} />
       ) : (
         <section className={styles.section} aria-labelledby="cfm-this-week">
+          <title>Come, Follow Me · Verse Together</title>
           <div className={styles.sectionHeader}>
             <h2 id="cfm-this-week" className={styles.sectionHeading}>This week</h2>
             <LessonPicker studyWeeks={studyWeeks} />

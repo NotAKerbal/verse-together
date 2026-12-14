@@ -12,12 +12,27 @@ the page says so in its footer.
 - `/come-follow-me/<Monday>/study` is the study page for one curated week, where `<Monday>` is the week's start date
   in `YYYY-MM-DD` form. `#day-YYYY-MM-DD` opens a given day. Without it, the page opens today, or Monday when today
   falls outside the week. Each saved reflection links back to its day this way.
+- The browser tab shows the selected study section and reading. A native day link can create a history entry
+  without the Next.js route state. WeeklyStudy keeps the study route on that entry so Back from a full guide
+  restores both the selected day and its tab title.
 - The page links to the week's chapters, to the full guide when one is published, and to the previous and next
   weeks. Pressing the date opens a list of every scheduled week. A curated week opens its study page and any other
   week opens its lesson.
 - When the week has a guide, Continue at returns to the last verse the reader reached in it. The verse is kept in
   this browser's local storage for each lesson and each account or signed-out device, so the link doesn't appear
   when local storage is unavailable.
+
+## Full weekly guide on the web
+
+A published guide at `/come-follow-me/<Monday>` opens to an overview. Readers can expand the background and
+introductory material or choose a chapter by its title. Icons on the right side of the header switch between Overview,
+Insights, Chapters, Lesson ideas and Sources. Hover or focus an icon to see its label. Older guides put their
+synthesis under Insights and omit Lesson ideas when they have no plan.
+
+Chapters shows one chapter at a time with expandable commentary. The links at the end follow the assigned
+reading order, including gaps and changes of book. Contents still lists the whole guide. Links to a heading,
+passage or verse open its section and chapter, including any collapsed commentary. The original text stays in
+source order within each highlight index so existing marks keep their place.
 
 ## What a reader can do
 

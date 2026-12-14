@@ -199,6 +199,7 @@ export default function AccountPage() {
 
   return (
     <div className={styles.shell}>
+      <title>{`Settings · ${TABS[selected].label} · Verse Together`}</title>
       {/* The sections' own headings say where you are; the page title is for screen readers. */}
       <h1 className="sr-only">Settings</h1>
 

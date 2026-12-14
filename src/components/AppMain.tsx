@@ -6,6 +6,14 @@ import { isLdsContentPath } from "@/lib/faithTradition";
 import Link from "next/link";
 import type { PropsWithChildren } from "react";
 import { usePathname } from "next/navigation";
+import { parseBrowseSelection } from "@/lib/browseRoutes";
+
+function HiddenPageTitle({ pathname }: { pathname: string }) {
+  if (pathname === "/come-follow-me") return <title>Come, Follow Me · Verse Together</title>;
+  if (/^\/come-follow-me\/[^/]+\/study$/.test(pathname)) return <title>Daily study · Verse Together</title>;
+  if (parseBrowseSelection(pathname)) return <title>Browse · Verse Together</title>;
+  return null;
+}
 
 export default function AppMain({ children }: PropsWithChildren) {
   const { showLdsContent } = useFaithTradition();
@@ -23,6 +31,7 @@ export default function AppMain({ children }: PropsWithChildren) {
     >
       {!showLdsContent && isLdsContentPath(pathname) ? (
         <section className="page-shell panel-card rounded-xl p-6">
+          <HiddenPageTitle pathname={pathname} />
           <h1 className="text-xl font-semibold">Content hidden by your faith tradition</h1>
           <p className="mt-2">You can change your faith tradition in Settings → Reading.</p>
           <div className="mt-4 flex gap-4"><Link href="/browse" className="underline">Browse the Bible</Link>

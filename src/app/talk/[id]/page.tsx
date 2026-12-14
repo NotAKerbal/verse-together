@@ -8,9 +8,9 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { id } = await params;
   try {
     const talk = await fetchTalkDetails(id);
-    return { title: talk.title || `Talk ${id}` };
+    return { title: `Talk · ${talk.title || id} · Verse Together` };
   } catch {
-    return { title: `Talk ${id}` };
+    return { title: `Talk · ${id} · Verse Together` };
   }
 }
 

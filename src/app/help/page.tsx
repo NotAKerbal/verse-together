@@ -1,6 +1,8 @@
 import PageHeader from "@/components/PageHeader";
 import Link from "next/link";
 
+export const metadata = { title: "Help · Verse Together" };
+
 export default function HelpPage() {
   return (
     <section className="page-shell py-4 sm:py-8">

@@ -5,7 +5,6 @@ import styles from "@/features/comeFollowMe/lessons.module.css";
 import { toLocalDateKey } from "@/lib/comeFollowMe";
 
 export const metadata: Metadata = {
-  title: "Come, Follow Me · Verse Together",
   description: "This week's Come, Follow Me lesson and every earlier study guide, each paired with the scripture.",
 };
 

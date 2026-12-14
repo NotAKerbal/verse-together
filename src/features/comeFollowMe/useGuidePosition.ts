@@ -35,11 +35,12 @@ export function useGuidePosition(week: string, readings: ChapterRange[]) {
   return guidePosition(anchor, readings, scriptureCatalog);
 }
 
-export function useRememberGuideVerse(week: string, root: RefObject<HTMLElement | null>) {
+export function useRememberGuideVerse(week: string, root: RefObject<HTMLElement | null>, chapter: number | null) {
   const key = usePositionKey(week);
   useLayoutEffect(() => {
-    const container = root.current;
-    if (!key || !container) return;
+    if (!key || chapter == null) return;
+    const container = root.current?.querySelector(`section[data-chapter="${chapter}"]`);
+    if (!container) return;
     const verses = container.querySelectorAll('li[data-cfm-selection="scripture"][id]');
     let last: string | undefined;
     let timer: number | undefined;
@@ -83,5 +84,5 @@ export function useRememberGuideVerse(week: string, root: RefObject<HTMLElement 
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("click", beforeLink, true);
     };
-  }, [key, root]);
+  }, [key, root, chapter]);
 }
