@@ -1,6 +1,6 @@
 "use client";
 
-import { faChevronDown } from "@fortawesome/free-solid-svg-icons";
+import { faBookOpen, faChevronDown, faCircleInfo, faCircleQuestion, faLandmark } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import Link from "next/link";
 import { createRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
@@ -245,12 +245,20 @@ export default function StudyCompanion({ weeklyProse, introductionHtml, readerHt
   const contentLeft = useCallback(() => 0, []);
   const context = (block: GuideContextBlock) => (
     <details key={block.id} className={styles.contextDisclosure} data-context={block.id}>
-      <summary><Chevron /><span>{contextLabel(block)}</span></summary>
+      <summary>
+        <FontAwesomeIcon icon={faBookOpen} aria-hidden="true" className={styles.contextIcon} />
+        <span>{contextLabel(block)}</span>
+        <Chevron />
+      </summary>
       <div className={`${styles.guide} ${styles.contextBody}`}>
         <div ref={guideRoots.get(block.id)} data-cfm-selection="guide" className={styles.contextFragment} onClick={onGuideClick} dangerouslySetInnerHTML={{ __html: block.previewEnd ? block.html.slice(0, block.previewEnd) : block.html }} />
         {block.previewEnd ? (
           <details className={styles.fullCommentary}>
-            <summary><span className={styles.moreCollapsed}>Read full commentary</span><span className={styles.moreExpanded}>Show less commentary</span></summary>
+            <summary>
+              <span className={styles.moreCollapsed}>Read full commentary</span>
+              <span className={styles.moreExpanded}>Show less commentary</span>
+              <Chevron />
+            </summary>
             <div ref={guideRoots.get(`${block.id}-more`)} data-cfm-selection="guide" className={styles.contextFragment} onClick={onGuideClick} dangerouslySetInnerHTML={{ __html: block.html.slice(block.previewEnd) }} />
           </details>
         ) : null}
@@ -316,7 +324,11 @@ export default function StudyCompanion({ weeklyProse, introductionHtml, readerHt
             const body = <div ref={ref} id={id === "guide-preamble" ? id : undefined} data-cfm-selection="guide" className={styles.guide} onClick={onGuideClick} dangerouslySetInnerHTML={content} />;
             return section === "overview" ? (
               <details key={id} data-guide-section={section} hidden={view.section !== section} className={styles.overviewDetail}>
-                <summary><Chevron />{title}</summary>
+                <summary>
+                  <FontAwesomeIcon icon={/historical/i.test(title) ? faLandmark : /question/i.test(title) ? faCircleQuestion : faCircleInfo} aria-hidden="true" className={styles.contextIcon} />
+                  <span>{title}</span>
+                  <Chevron />
+                </summary>
                 {body}
               </details>
             ) : (
