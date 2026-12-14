@@ -29,7 +29,9 @@ introductory material or choose a chapter by its title. Icons on the right side 
 Insights, Chapters, Lesson ideas and Sources. Hover or focus an icon to see its label. Older guides put their
 synthesis under Insights and omit Lesson ideas when they have no plan.
 
-Chapters shows one chapter at a time with expandable commentary. The links at the end follow the assigned
+Chapters shows one chapter at a time. Select the open-book icon or its context label to read a note in
+place beneath the verses. A red line sets the note apart from scripture. Read full commentary reveals the rest
+of a longer note. The links at the end follow the assigned
 reading order, including gaps and changes of book. Contents still lists the whole guide. Links to a heading,
 passage or verse open its section and chapter, including any collapsed commentary. The original text stays in
 source order within each highlight index so existing marks keep their place.
