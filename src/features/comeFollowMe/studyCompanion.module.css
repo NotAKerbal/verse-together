@@ -39,6 +39,7 @@
 
 /* Scripture-first reader: the same calm reading measure and page scroll on every device. */
 .scriptureFirst,
+.overview,
 .page > .header,
 .page > .introduction,
 .page > .afterReader {
@@ -1793,6 +1794,10 @@
   .guide :global(.cfm-art-diagram) {
     max-width: 100%;
   }
+}
+
+.page:has([data-guide-section]:not([data-guide-section="overview"]) :target) > .overview[data-pending] {
+  display: none;
 }
 
 .page[data-weekly-guide] .heroImage {

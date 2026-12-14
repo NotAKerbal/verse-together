@@ -2292,6 +2292,13 @@ a.reader-toolbar-crumb {
   pointer-events: none;
 }
 
+:root .app-header:has(.guide-header-actions[data-section]:not([data-section="overview"])) {
+  position: sticky;
+  inset: 0 auto auto;
+  margin: 0 auto 1rem;
+  padding-top: 1rem;
+}
+
 :root .app-header:has(> .reader-header-slot > .guide-header-actions) > .desktop-nav-bar {
   flex-shrink: 0;
   pointer-events: auto;

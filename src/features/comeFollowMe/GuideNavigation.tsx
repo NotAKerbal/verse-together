@@ -51,6 +51,7 @@ export function GuideSections({ prose, active, chapter, navigate }: {
       aria-label="Guide sections"
       className={styles.sectionNav}
       data-dismissed={dismissed || undefined}
+      onClick={() => setDismissed(true)}
       onFocus={() => setDismissed(false)}
       onPointerOver={(event) => {
         if (event.target instanceof HTMLAnchorElement) setDismissed(false);

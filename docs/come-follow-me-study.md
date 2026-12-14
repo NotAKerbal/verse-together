@@ -29,6 +29,10 @@ introductory material or choose a chapter by its title. Icons on the right side 
 Insights, Chapters, Lesson ideas and Sources. Hover or focus an icon to see its label. Older guides put their
 synthesis under Insights and omit Lesson ideas when they have no plan.
 
+Only Overview shows the lesson cover, title, summary and actions to start reading, open Daily study when
+available or add a lesson note. Other tabs and chapters open at the top of the page below the floating
+header, even when its controls wrap onto two rows. Weeks without a published guide keep their lesson banner.
+
 Chapters shows one chapter at a time. Select the open-book icon or its context label to read a note in
 place beneath the verses. A red line sets the note apart from scripture. Read full commentary reveals the rest
 of a longer note. The links at the end follow the assigned
