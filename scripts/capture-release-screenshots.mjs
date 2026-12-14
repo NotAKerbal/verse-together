@@ -98,6 +98,20 @@ function pad(box, by, viewport) {
 /** Each shot opens its page, does what a reader would, and returns the area to keep. */
 const SHOTS = [
   {
+    name: "2.31.1-guide-context",
+    viewport: { width: 1120, height: 1280 },
+    async run(page, viewport) {
+      await open(page, "/come-follow-me/2026-12-14");
+      await page.getByRole("link", { name: "Read Malachi 1", exact: true }).click();
+      const chapter = page.locator("#scripture-malachi-1");
+      const summary = chapter.locator("details[data-context] > summary").filter({ hasText: /^Context for verse 1$/ });
+      await summary.click();
+      const context = chapter.locator("details[data-context][open]");
+      await context.getByText("Read full commentary", { exact: true }).waitFor();
+      return pad(union(await chapter.locator("h2").boundingBox(), await context.boundingBox()), 16, viewport);
+    },
+  },
+  {
     name: "2.31.0-guide-overview",
     viewport: { width: 1000, height: 1380 },
     keepPointer: true,
