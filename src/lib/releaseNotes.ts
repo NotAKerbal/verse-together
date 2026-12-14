@@ -43,6 +43,25 @@ export const UNRELEASED_TITLE = "Upcoming changes";
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2.31.1",
+    date: "2026-12-14",
+    title: "A lighter look for study guide context",
+    items: [
+      {
+        kind: "improved",
+        text: "Look for the open book beneath a passage to read its context. A thin red line separates the commentary from scripture while you read.",
+        screenshot: {
+          src: "/release-notes/2.31.1-guide-context.webp",
+          width: 1536,
+          height: 1314,
+          alt: "Malachi 1 with Chapter context closed and the commentary for verse 1 open beside a thin red line.",
+          caption: "Select the open book to read a passage’s context without leaving the chapter.",
+        },
+      },
+    ],
+    commits: ["f2e3f779"],
+  },
+  {
     version: "2.31.0",
     date: "2026-12-14",
     title: "A simpler way to study Come, Follow Me",
@@ -75,6 +94,7 @@ export const RELEASES: readonly Release[] = [
       },
     ],
     commits: ["b1056ae8", "36afd557"],
+    masterCommit: "cfb792fc",
   },
   {
     version: "2.30.0",
