@@ -15,7 +15,7 @@ import { decodeFragment, normalizeTarget, parseRangeAnchor, rangeAnchor, rangeBo
 import type { GuideContextBlock, GuideProse, GuideReaderSection, TocItem } from "@/lib/cfm/cfmGuide";
 import ContentsNav, { ContentsOpener, type ContentsHandle } from "./ContentsNav";
 import { ChapterList, ChapterSteps, GuideSections } from "./GuideNavigation";
-import { proseSection, type GuideSection } from "./guideSections";
+import { bindLessonLinks, proseSection, type GuideSection } from "./guideSections";
 import { usePassagePreview } from "./PassagePreview.tsx";
 import { passageFromLink, type PassageTarget } from "./passagePreview.ts";
 import { readingGroups, verseRangeLabel } from "./scriptureFirst";
@@ -180,14 +180,9 @@ export default function StudyCompanion({ weeklyProse, introductionHtml, readerHt
     const sectionStart = destination.matches("section[data-chapter], h2.cfm-h-chapter") ||
       prose?.some(({ id, section }) => section !== "overview" && id === destination.id);
     const actions = sectionStart ? destination.closest("[data-weekly-guide]")?.querySelector(`.${styles.heroActions}`) : null;
-    const top = destination.getBoundingClientRect().top;
-    if (actions) {
-      const offset = headerBottom() + 12 + top - actions.getBoundingClientRect().top;
-      destination.style.scrollMarginTop = `${offset}px`;
-      destination.scrollIntoView({ block: "start", behavior: "instant" });
-    } else {
-      window.scrollTo({ top: Math.max(0, window.scrollY + top - headerBottom() - 20), behavior: "instant" });
-    }
+    const top = (actions ?? destination).getBoundingClientRect().top;
+    const gap = actions ? 12 : 20;
+    window.scrollTo({ top: Math.max(0, window.scrollY + top - headerBottom() - gap), behavior: "instant" });
     if (focus) {
       if (!destination.matches("a[href], button, summary, [tabindex]")) destination.tabIndex = -1;
       destination.focus({ preventScroll: true });
@@ -216,6 +211,11 @@ export default function StudyCompanion({ weeklyProse, introductionHtml, readerHt
     const destination = view.destination && document.getElementById(view.destination);
     if (destination) reveal(destination, !!view.focus);
   }, [view, reveal]);
+  useEffect(() => {
+    const guide = scriptureDocRef.current?.closest("[data-weekly-guide]");
+    if (!guide) return;
+    return bindLessonLinks(guide.querySelectorAll<HTMLAnchorElement>(`.${styles.heroActions} a[href^="#"]`), navigate);
+  }, [navigate]);
   useEffect(() => {
     const apply = () => {
       const id = decodeFragment(window.location.hash);

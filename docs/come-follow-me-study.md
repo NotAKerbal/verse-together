@@ -27,9 +27,10 @@ the page says so in its footer.
 A published guide at `/come-follow-me/<Monday>` opens to an overview. Readers can expand the background and
 introductory material or choose a chapter by its title. Icons on the right side of the header switch between Overview,
 Insights, Chapters, Lesson ideas and Sources. Hover or focus an icon to see its label. Older guides put their
-synthesis under Insights and omit Lesson ideas when they have no plan. Opening a chapter or another section
-from the header keeps the lesson actions visible above the heading. Links to individual verses and commentary
-still go straight to the selected text.
+synthesis under Insights and omit Lesson ideas when they have no plan. The header and the lesson’s Read link
+measure the space below the header on every section jump, including repeat visits after rotating a phone.
+The lesson actions stay visible above the heading. Links to individual verses and commentary still go
+straight to the selected text.
 
 Chapters shows one chapter at a time. Select the open-book icon or its context label to read a note in
 place beneath the verses. A red line sets the note apart from scripture. Read full commentary reveals the rest

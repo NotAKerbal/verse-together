@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readGuide, readGuides } from "../../lib/cfm/cfmGuide.ts";
-import { guideLinks, proseSection, weeklyMarkAnchor } from "./guideSections.ts";
+import { bindLessonLinks, guideLinks, proseSection, weeklyMarkAnchor } from "./guideSections.ts";
 
 test("sectioning every published week preserves the original HTML and highlight order", () => {
   for (const metadata of readGuides()) {
@@ -39,4 +39,18 @@ test("weekly marks before the first heading reopen the preamble without changing
   assert.equal(weeklyMarkAnchor("introduction", ""), "guide-preamble");
   assert.equal(weeklyMarkAnchor("introduction", "significant-insights"), "significant-insights");
   assert.equal(weeklyMarkAnchor("reader", "malachi-3"), "malachi-3");
+});
+
+test("repeated lesson links go through guide navigation even when the hash stays the same", () => {
+  const link = Object.assign(new EventTarget(), { hash: "#scripture-malachi-1" });
+  const jumps = [];
+  const unbind = bindLessonLinks([link], (id) => jumps.push(id));
+  const click = (options = {}) => link.dispatchEvent(Object.assign(new Event("click", { cancelable: true }), { button: 0, ...options }));
+  assert.equal(click(), false);
+  assert.equal(click(), false);
+  assert.equal(click({ ctrlKey: true }), true);
+  assert.equal(click({ button: 1 }), true);
+  unbind();
+  assert.equal(click(), true);
+  assert.deepEqual(jumps, ["scripture-malachi-1", "scripture-malachi-1"]);
 });
