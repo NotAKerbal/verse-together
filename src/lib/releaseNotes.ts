@@ -43,6 +43,40 @@ export const UNRELEASED_TITLE = "Upcoming changes";
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2.31.0",
+    date: "2026-12-14",
+    title: "A simpler way to study Come, Follow Me",
+    items: [
+      {
+        kind: "improved",
+        text: "Weekly guides now open with a short overview. Use the icons at the top right to explore insights, read the chapters, or find lesson ideas and sources.",
+        screenshot: {
+          src: "/release-notes/2.31.0-guide-overview.webp",
+          width: 1600,
+          height: 1739,
+          alt: "The Malachi guide shows the Insights label under the lightbulb icon, a short introduction and a list of four chapters.",
+          caption: "Start with a question, open the historical background or choose a chapter by its title.",
+        },
+      },
+      {
+        kind: "improved",
+        text: "Read one chapter at a time. The links at the end take you to the next or previous chapter in the week’s reading, even when the assignment skips chapters or changes books.",
+        screenshot: {
+          src: "/release-notes/2.31.0-guide-chapter.webp",
+          width: 1536,
+          height: 992,
+          alt: "Malachi 3 opens with a chapter context button and the first verse, followed by a button for that verse’s context.",
+          caption: "Open the context for a single passage as you read.",
+        },
+      },
+      {
+        kind: "improved",
+        text: "Browser tabs now start with the chapter or section you’re viewing, so you can tell your open tabs apart at a glance.",
+      },
+    ],
+    commits: ["b1056ae8", "36afd557"],
+  },
+  {
     version: "2.30.0",
     date: "2026-12-13",
     title: "Smoother chapter swiping on Android and iOS",
@@ -52,6 +86,7 @@ export const RELEASES: readonly Release[] = [
         text: "On Android and iOS, swipe left or right to see which chapter you’ll open, or flick to change chapters quickly. Swipes and the Previous and Next buttons now take you across books and volumes.",
       },
     ],
+    masterCommit: "f3b2cb6d",
     commits: ["49e0406b", "efff118b", "bf8479d0", "cabf65a3", "f96cc3fa"],
   },
   {
