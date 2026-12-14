@@ -2309,6 +2309,15 @@ a.reader-toolbar-crumb {
   }
 }
 
+:root .app-header:has(.guide-header-actions nav) {
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+}
+
+:root .app-header > .reader-header-slot:has(.guide-header-actions nav) {
+  max-width: 100%;
+}
+
 /* The page clears the fixed header at every width. */
 :root:has(.app-header .guide-header-actions) .app-main:not([data-fixed="true"], :has([data-lesson-page])) {
   padding-top: calc(var(--header-height) + 1rem);

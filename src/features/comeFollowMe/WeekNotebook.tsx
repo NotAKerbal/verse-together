@@ -11,6 +11,7 @@ import { useDeviceStudy } from "@/features/notes/useDeviceStudy";
 import { getChapterHref, formatChapterLabel, type ChapterRef } from "@/features/reading/scriptureCatalog";
 import type { InsightDraftSummary } from "@/lib/appData";
 import type { ChapterRange } from "@/lib/comeFollowMe";
+import { weeklyMarkAnchor } from "./guideSections";
 import { readGuideHighlight } from "./guideAnchors";
 import { loadChapter } from "./PassagePreview";
 import type { PassageVerse } from "./passagePreview";
@@ -97,7 +98,7 @@ export default function WeekNotebook({ notes, loaded, readings, plan }: Props) {
       const span = readGuideHighlight(record);
       if (span?.guide !== plan.start || (!span.highlightColor && !span.underlineColor)) continue;
       marks.push(
-        <Link key={span.id} href={`${lessonHref(plan.start)}#${encodeURIComponent(span.startBlock)}`} className={styles.note} prefetch={false}>
+        <Link key={span.id} href={`${lessonHref(plan.start)}#${encodeURIComponent(weeklyMarkAnchor(span.part, span.startBlock))}`} className={styles.note} prefetch={false}>
           <span className={styles.noteLabel}>Study guide</span>
           <span>{span.exact}</span>
         </Link>

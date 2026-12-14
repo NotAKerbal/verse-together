@@ -3,7 +3,7 @@
 import { faChevronDown } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import Link from "next/link";
-import { createRef, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { createRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { chapterLogOptions, READER_HEADER_BUTTON_CLASS } from "@/components/ChapterReaderChrome";
 import { useReaderHeaderDock } from "@/components/ReaderHeaderSlot";
@@ -12,8 +12,10 @@ import type { NoteSource } from "@/features/notes/journal";
 import JournalLogButton from "@/features/notes/JournalLogButton";
 import { getChapterHref } from "@/features/reading/scriptureCatalog";
 import { decodeFragment, normalizeTarget, parseRangeAnchor, rangeAnchor, rangeBooks, rangeEntry, rangeScriptureTarget, scriptureAnchor, scriptureVerseId, type RangeChapter } from "@/lib/cfm/cfmAnchors";
-import type { GuideContextBlock, GuideReaderSection, TocItem } from "@/lib/cfm/cfmGuide";
+import type { GuideContextBlock, GuideProse, GuideReaderSection, TocItem } from "@/lib/cfm/cfmGuide";
 import ContentsNav, { ContentsOpener, type ContentsHandle } from "./ContentsNav";
+import { ChapterList, ChapterSteps, GuideSections } from "./GuideNavigation";
+import { proseSection, type GuideSection } from "./guideSections";
 import { usePassagePreview } from "./PassagePreview.tsx";
 import { passageFromLink, type PassageTarget } from "./passagePreview.ts";
 import { readingGroups, verseRangeLabel } from "./scriptureFirst";
@@ -26,10 +28,11 @@ export type CompanionChapter = RangeChapter & { verses: Array<{ verse: number; t
 export type CompanionInsert = { id: string; slug: string; chapter: number; afterVerse: number; node: ReactNode };
 
 type Props = {
-  introductionHtml: string;
+  weeklyProse?: GuideProse[];
+  introductionHtml?: string;
   readerHtml: string;
   readerSections: GuideReaderSection[];
-  closingHtml: string;
+  closingHtml?: string;
   toc: TocItem[];
   chapters: CompanionChapter[];
   guideId: string;
@@ -89,12 +92,19 @@ function LaterBookScripture({ chapters, layerHost, render }: {
   return <><div ref={docRef}>{render(chapters, annotations)}</div>{layerHost ? createPortal(annotations.layer, layerHost) : null}</>;
 }
 
-export default function StudyCompanion({ introductionHtml, readerHtml, readerSections, closingHtml, toc, chapters, guideId, guideSource, inserts, footer }: Props) {
+export default function StudyCompanion({ weeklyProse, introductionHtml, readerHtml, readerSections, closingHtml, toc, chapters, guideId, guideSource, inserts, footer }: Props) {
   const introRef = useRef<HTMLDivElement>(null);
   const closingRef = useRef<HTMLDivElement>(null);
   const fallbackRef = useRef<HTMLDivElement>(null);
   const scriptureDocRef = useRef<HTMLDivElement>(null);
-  useRememberGuideVerse(guideId, scriptureDocRef);
+  const [view, setView] = useState<{
+    section: GuideSection;
+    chapter: number;
+    destination?: string;
+    focus?: boolean;
+  }>({ section: "overview", chapter: chapters[0].key });
+  const currentChapter = rangeEntry(chapters, view.chapter) ?? chapters[0];
+  useRememberGuideVerse(guideId, scriptureDocRef, weeklyProse && view.section === "chapters" ? view.chapter : null);
   const firstBookRef = useRef<HTMLDivElement>(null);
   const [layerHost, setLayerHost] = useState<HTMLDivElement | null>(null);
   const contentsRef = useRef<ContentsHandle>(null);
@@ -107,11 +117,14 @@ export default function StudyCompanion({ introductionHtml, readerHtml, readerSec
   const sectionByChapter = useMemo(() => new Map(readerSections.filter((section) => section.chapter != null).map((section) => [section.chapter!, section])), [readerSections]);
   const groupsByChapter = useMemo(() => new Map(chapters.map((chapter) => [chapter.key, readingGroups(chapter.verses, sectionByChapter.get(chapter.key)?.blocks ?? [])])), [chapters, sectionByChapter]);
 
-  // Only original guide HTML enters the highlight index. Scripture and disclosure labels must not shift
-  // saved text anchors. Keep chapter headings and context fragments in the original source order.
+  const prose = useMemo(() => weeklyProse?.map((item) => ({
+    ...item, section: proseSection(item), ref: createRef<HTMLDivElement>(), content: { __html: item.html },
+  })), [weeklyProse]);
+  const highlightIntro = useMemo(() => prose?.filter((item) => item.part === "introduction").map((item) => item.ref) ?? [introRef], [prose]);
   const guideRoots = useMemo(() => new Map(readerSections.flatMap((section) => [section.id, ...section.blocks.flatMap((block) => block.previewEnd ? [block.id, `${block.id}-more`] : [block.id])]).map((id) => [id, createRef<HTMLDivElement>()])), [readerSections]);
-  const highlightReader = useMemo(() => [...guideRoots.values(), fallbackRef, closingRef], [guideRoots]);
-  const guideHighlights = useGuideHighlights(guideId, introRef, highlightReader, "scripture-first", guideSource);
+  const highlightClosing = useMemo(() => prose?.filter((item) => item.part === "closing").map((item) => item.ref) ?? [closingRef], [prose]);
+  const highlightReader = useMemo(() => [...guideRoots.values(), fallbackRef, ...highlightClosing], [guideRoots, highlightClosing]);
+  const guideHighlights = useGuideHighlights(guideId, highlightIntro, highlightReader, "scripture-first", guideSource);
   const annotations = useScriptureAnnotations(book, chapterNumbers, mixed ? firstBookRef : scriptureDocRef);
   const tocIds = useMemo(() => toc.flatMap((item) => [item.id, ...item.verses.map((verse) => verse.id)]), [toc]);
 
@@ -122,14 +135,14 @@ export default function StudyCompanion({ introductionHtml, readerHtml, readerSec
       const target = document.getElementById(id);
       if (!target) continue;
       const visible = target.getClientRects().length ? target : target.closest<HTMLDetailsElement>("details[data-context]")?.querySelector("summary");
-      if (visible && visible.getBoundingClientRect().top <= line) current = id;
+      if (visible?.getClientRects().length && visible.getBoundingClientRect().top <= line) current = id;
     }
     return current;
   }, [tocIds]);
   const activeId = useSyncExternalStore(subscribePage, getActive, () => null);
   const activeIndex = toc.findIndex((item) => item.id === activeId || item.verses.some((verse) => verse.id === activeId));
   const activeChapter = toc.slice(0, activeIndex + 1).findLast((item) => item.number != null);
-  const logEntry = chapters.find((entry) => entry.chapter === Number(activeChapter?.number) && entry.book === activeChapter?.book) ?? chapters[0];
+  const logEntry = weeklyProse ? currentChapter : chapters.find((entry) => entry.chapter === Number(activeChapter?.number) && entry.book === activeChapter?.book) ?? chapters[0];
   const logReference = `${logEntry.book} ${logEntry.chapter}`;
   const readerChapter = useMemo<ReaderChapter>(() => {
     const chapterOptions = (chapter: CompanionChapter) => chapterLogOptions(
@@ -156,33 +169,53 @@ export default function StudyCompanion({ introductionHtml, readerHtml, readerSec
   }, [registerReaderChapter]);
   useEffect(() => { registrationRef.current?.update(readerChapter); }, [readerChapter, registerReaderChapter]);
 
+  const reveal = useCallback((element: HTMLElement, focus: boolean) => {
+    let parent = element.parentElement;
+    while (parent) {
+      if (parent instanceof HTMLDetailsElement) parent.open = true;
+      parent = parent.parentElement;
+    }
+    const summary = element.matches("h2") ? element.closest("details[data-guide-section]")?.querySelector("summary") : null;
+    const destination = summary ?? element;
+    window.scrollTo({ top: Math.max(0, window.scrollY + destination.getBoundingClientRect().top - headerBottom() - 20), behavior: "instant" });
+    if (focus) {
+      if (!destination.matches("a[href], button, summary, [tabindex]")) destination.tabIndex = -1;
+      destination.focus({ preventScroll: true });
+    }
+  }, []);
   const navigate = useCallback((id: string, updateHash = true, focus = true) => {
     const parsed = parseRangeAnchor(id, chapters);
     const target = parsed ? normalizeTarget(parsed, (chapter) => rangeEntry(chapters, chapter)?.verses.length) : null;
     if (parsed && !target) return;
     const element = document.getElementById(target ? rangeAnchor(chapters, { ...target, last: undefined })! : id);
     if (!element) return;
-    let parent = element.parentElement;
-    while (parent) {
-      if (parent instanceof HTMLDetailsElement) parent.open = true;
-      parent = parent.parentElement;
+    if (!weeklyProse) {
+      if (updateHash) window.history.replaceState(null, "", `#${id}`);
+      reveal(element, focus);
+      return;
     }
-    if (updateHash) window.history.replaceState(null, "", `#${id}`);
-    window.scrollTo({ top: Math.max(0, window.scrollY + element.getBoundingClientRect().top - headerBottom() - 20), behavior: "instant" });
-    if (focus) {
-      if (!element.matches("a[href], button, summary, [tabindex]")) element.tabIndex = -1;
-      element.focus({ preventScroll: true });
-    }
-  }, [chapters]);
+    const section = element.closest<HTMLElement>("[data-guide-section]")?.dataset.guideSection as GuideSection | undefined;
+    if (!section && id !== "guide-overview") return;
+    const chapter = element.closest<HTMLElement>("section[data-chapter]")?.dataset.chapter;
+    if (updateHash && decodeFragment(window.location.hash) !== id) window.history.pushState(null, "", `#${id}`);
+    setView((previous) => ({
+      section: section ?? "overview", chapter: chapter ? Number(chapter) : previous.chapter, destination: element.id, focus,
+    }));
+  }, [chapters, weeklyProse, reveal, setView]);
+  useLayoutEffect(() => {
+    const destination = view.destination && document.getElementById(view.destination);
+    if (destination) reveal(destination, !!view.focus);
+  }, [view, reveal]);
   useEffect(() => {
     const apply = () => {
       const id = decodeFragment(window.location.hash);
       if (id) navigate(id, false, false);
+      else if (weeklyProse) setView({ section: "overview", chapter: chapters[0].key });
     };
-    apply();
+    if (window.location.hash) apply();
     window.addEventListener("hashchange", apply);
     return () => window.removeEventListener("hashchange", apply);
-  }, [navigate]);
+  }, [navigate, weeklyProse, chapters, dock.slot]);
 
   const previewLocal = useMemo(() => chapters.map((entry) => ({ volume: entry.volume, book: entry.slug, chapter: entry.chapter, verses: entry.verses })), [chapters]);
   const besideGuide = useCallback((target: PassageTarget) => chapters.some((entry) => entry.volume === target.volume && entry.slug === target.book && entry.chapter === target.chapter), [chapters]);
@@ -235,7 +268,7 @@ export default function StudyCompanion({ introductionHtml, readerHtml, readerSec
       following.push(readerSections[index]);
     }
     return (
-      <section key={chapter.key} id={scriptureAnchor(chapter.slug, chapter.chapter)} data-chapter={chapter.key} className={styles.readingChapter} aria-label={`${chapter.book} ${chapter.chapter}`}>
+      <section key={chapter.key} id={scriptureAnchor(chapter.slug, chapter.chapter)} data-chapter={chapter.key} hidden={!!weeklyProse && chapter.key !== currentChapter.key} className={styles.readingChapter} aria-label={`${chapter.book} ${chapter.chapter}`}>
         {section ? <div ref={guideRoots.get(section.id)} data-cfm-selection="guide" className={`${styles.guide} ${styles.readingChapterHead}`} onClick={onGuideClick} dangerouslySetInnerHTML={{ __html: section.headingHtml }} /> : <h2 className={styles.plainChapterTitle}>{chapter.book} {chapter.chapter}</h2>}
         {groups.map((group) => (
           <div key={group.id} className={group.verses.length ? styles.readingPassage : styles.contextOnly}>
@@ -263,7 +296,8 @@ export default function StudyCompanion({ introductionHtml, readerHtml, readerSec
     );
   });
   const actions = (
-    <div role="group" aria-label="Study guide controls" className="reader-toolbar guide-header-actions">
+    <div role="group" aria-label="Study guide controls" className={`reader-toolbar guide-header-actions ${weeklyProse ? styles.weeklyToolbar : ""}`}>
+      {weeklyProse ? <GuideSections prose={weeklyProse} active={view.section} chapter={currentChapter} navigate={navigate} /> : null}
       <ContentsOpener onOpen={openContents} />
       <JournalLogButton reference={logReference} source={readerChapter.logOptions[0]?.source ?? null} className={`${READER_HEADER_BUTTON_CLASS} reader-toolbar-log`} labelClassName="reader-toolbar-log-label guide-header-label" />
     </div>
@@ -276,17 +310,33 @@ export default function StudyCompanion({ introductionHtml, readerHtml, readerSec
       {mixed ? <div ref={setLayerHost} style={{ display: "contents" }} /> : null}
       {guideHighlights.layer}
       {preview.layer}
-      {/* The introduction and closing sections remain visible and share the scripture's reading width. */}
+      {prose ? (
+        <div className={styles.weeklySections} hidden={view.section === "chapters"}>
+          {prose.map(({ id, title, section, content, ref }) => {
+            const body = <div ref={ref} id={id === "guide-preamble" ? id : undefined} data-cfm-selection="guide" className={styles.guide} onClick={onGuideClick} dangerouslySetInnerHTML={content} />;
+            return section === "overview" ? (
+              <details key={id} data-guide-section={section} hidden={view.section !== section} className={styles.overviewDetail}>
+                <summary><Chevron />{title}</summary>
+                {body}
+              </details>
+            ) : (
+              <div key={id} data-guide-section={section} hidden={view.section !== section}>{body}</div>
+            );
+          })}
+          {view.section === "overview" ? <ChapterList chapters={chapters} toc={toc} navigate={navigate} /> : null}
+        </div>
+      ) : null}
       {introductionHtml ? (
         <div className={styles.introduction}>
           <div ref={introRef} data-cfm-selection="guide" className={styles.guide} onClick={onGuideClick} dangerouslySetInnerHTML={{ __html: introductionHtml }} />
         </div>
       ) : null}
-      <div ref={scriptureDocRef} className={styles.scriptureFirst} aria-label="Scripture with expandable context">
-        <p className={styles.readerInvitation}>Read the scriptures. Open the context as you go.</p>
+      <div ref={scriptureDocRef} data-guide-section="chapters" hidden={!!weeklyProse && view.section !== "chapters"} className={styles.scriptureFirst} aria-label="Scripture with expandable context">
+        {!weeklyProse ? <p className={styles.readerInvitation}>Read the scriptures. Open the context as you go.</p> : null}
         {readerSections.length === 0 ? <div ref={fallbackRef} data-cfm-selection="guide" className={styles.guide} onClick={onGuideClick} dangerouslySetInnerHTML={{ __html: readerHtml }} /> : null}
         {mixed ? <div ref={firstBookRef}>{renderChapters(scriptureBooks[0], annotations)}</div> : renderChapters(scriptureBooks[0], annotations)}
         {scriptureBooks.slice(1).map((group) => <LaterBookScripture key={group[0].slug} chapters={group} layerHost={layerHost} render={renderChapters} />)}
+        {weeklyProse ? <ChapterSteps chapters={chapters} chapter={currentChapter} navigate={navigate} /> : null}
       </div>
       <div className={styles.afterReader}>
         {closingHtml ? (
