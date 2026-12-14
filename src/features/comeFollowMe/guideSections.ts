@@ -1,4 +1,3 @@
-import { decodeFragment } from "../../lib/cfm/cfmAnchors.ts";
 import type { GuideProse } from "../../lib/cfm/cfmGuide.ts";
 
 export const guideLabels = {
@@ -27,20 +26,6 @@ export function guideLinks(prose: GuideProse[], chapterId: string) {
     const id = targets.get(section);
     return id ? [{ section, id, label: guideLabels[section] }] : [];
   });
-}
-
-export function bindLessonLinks(links: Iterable<HTMLAnchorElement>, navigate: (id: string) => void) {
-  const controller = new AbortController();
-  for (const link of links) {
-    link.addEventListener("click", (event) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const id = decodeFragment(link.hash);
-      if (!id) return;
-      event.preventDefault();
-      navigate(id);
-    }, { signal: controller.signal });
-  }
-  return () => controller.abort();
 }
 
 export function weeklyMarkAnchor(part: "introduction" | "reader", startBlock: string) {

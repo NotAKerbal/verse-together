@@ -105,7 +105,7 @@ function LessonHero({ weekStart, cover, meta, title, summary, firstChapter, note
         <LessonCoverImage cover={cover} className={styles.heroImage} priority />
       </div>
       <BackLink />
-      <div className={styles.heroText} id={firstChapter ? "guide-overview" : undefined}>
+      <div className={styles.heroText}>
         <p className={styles.eyebrow}>
           {meta.map((item) => (
             <span key={item}>{item}</span>
@@ -197,18 +197,19 @@ export default async function ComeFollowMeWeekPage({ params }: Params) {
 
   return (
     <section className={`page-shell-wide ${styles.page}`} data-lesson-page data-weekly-guide>
-      <LessonHero
-        weekStart={week.start}
-        cover={cover}
-        meta={[guide.scripture, guide.dateLabel]}
-        title={parsed.title}
-        summary={guide.summary}
-        firstChapter={chapters[0]}
-        noteSource={guideSource}
-      />
-
       <NoteSourceRegistrar {...guideSource} />
       <StudyCompanion
+        overview={
+          <LessonHero
+            weekStart={week.start}
+            cover={cover}
+            meta={[guide.scripture, guide.dateLabel]}
+            title={parsed.title}
+            summary={guide.summary}
+            firstChapter={chapters[0]}
+            noteSource={guideSource}
+          />
+        }
         weeklyProse={parsed.prose}
         readerHtml={parsed.readerSections.length ? "" : parsed.readerHtml}
         readerSections={parsed.readerSections}
@@ -218,7 +219,7 @@ export default async function ComeFollowMeWeekPage({ params }: Params) {
         guideSource={guideSource}
         inserts={guideDiagramInserts(week.start)}
         footer={
-          <footer className={styles.footer}>
+          <footer key="footer" className={styles.footer}>
             <p>
               <span className={styles.attribution}>{ATTRIBUTION}</span>. Guide by {guide.author}. Scripture text is the
               King James Version from Verse Together&apos;s local library.
