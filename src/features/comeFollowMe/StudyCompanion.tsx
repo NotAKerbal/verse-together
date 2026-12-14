@@ -177,12 +177,22 @@ export default function StudyCompanion({ weeklyProse, introductionHtml, readerHt
     }
     const summary = element.matches("h2") ? element.closest("details[data-guide-section]")?.querySelector("summary") : null;
     const destination = summary ?? element;
-    window.scrollTo({ top: Math.max(0, window.scrollY + destination.getBoundingClientRect().top - headerBottom() - 20), behavior: "instant" });
+    const sectionStart = destination.matches("section[data-chapter], h2.cfm-h-chapter") ||
+      prose?.some(({ id, section }) => section !== "overview" && id === destination.id);
+    const actions = sectionStart ? destination.closest("[data-weekly-guide]")?.querySelector(`.${styles.heroActions}`) : null;
+    const top = destination.getBoundingClientRect().top;
+    if (actions) {
+      const offset = headerBottom() + 12 + top - actions.getBoundingClientRect().top;
+      destination.style.scrollMarginTop = `${offset}px`;
+      destination.scrollIntoView({ block: "start", behavior: "instant" });
+    } else {
+      window.scrollTo({ top: Math.max(0, window.scrollY + top - headerBottom() - 20), behavior: "instant" });
+    }
     if (focus) {
       if (!destination.matches("a[href], button, summary, [tabindex]")) destination.tabIndex = -1;
       destination.focus({ preventScroll: true });
     }
-  }, []);
+  }, [prose]);
   const navigate = useCallback((id: string, updateHash = true, focus = true) => {
     const parsed = parseRangeAnchor(id, chapters);
     const target = parsed ? normalizeTarget(parsed, (chapter) => rangeEntry(chapters, chapter)?.verses.length) : null;
