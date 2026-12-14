@@ -107,7 +107,16 @@ export type GuideReaderSection = {
   headingHtml: string;
   blocks: GuideContextBlock[];
 };
+export type GuideProse = {
+  id: string;
+  title: string;
+  part: "introduction" | "closing";
+  kind: TocItem["kind"];
+  html: string;
+};
+
 export type ParsedGuide = {
+  prose: GuideProse[];
   title: string;
   /** The complete guide in source order: exactly `introductionHtml + readerHtml + closingHtml`. */
   html: string;
@@ -660,10 +669,18 @@ export function parseGuide(guide: Guide, markdown: string): ParsedGuide {
     readerHtml = join(firstPaired, lastPaired + 1, "reader");
     closingHtml = join(lastPaired + 1, rendered.length, "closing");
   }
+  const prose: GuideProse[] = [];
+  if (firstPaired >= 0 && preambleHtml) {
+    prose.push({ id: "guide-preamble", title: "About this guide", part: "introduction", kind: "section", html: preambleHtml });
+  }
+  for (const { item, html } of rendered) {
+    if (item.part !== "reader") prose.push({ id: item.id, title: item.text, part: item.part, kind: item.kind, html });
+  }
   const html = introductionHtml + readerHtml + closingHtml;
   return {
     title,
     html,
+    prose,
     introductionHtml,
     readerHtml,
     readerSections: firstPaired < 0 ? [] : rendered.slice(firstPaired, lastPaired + 1).map((section) => section.reader),

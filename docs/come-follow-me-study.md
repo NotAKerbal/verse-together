@@ -19,6 +19,18 @@ the page says so in its footer.
   this browser's local storage for each lesson and each account or signed-out device, so the link doesn't appear
   when local storage is unavailable.
 
+## Full weekly guide on the web
+
+A published guide at `/come-follow-me/<Monday>` opens to an overview. Readers can expand the background and
+introductory material or choose a chapter by its title. Icons on the right side of the header switch between Overview,
+Insights, Chapters, Lesson ideas and Sources. Hover or focus an icon to see its label. Older guides put their
+synthesis under Insights and omit Lesson ideas when they have no plan.
+
+Chapters shows one chapter at a time with expandable commentary. The links at the end follow the assigned
+reading order, including gaps and changes of book. Contents still lists the whole guide. Links to a heading,
+passage or verse open its section and chapter, including any collapsed commentary. The original text stays in
+source order within each highlight index so existing marks keep their place.
+
 ## What a reader can do
 
 - **Daily study.** Read the day's passage, open a comparison passage beside it, and follow a link to the same

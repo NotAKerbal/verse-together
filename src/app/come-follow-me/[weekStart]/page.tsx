@@ -13,6 +13,7 @@ import type { NoteSource } from "@/features/notes/journal";
 import NoteSourceRegistrar from "@/features/notes/NoteSourceRegistrar";
 import styles from "@/features/comeFollowMe/studyCompanion.module.css";
 import { getBookLabel, getChapterHref } from "@/features/reading/scriptureCatalog";
+import { scriptureAnchor, type RangeChapter } from "@/lib/cfm/cfmAnchors";
 import { readGuide, readGuides, type Guide } from "@/lib/cfm/cfmGuide";
 import {
   COME_FOLLOW_ME_WEEKS,
@@ -89,6 +90,7 @@ type HeroProps = {
   meta: string[];
   title: string;
   summary?: string;
+  firstChapter?: RangeChapter;
   /** What Add note links to: this lesson. */
   noteSource: NoteSource;
 };
@@ -97,14 +99,14 @@ type HeroProps = {
  * The page head: a full-width cover fading into the week's text. The cover's credit (or a
  * generated illustration's provenance) is in the footer, not here; see CoverLine.
  */
-function LessonHero({ weekStart, cover, meta, title, summary, noteSource }: HeroProps) {
+function LessonHero({ weekStart, cover, meta, title, summary, firstChapter, noteSource }: HeroProps) {
   return (
     <header className={styles.header}>
       <div className={styles.heroArt}>
         <LessonCoverImage cover={cover} className={styles.heroImage} priority />
       </div>
       <BackLink />
-      <div className={styles.heroText}>
+      <div className={styles.heroText} id={firstChapter ? "guide-overview" : undefined}>
         <p className={styles.eyebrow}>
           {meta.map((item) => (
             <span key={item}>{item}</span>
@@ -113,6 +115,11 @@ function LessonHero({ weekStart, cover, meta, title, summary, noteSource }: Hero
         <h1 className={styles.title}>{title}</h1>
         {summary ? <p className={styles.summary}>{summary}</p> : null}
         <div className={styles.heroActions}>
+          {firstChapter ? (
+            <a className={`${styles.noteAction} ${styles.beginReading}`} href={`#${scriptureAnchor(firstChapter.slug, firstChapter.chapter)}`}>
+              Read {firstChapter.book} {firstChapter.chapter} <span aria-hidden="true">→</span>
+            </a>
+          ) : null}
           {studyWeeks.includes(weekStart) ? (
             <Link className={styles.noteAction} href={studyHref(weekStart)}>Daily study</Link>
           ) : null}
@@ -190,22 +197,22 @@ export default async function ComeFollowMeWeekPage({ params }: Params) {
   const guideSource = lessonNoteSource(week.start, `${guide.scripture}: ${parsed.title}`);
 
   return (
-    <section className={`page-shell-wide ${styles.page}`} data-lesson-page>
+    <section className={`page-shell-wide ${styles.page}`} data-lesson-page data-weekly-guide>
       <LessonHero
         weekStart={week.start}
         cover={cover}
         meta={[guide.scripture, guide.dateLabel]}
         title={parsed.title}
         summary={guide.summary}
+        firstChapter={chapters[0]}
         noteSource={guideSource}
       />
 
       <NoteSourceRegistrar {...guideSource} />
       <StudyCompanion
-        introductionHtml={parsed.introductionHtml}
+        weeklyProse={parsed.prose}
         readerHtml={parsed.readerSections.length ? "" : parsed.readerHtml}
         readerSections={parsed.readerSections}
-        closingHtml={parsed.closingHtml}
         toc={parsed.toc}
         chapters={chapters}
         guideId={week.start}
