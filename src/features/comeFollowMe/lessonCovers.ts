@@ -49,6 +49,10 @@ export const FALLBACK_COVER: GeneratedCover = {
 };
 
 const LESSON_COVERS: Readonly<Record<string, LessonCover>> = {
+  "2026-12-21": {
+    ...FALLBACK_COVER,
+    focus: "50% 45%",
+  },
   "2026-12-28": {
     kind: "generated",
     src: "/art/browse-newtestament.webp",

@@ -45,7 +45,8 @@ const SOURCE_FILES = {
   "content/cfm/2026-11-30-micah-nahum-habakkuk-zephaniah.md": ["b3a90294a03a5d0649e3c3100179e28e79131f91dc8749347317d859b46dc743", 209434],
   "content/cfm/2026-12-07-haggai-zechariah.md": ["f7c3230000d4186661a6edbc3899dbdaa7779554568d8c7ff4d74354814e98ec", 197381],
   "content/cfm/2026-12-14-malachi.md": ["553238034c6b5229f98b11be41906f4bae908aeacc36cbe93fd61497738ae763", 78467],
-  "content/cfm/guides.json": ["6588b6d281a5567b47ff1a34dd362a3623f9a148b9da08aa4675894bf55ec265", 7530],
+  "content/cfm/2026-12-21-christmas.md": ["e4808fbb5126b76468aa1f38e4de626713b481c1546fae64787655d740dceca9", 68733],
+  "content/cfm/guides.json": ["f58df9e568815ad94f9b28fdc89bfe7dc6d5e4622ede6537e371da11888a75cd", 8117],
   "public/cfm/art/bloch-gethsemane.webp": ["662fae8d460212a7463c5ac3a8eaedd9baef03fa6ef08604eeb4de00f19ce1a2", 71832],
   "public/cfm/art/tissot-good-shepherd.webp": ["c12267233200e7b1a19bc7712a231282d390f1ad1ef26d0e9a506eab802bf463", 49526],
 };
@@ -197,7 +198,7 @@ test("every guide splits into introduction, reader, and closing sections, losing
   const closes = (html) => (html.match(/<\/section>/g) ?? []).length;
   const opens = (guide, chapter, item) =>
     `<section class="cfm-section" data-kind="chapter" data-chapter="${chapter}" aria-labelledby="${item.id}">`;
-  assert.equal(parsed.size, 12);
+  assert.equal(parsed.size, 13);
   for (const guide of parsed.values()) {
     const name = guide.title;
     const parts = { introduction: guide.introductionHtml, reader: guide.readerHtml, closing: guide.closingHtml };
@@ -707,11 +708,30 @@ test("each guide belongs to the schedule week whose start it links from", () => 
     const weekChapters = week.refs.flatMap((ref) =>
       Array.from({ length: ref.to - ref.from + 1 }, (_, index) => `${ref.volume} ${ref.book} ${ref.from + index}`)
     );
-    assert.deepEqual(range.entries.map((entry) => `${entry.volume} ${entry.slug} ${entry.chapter}`), weekChapters, guide.slug);
+    const pairedChapters = range.entries.map((entry) => `${entry.volume} ${entry.slug} ${entry.chapter}`);
+    if (guide.slug === "2026-12-21-christmas") {
+      assert.equal(week.block, "Christmas");
+      assert.deepEqual(weekChapters, []);
+      assert.deepEqual(pairedChapters, [
+        "oldtestament isaiah 25", "newtestament 1corinthians 15", "newtestament luke 1", "newtestament luke 2",
+      ]);
+    } else {
+      assert.deepEqual(pairedChapters, weekChapters, guide.slug);
+    }
   }
   assert.equal(getComeFollowMeWeekByStart("2026-10-06"), null);
   assert.equal(new Set(COME_FOLLOW_ME_WEEKS.map((week) => week.start)).size, COME_FOLLOW_ME_WEEKS.length);
 });
+test("the Christmas guide pairs exactly its selected passages", () => {
+  const guide = parsed.get("2026-12-21-christmas");
+  assert.deepEqual(guide.passages.map(({ chapter, first, last }) => [chapter, first, last]), [
+    [25, 6, 6], [25, 7, 7], [25, 8, 8], [25, 9, 9],
+    [1015, 20, 22], [1015, 51, 53], [1015, 54, 54], [1015, 55, 57], [1015, 58, 58],
+    [2001, 26, 33], [2001, 34, 38], [2001, 68, 70], [2001, 71, 75], [2001, 76, 77], [2001, 78, 79],
+    [2002, 1, 5], [2002, 6, 7], [2002, 8, 14], [2002, 15, 20], [2002, 25, 32], [2002, 33, 35], [2002, 36, 38],
+  ]);
+});
+
 
 test("a same-book guide with skipped chapters pairs exactly its own chapters", () => {
   // Contiguous ranges in every standard work still parse; ";" continues the same book in ascending order.
