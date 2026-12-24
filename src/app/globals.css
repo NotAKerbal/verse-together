@@ -3008,10 +3008,6 @@ a.reader-toolbar-crumb {
   box-shadow: none;
 }
 
-::highlight(explore-word) {
-  background-color: var(--footnote-highlight);
-}
-
 .explore-card:hover {
   box-shadow: 0 2px 8px var(--explore-shadow);
 }

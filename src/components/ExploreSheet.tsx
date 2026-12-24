@@ -7,6 +7,7 @@ import styles from "./ExploreSheet.module.css";
 
 const DRAG_START_DISTANCE = 4;
 const HIGHLIGHT_NAME = "explore-word";
+const HIGHLIGHT_CSS = `::highlight(${HIGHLIGHT_NAME}) { background-color: var(--footnote-highlight); }`;
 
 type Drag = { pointerId: number; startY: number; startHeight: number; moved: boolean };
 
@@ -143,6 +144,7 @@ export default function ExploreSheet({ word, anchor, highlight = null, onClose, 
           if (!dragRef.current?.moved) setSize(size === "full" ? "half" : "full");
         }}
       />
+      {highlight ? <style>{HIGHLIGHT_CSS}</style> : null}
       {children}
     </dialog>
   );
