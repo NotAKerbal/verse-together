@@ -10,6 +10,7 @@ export const textLink = `rounded text-[color:var(--accent-rubric)] underline dec
 export const quietButton = `surface-button inline-flex min-h-10 items-center rounded-full border px-3 text-xs ${linkFocus}`;
 /** A result's main action inside an Explore section, in the section's accent. */
 export const exploreAction = `inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[color:var(--explore-accent)] bg-[color:var(--explore-accent)] px-3.5 text-[0.8125rem] font-semibold text-[color:var(--explore-on-accent)] transition-[filter] hover:brightness-110 motion-reduce:transition-none ${linkFocus}`;
+export const explorePlainAction = `inline-flex min-h-11 items-center rounded text-sm font-semibold text-[color:var(--accent-rubric)] ${linkFocus}`;
 
 export function ExternalIcon() {
   return (

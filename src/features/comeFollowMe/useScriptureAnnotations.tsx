@@ -86,8 +86,8 @@ function ScriptureSelectionMenu({
     (range: Range) => (doc.current ? readSelection(doc.current, range) : null),
     [doc]
   );
-  const { selection, clear, restore } = useHeldSelection({ menuRef, contains, read, same: sameSelection }, book.slug);
-  const explore = useSelectionExplore(selection?.text ?? "", clear, { volume: book.volume, book: book.slug, chapter: selection?.verses[0]?.chapter ?? 1 });
+  const { selection, clear, restore, heldRange } = useHeldSelection({ menuRef, contains, read, same: sameSelection }, book.slug);
+  const explore = useSelectionExplore(selection?.text ?? "", clear, heldRange, { volume: book.volume, book: book.slug, chapter: selection?.verses[0]?.chapter ?? 1 });
 
   const restoreRef = useRef<SelectedVerseTextRange[] | null>(null);
   useLayoutEffect(() => {

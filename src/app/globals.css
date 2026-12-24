@@ -2994,6 +2994,24 @@ a.reader-toolbar-crumb {
   --explore-accent-soft: #3d2e22;
 }
 
+.explore-card[data-plain] {
+  --explore-tint: transparent;
+  --explore-tint-hover: var(--surface-button-hover);
+  --explore-edge: var(--surface-border);
+  --explore-accent: var(--accent-rubric);
+  --explore-accent-soft: var(--surface-card-soft);
+  --explore-on-accent: var(--surface-card);
+  --explore-row-hover: var(--surface-button-hover);
+  --explore-shadow: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+::highlight(explore-word) {
+  background-color: var(--footnote-highlight);
+}
+
 .explore-card:hover {
   box-shadow: 0 2px 8px var(--explore-shadow);
 }

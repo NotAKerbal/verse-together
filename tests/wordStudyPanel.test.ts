@@ -17,7 +17,7 @@ vi.mock("@/components/EtymologyEntryCard", () => ({
   default: ({ item }: { item: { text: string } }) => createElement("article", null, `history:${item.text}`),
 }));
 
-const { default: WordStudyPanel, EnglishMeaningsSection, englishResults } = await import("../src/components/WordStudyPanel");
+const { default: WordStudyPanel, EnglishMeaningsSection, englishResults, splitLeadMeaning } = await import("../src/components/WordStudyPanel");
 const {
   BiblicalLanguagesSection,
   ScriptureHelpsSection,
@@ -222,6 +222,36 @@ describe("English meanings after the lookup", () => {
     expect(countOf(definition, 'data-explore-row="" aria-expanded="true"')).toBe(1);
     expect(definition).toContain("definition:FAITH");
     expect(definition).not.toContain("history:");
+  });
+});
+
+describe("Explore word study in the phone sheet", () => {
+  const entry = (id: string) => ({ id, edition: "1913" as const, word: "faith", heading: null, entryText: "Belief", pronounce: null });
+  const history = { id: "e1", source: "etymonline", word: "faith", text: "from Latin fides" };
+  const results = (entries: ReturnType<typeof entry>[], items: (typeof history)[]) =>
+    englishResults({ status: "ready", payload: { ok: true, enabled: true, byEdition: { "1913": { entries } }, etymology: { items } } });
+
+  test("looks up the meaning first, with plain rows for the other sources", () => {
+    const html = renderToStaticMarkup(createElement(WordStudyPanel, { word: "faith", layout: "sheet", onClose: () => {} }));
+    expect(html.indexOf("Looking up faith…")).toBeGreaterThan(-1);
+    expect(html.indexOf("Looking up faith…")).toBeLessThan(html.indexOf(">Study helps<"));
+    expect(html.indexOf(">Study helps<")).toBeLessThan(html.indexOf(">Hebrew and Greek<"));
+    expect(html).not.toContain(">English meanings<");
+    expect(html).not.toContain("data-tone");
+  });
+
+  test("leads with one meaning and keeps every other one", () => {
+    const { lead, rest } = splitLeadMeaning(results([entry("1"), entry("2")], [history]));
+    expect(lead).toMatchObject({ kind: "definition", entry: { id: "1" } });
+    expect(rest.dictionaryGroups[0].rows.map((row) => row.id)).toEqual(["2"]);
+    expect(rest.etymologyItems).toEqual([history]);
+    expect(rest.status).toBe("found");
+  });
+
+  test("leads with a word history when no dictionary has the word", () => {
+    const { lead, rest } = splitLeadMeaning(results([], [history]));
+    expect(lead).toEqual({ kind: "history", item: history });
+    expect(rest.status).toBe("empty");
   });
 });
 

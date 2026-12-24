@@ -150,5 +150,7 @@ export function useHeldSelection<T>({ menuRef, contains, read, same }: Options<T
     native?.addRange(range);
   }, []);
 
-  return { selection, clear, restore };
+  const heldRange = useCallback(() => heldRef.current?.cloneRange() ?? null, []);
+
+  return { selection, clear, restore, heldRange };
 }
