@@ -98,6 +98,26 @@ function pad(box, by, viewport) {
 /** Each shot opens its page, does what a reader would, and returns the area to keep. */
 const SHOTS = [
   {
+    name: "2.32.0-phone-explore",
+    viewport: { width: 390, height: 844 },
+    keepPointer: true,
+    context: { isMobile: true, hasTouch: true },
+    async run(page, viewport) {
+      await open(page, "/browse/bookofmormon/1nephi/1");
+      const point = await wordPoint(page, page.locator(".reader-verse").first(), "afflictions");
+      const touch = await page.context().newCDPSession(page);
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      await page.waitForTimeout(900);
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.getByRole("button", { name: /^Explore/ }).first().tap();
+      const sheet = page.getByRole("dialog", { name: "Explore afflictions" });
+      await sheet.getByRole("button", { name: "Add to note" }).first().waitFor();
+      await sheet.getByText("Loading", { exact: true }).waitFor({ state: "detached" });
+      await page.waitForTimeout(600);
+      return { x: 0, y: 0, width: viewport.width, height: viewport.height };
+    },
+  },
+  {
     name: "2.31.1-guide-context",
     viewport: { width: 1120, height: 1280 },
     async run(page, viewport) {
@@ -760,7 +780,7 @@ const converter = await (await browser.newContext()).newPage();
 mkdirSync(OUT, { recursive: true });
 let failed = 0;
 for (const shot of SHOTS.filter((item) => !ONLY.length || ONLY.includes(item.name))) {
-  const context = await browser.newContext({ viewport: shot.viewport, deviceScaleFactor: 2, colorScheme: "light", reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: shot.viewport, deviceScaleFactor: 2, colorScheme: "light", reducedMotion: "reduce", ...shot.context });
   const page = await context.newPage();
   try {
     const clip = await shot.run(page, shot.viewport);

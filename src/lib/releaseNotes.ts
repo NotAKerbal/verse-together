@@ -43,6 +43,29 @@ export const UNRELEASED_TITLE = "Upcoming changes";
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2.32.0",
+    date: "2026-12-24",
+    title: "Explore beside the verse on phones",
+    items: [
+      {
+        kind: "improved",
+        text: "On phones, Explore now opens in a sheet with the word’s meaning first, so you can keep reading the verse above it. Drag the sheet up for more room.",
+        screenshot: {
+          src: "/release-notes/2.32.0-phone-explore.webp",
+          width: 780,
+          height: 1688,
+          alt: "1 Nephi 1 on a phone with the word afflictions highlighted, and its meaning in a sheet over the lower half of the screen.",
+          caption: "Select a word and choose Explore to read its meaning beneath the verse.",
+        },
+      },
+      {
+        kind: "improved",
+        text: "In Come, Follow Me guides, the lesson banner now appears only on Overview. Chapters and other sections open just below the navigation bar.",
+      },
+    ],
+    commits: ["424ac75a", "fe3b85b6", "41a898b5", "e9512b64", "da306d93"],
+  },
+  {
     version: "2.31.1",
     date: "2026-12-14",
     title: "A lighter look for study guide context",
@@ -59,6 +82,7 @@ export const RELEASES: readonly Release[] = [
         },
       },
     ],
+    masterCommit: "8104ba9e",
     commits: ["f2e3f779"],
   },
   {

@@ -45,4 +45,5 @@ export const RELEASE_NOTE_IMAGES: Record<string, number> = {
   "/release-notes/2.31.0-guide-chapter.webp": require("../../../../public/release-notes/2.31.0-guide-chapter.webp"),
   "/release-notes/2.31.0-guide-overview.webp": require("../../../../public/release-notes/2.31.0-guide-overview.webp"),
   "/release-notes/2.31.1-guide-context.webp": require("../../../../public/release-notes/2.31.1-guide-context.webp"),
+  "/release-notes/2.32.0-phone-explore.webp": require("../../../../public/release-notes/2.32.0-phone-explore.webp"),
 };
