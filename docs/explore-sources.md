@@ -2,6 +2,14 @@
 
 Explore shows the word or passage a reader selects in several sources. This covers where each one comes from.
 
+## Layout
+
+On desktop, Explore is a sidebar of three closed sections. Below 64rem wide, the reader, lessons and chapter guides
+open it as a bottom sheet (`src/components/ExploreSheet.tsx`) that keeps the selected word visible above it. The sheet
+starts with the first English meaning; further meanings, study helps, and Hebrew and Greek are rows below. When no
+dictionary has the word, the first source with a result opens instead. Dragging the handle, or tapping it, switches
+between half and full height; dragging down from half height, tapping the page beside or above it, or Escape closes it.
+
 ## Dictionary providers
 
 The in-app dictionary uses public APIs via `src/app/api/tools/dictionary/route.ts`:

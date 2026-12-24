@@ -5,18 +5,22 @@ import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { VerseActionAnchorRect } from "@/components/VerseActionBar";
+import { BELOW_LG_QUERY } from "@/features/notes/useBelowLg";
 import { extractSingleSelectedWord } from "@/lib/selectedWord";
 import { positionSelectionPopover } from "@/lib/selectionPopover";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import type { WordStudyContext } from "@/lib/wordStudySources";
 import { useHeldSelection } from "./useHeldSelection";
 import styles from "./wordExplore.module.css";
 
+const ExploreSheet = dynamic(() => import("@/components/ExploreSheet"));
 const WordStudyPanel = dynamic(() => import("@/components/WordStudyPanel"));
-type OpenExplore = (word: string, context?: WordStudyContext | null) => void;
+type ActiveWord = { word: string; range: Range | null; context?: WordStudyContext | null };
+type OpenExplore = (active: ActiveWord) => void;
 const ExploreContext = createContext<OpenExplore | null>(null);
 
 /** Adds Explore to an existing selection menu without changing its annotation behavior. */
-export function useSelectionExplore(text: string, clear: () => void, context?: WordStudyContext | null) {
+export function useSelectionExplore(text: string, clear: () => void, heldRange: () => Range | null, context?: WordStudyContext | null) {
   const open = useContext(ExploreContext);
   const word = extractSingleSelectedWord(text);
   return {
@@ -24,8 +28,9 @@ export function useSelectionExplore(text: string, clear: () => void, context?: W
     showExplore: !!word && !!open,
     onExplore: () => {
       if (!word || !open) return;
+      const range = heldRange();
       clear();
-      open(word, context);
+      open({ word, range, context });
     },
   };
 }
@@ -53,7 +58,7 @@ function PageSelection({ root, open }: { root: RefObject<HTMLDivElement | null>;
     const { top, left, right, bottom, width, height } = rect;
     return { word, text, anchor: { top, left, right, bottom, width, height } };
   }, []);
-  const { selection, clear } = useHeldSelection({ menuRef, contains, read, same: sameSelection });
+  const { selection, clear, heldRange } = useHeldSelection({ menuRef, contains, read, same: sameSelection });
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!menu || !selection) return;
@@ -66,7 +71,7 @@ function PageSelection({ root, open }: { root: RefObject<HTMLDivElement | null>;
   if (!selection) return null;
   return createPortal(
     <div ref={menuRef} data-selection-popover="true" className={styles.selection} role="group" aria-label="Selection actions">
-      <button type="button" onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onClick={() => { clear(); open(selection.word); }}>
+      <button type="button" onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onClick={() => { const range = heldRange(); clear(); open({ word: selection.word, range }); }}>
         Explore “{selection.word}”
       </button>
       <CopySelection key={selection.text} text={selection.text} />
@@ -140,13 +145,19 @@ function ExploreSidebar({ word, context, onClose, root }: { word: string; contex
 
 function ExplorePage({ children }: { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState<{ word: string; context?: WordStudyContext | null } | null>(null);
-  const open = useCallback<OpenExplore>((word, context) => setActive({ word, context }), []);
+  const [active, setActive] = useState<ActiveWord | null>(null);
+  const open = useCallback<OpenExplore>((next) => setActive(next), []);
+  const phoneLayout = useMediaQuery(BELOW_LG_QUERY);
   const close = useCallback(() => setActive(null), []);
   return (
     <ExploreContext.Provider value={open}>
       <div ref={root} className={styles.root} data-exploring={active ? "true" : undefined}>{children}</div>
-      {active ? <ExploreSidebar word={active.word} context={active.context} onClose={close} root={root} /> : null}
+      {active && phoneLayout ? (
+        <ExploreSheet word={active.word} anchor={active.range?.getBoundingClientRect() ?? null} highlight={active.range} onClose={close}>
+          <WordStudyPanel layout="sheet" word={active.word} title="Explore" context={active.context} onClose={close} />
+        </ExploreSheet>
+      ) : null}
+      {active && !phoneLayout ? <ExploreSidebar word={active.word} context={active.context} onClose={close} root={root} /> : null}
       <PageSelection root={root} open={open} />
     </ExploreContext.Provider>
   );

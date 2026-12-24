@@ -379,8 +379,8 @@ function GuideSelectionMenu({
     },
     [roots]
   );
-  const { selection, clear } = useHeldSelection({ menuRef, contains, read, same: sameGuideSelection }, guide);
-  const explore = useSelectionExplore(selection?.text ?? "", clear, null);
+  const { selection, clear, heldRange } = useHeldSelection({ menuRef, contains, read, same: sameGuideSelection }, guide);
+  const explore = useSelectionExplore(selection?.text ?? "", clear, heldRange, null);
 
   const placed = useSyncExternalStore(painted.subscribe, painted.get, () => NOTHING_PAINTED);
   const described = selection?.described.ok ? selection.described : null;

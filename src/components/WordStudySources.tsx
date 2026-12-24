@@ -2,7 +2,7 @@
 
 import { useFaithTradition } from "@/lib/useFaithTradition";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   STUDY_HELP_GUIDES,
   findStudyHelpMatches,
@@ -27,7 +27,7 @@ import {
 import { lookupStatus, sectionStatus, visibleSources, type SourceStatus } from "@/lib/exploreSources";
 import { StudyHelpArticle } from "@/components/StudyHelpArticle";
 import { LexiconResults } from "@/components/LexiconResults";
-import { ExploreNotice, ExploreRow, ExploreRows, ExploreSection, GlyphText, plural, type ExploreDisclosure } from "@/components/ExploreSection";
+import { ExploreLayoutContext, ExploreNotice, ExploreRow, ExploreRows, ExploreSection, GlyphText, plural, type ExploreDisclosure } from "@/components/ExploreSection";
 import { useSharedResource, type ResourceState } from "@/components/useSharedResource";
 import {
   ExternalIcon,
@@ -359,6 +359,7 @@ function LanguagesDetails({ term, interlinear, languages }: { term: string; inte
 
 export function BiblicalLanguagesSection({ lexicons, disclosure }: { lexicons: BiblicalLanguages; disclosure: ExploreDisclosure }) {
   const { term, interlinear } = lexicons;
+  const { plain } = useContext(ExploreLayoutContext);
   if (lexicons.status === "empty") return null;
   const offered = visibleSources(lexicons.languages);
   const matchCount = offered.reduce((total, { state }) => total + (state.status === "ready" ? state.data.matches.length : 0), 0);
@@ -371,7 +372,7 @@ export function BiblicalLanguagesSection({ lexicons, disclosure }: { lexicons: B
     <ExploreSection
       tone="blue"
       icon={<GlyphText>αא</GlyphText>}
-      title="Biblical languages"
+      title={plain ? "Hebrew and Greek" : "Biblical languages"}
       summary={summary}
       status={lexicons.status}
       count={matchCount ? plural(matchCount, "match", "matches") : null}

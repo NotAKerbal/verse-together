@@ -37,6 +37,17 @@ export type ExploreOpenAction = { type: "toggleSection"; section: ExploreSection
 
 export const EXPLORE_COLLAPSED: ExploreOpenState = { section: null, row: null };
 
+export function firstExploreOpen({ english, helps, languages, firstHelp }: {
+  english: SourceStatus;
+  helps: SourceStatus;
+  languages: SourceStatus;
+  firstHelp: string | null;
+}): ExploreOpenState {
+  if (english !== "empty" || helps === "loading") return EXPLORE_COLLAPSED;
+  if (helps === "found") return { section: "helps", row: firstHelp };
+  return languages === "found" ? { section: "languages", row: null } : EXPLORE_COLLAPSED;
+}
+
 export function nextExploreOpen(state: ExploreOpenState, action: ExploreOpenAction): ExploreOpenState {
   if (action.type === "toggleSection") {
     return state.section === action.section ? EXPLORE_COLLAPSED : { section: action.section, row: null };

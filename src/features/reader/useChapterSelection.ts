@@ -512,6 +512,20 @@ export function useChapterSelection({
   useEffect(() => watchSelectionGesture(setIsSelectionGestureActive), []);
 
   useEffect(() => {
+    if (!overlayOpen || !customMobileSelectionEnabled) return;
+    function remeasureWordRange() {
+      if (customWordRangeRef.current) applyCustomWordRange(customWordRangeRef.current);
+    }
+    const layout = new ResizeObserver(remeasureWordRange);
+    layout.observe(document.body);
+    window.addEventListener("scroll", remeasureWordRange, { passive: true });
+    return () => {
+      layout.disconnect();
+      window.removeEventListener("scroll", remeasureWordRange);
+    };
+  }, [overlayOpen, customMobileSelectionEnabled, applyCustomWordRange]);
+
+  useEffect(() => {
     function finishVersePress(event: PointerEvent) {
       const pressBeganInVerses = pressBeganInVersesRef.current;
       pressBeganInVersesRef.current = false;

@@ -22,6 +22,7 @@ import {
   READER_HEADER_BUTTON_CLASS,
   chapterLogOptions,
 } from "./ChapterReaderChrome";
+import ExploreSheet from "./ExploreSheet";
 import WordStudyPanel from "./WordStudyPanel";
 import ChapterDesktopNav from "./ChapterDesktopNav";
 import type { Footnote } from "@/lib/openscripture";
@@ -575,6 +576,8 @@ export default function ChapterReader({
     swipe.onTouchCancel(e);
   }
 
+  const closeExplorer = useCallback(() => setOpenExplorer(false), []);
+
   function onOpenExplore() {
     if (!canExploreWord) return;
     dismissCurrentSelection();
@@ -688,7 +691,7 @@ export default function ChapterReader({
                 onClose={() => setOpenResources(false)}
               />
             ) : null}
-            {openExplorer && canExploreWord ? (
+            {!phoneLayout && openExplorer && canExploreWord ? (
               <WordStudyPanel
                 word={singleSelectedWord}
                 panelId="word-study-panel-desktop"
@@ -1106,21 +1109,17 @@ export default function ChapterReader({
           </div>
         ) : null}
 
-        {openExplorer && canExploreWord ? (
-          <div className="lg:hidden">
-            <div className="fixed inset-0 z-50">
-              <button aria-label="Close" onClick={() => setOpenExplorer(false)} className="absolute inset-0 bg-black/30" />
-              <div className="absolute inset-0 overflow-hidden bg-background px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4">
-                <WordStudyPanel
-                  word={singleSelectedWord}
-                  panelId="word-study-panel-mobile"
-                  context={wordStudyContext}
-                  title="Explore Word"
-                  onClose={() => setOpenExplorer(false)}
-                />
-              </div>
-            </div>
-          </div>
+        {phoneLayout && openExplorer && canExploreWord ? (
+          <ExploreSheet word={singleSelectedWord} anchor={selectionPopoverAnchor} onClose={closeExplorer}>
+            <WordStudyPanel
+              layout="sheet"
+              word={singleSelectedWord}
+              panelId="word-study-panel-mobile"
+              context={wordStudyContext}
+              title="Explore Word"
+              onClose={closeExplorer}
+            />
+          </ExploreSheet>
         ) : null}
 
         <div className={overlayOpen ? "hidden lg:contents" : "contents"}>

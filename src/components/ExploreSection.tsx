@@ -13,6 +13,9 @@ export type ExploreDisclosure = {
   onToggleRow: (row: string) => void;
 };
 
+type ExploreLayout = { plain: boolean; onAdded?: () => void };
+export const ExploreLayoutContext = createContext<ExploreLayout>({ plain: false });
+
 type Rows = { openRow: string | null; onToggleRow: (row: string) => void };
 const RowsContext = createContext<Rows>({ openRow: null, onToggleRow: () => {} });
 
@@ -60,12 +63,13 @@ export function ExploreSection({ tone, icon, title, summary, status, count, disc
   children: ReactNode;
 }) {
   const { open, openRow, onToggle, onToggleRow } = disclosure;
+  const { plain } = useContext(ExploreLayoutContext);
   const id = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   // Escape closes the open result, then the section, leaving focus on the control that reopens it.
   function onKeyDown(event: KeyboardEvent<HTMLLIElement>) {
-    if (event.key !== "Escape" || !open) return;
+    if (event.key !== "Escape" || !open || plain) return;
     event.stopPropagation();
     const row = event.currentTarget.querySelector<HTMLButtonElement>('[data-explore-row][aria-expanded="true"]');
     if (openRow && row) {
@@ -78,7 +82,7 @@ export function ExploreSection({ tone, icon, title, summary, status, count, disc
   }
 
   return (
-    <li className="explore-card" data-tone={tone} data-open={open || undefined} onKeyDown={onKeyDown}>
+    <li className="explore-card" data-tone={plain ? undefined : tone} data-plain={plain || undefined} data-open={open || undefined} onKeyDown={onKeyDown}>
       <h4>
         <button
           ref={buttonRef}
@@ -87,20 +91,24 @@ export function ExploreSection({ tone, icon, title, summary, status, count, disc
           aria-expanded={open}
           aria-controls={`${id}-panel`}
           onClick={onToggle}
-          className="grid min-h-16 w-full grid-cols-[2.25rem_minmax(0,1fr)_auto_1.125rem] items-center gap-3 rounded-[13px] px-3.5 py-3 text-left transition-colors hover:bg-[color:var(--explore-tint-hover)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--foreground)] motion-reduce:transition-none @max-xs:grid-cols-[2rem_minmax(0,1fr)_auto_1.125rem] @max-xs:gap-2.5 @max-xs:px-3"
+          className={`grid w-full items-center text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--foreground)] motion-reduce:transition-none ${
+            plain
+              ? "min-h-12 grid-cols-[minmax(0,1fr)_auto_1.125rem] gap-3 rounded-[10px]"
+              : "min-h-16 grid-cols-[2.25rem_minmax(0,1fr)_auto_1.125rem] gap-3 rounded-[13px] px-3.5 py-3 hover:bg-[color:var(--explore-tint-hover)] @max-xs:grid-cols-[2rem_minmax(0,1fr)_auto_1.125rem] @max-xs:gap-2.5 @max-xs:px-3"
+          }`}
         >
-          <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-[color:var(--explore-accent-soft)] text-[color:var(--explore-accent)] @max-xs:size-8">
+          {plain ? null : <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-[color:var(--explore-accent-soft)] text-[color:var(--explore-accent)] @max-xs:size-8">
             {icon}
-          </span>
+          </span>}
           <span className="min-w-0">
-            <span className="block font-serif text-lg leading-tight">{title}</span>
-            <span className="mt-0.5 block break-words text-xs leading-snug text-[color:var(--foreground-muted)]">{summary}</span>
+            <span className={plain ? "block text-[0.9375rem] font-semibold" : "block font-serif text-lg leading-tight"}>{title}</span>
+            {plain ? null : <span className="mt-0.5 block break-words text-xs leading-snug text-[color:var(--foreground-muted)]">{summary}</span>}
           </span>
-          <HeaderStatus status={status} count={count} />
+          {plain && status === "found" ? <span /> : <HeaderStatus status={status} count={count} />}
           <Chevron className={open ? "rotate-180" : ""} />
         </button>
       </h4>
-      <div id={`${id}-panel`} role="region" aria-labelledby={`${id}-button`} hidden={!open} className="explore-reveal px-2 pb-2">
+      <div id={`${id}-panel`} role="region" aria-labelledby={`${id}-button`} hidden={!open} className={plain ? "explore-reveal -mx-2.5 pb-2" : "explore-reveal px-2 pb-2"}>
         {open ? <RowsContext.Provider value={{ openRow, onToggleRow }}>{children}</RowsContext.Provider> : null}
       </div>
     </li>
