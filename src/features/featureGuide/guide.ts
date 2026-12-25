@@ -62,7 +62,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
             },
         ],
         notes: [
-            "On a computer, the Left and Right arrow keys move to the previous and next chapter, and a Next chapter link waits at the end of each chapter.",
+            "On a computer, the Left and Right arrow keys move to the previous and next chapter, and a Next chapter link waits at the end of each chapter. On a phone, swipe or use the links at the end.",
         ],
         cover: { clip: "browse-library", center: [0.74, 0.1], zoom: 2.6 },
         tryIt: { href: "/browse", label: "Open the library" },
@@ -116,7 +116,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
                 id: "reading-simple-mode",
                 title: "Read in simple mode",
                 steps: [
-                    "Choose the arrow beside Verse Together at the top of the page to turn simple mode on. On a phone, choose the eye in the reader's top bar.",
+                    "Choose the arrow beside Verse Together at the top of the page to turn simple mode on. On a phone, open the gear in the reader and turn on Simple mode.",
                     "Navigation and toolbars step aside, and the text stays where it was.",
                     "Select text to highlight, underline, note or explore it, just as before.",
                     "Choose the arrow again, or Exit simple mode on a phone, to bring everything back.",
@@ -256,7 +256,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
                 outdated: true,
                 title: "Highlight a phrase",
                 steps: [
-                    "Drag across the words you want, in any verse.",
+                    "Drag across the words you want, in any verse. On a phone, tap a verse, or press and hold a word and drag.",
                     "In the menu that opens, choose a color in the top row.",
                     "Just those words are highlighted.",
                 ],
@@ -322,7 +322,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
                 outdated: true,
                 title: "Explore a word's study helps",
                 steps: [
-                    "Double-click a word (or select a few) and choose Explore.",
+                    "Double-click a word and choose Explore. On a phone, tap the verse, tap the word, then choose Explore.",
                     "Open Study helps, then an entry such as the Bible Dictionary.",
                     "Read more opens the full entry; Read at source opens it on churchofjesuschrist.org.",
                 ],

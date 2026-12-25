@@ -90,7 +90,10 @@ describe("the header's arrow turns simple mode on and off", () => {
     expect(collapse?.body).toMatch(/grid-template-columns:\s*0fr/);
     const pillHidden = rules.find((rule) => rule.selector === ".simple-exit-pill" && rule.media === "@media (min-width: 640px)");
     expect(pillHidden?.body).toMatch(/display:\s*none/);
-    const eyeHidden = rules.find((rule) => rule.selector === ".reader-toolbar-simple-toggle");
-    expect(eyeHidden?.media).toBe("@media (min-width: 640px)");
+    const settingsSwitch = rules.filter((rule) => rule.selector === ".reader-settings-simple-mode");
+    expect(settingsSwitch.map((rule) => [rule.media, rule.body.match(/display:\s*(\w+)/)?.[1]])).toEqual([
+      [null, "none"],
+      [PHONE_MEDIA, "flex"],
+    ]);
   });
 });

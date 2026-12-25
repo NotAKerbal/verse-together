@@ -1,8 +1,9 @@
 "use client";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBook } from "@fortawesome/free-solid-svg-icons";
+import { faBook, faPencil } from "@fortawesome/free-solid-svg-icons";
 import { useInsightBuilder } from "@/features/insights/InsightBuilderProvider";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { withLiveHref } from "./entryDraft";
 import type { NoteSource } from "./journal";
 import { useBelowLg } from "./useBelowLg";
@@ -22,6 +23,7 @@ export default function JournalLogButton({
 }) {
   const { loading } = useConvexSignedIn();
   const belowLg = useBelowLg();
+  const belowSm = useMediaQuery("(max-width: 639.98px)");
   const { isPanelOpen, isSheetOpen, openLog, setSheetOpen, closeBuilder } = useInsightBuilder();
   const expanded = belowLg ? isSheetOpen : isPanelOpen;
 
@@ -42,7 +44,7 @@ export default function JournalLogButton({
       title="Log reading or add a note"
       className={className}
     >
-      <FontAwesomeIcon icon={faBook} className="h-3 w-3" aria-hidden="true" />
+      <FontAwesomeIcon icon={belowSm ? faPencil : faBook} className="h-3 w-3" aria-hidden="true" />
       <span className={labelClassName}>Log</span>
     </button>
   );

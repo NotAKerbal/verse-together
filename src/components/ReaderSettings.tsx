@@ -6,6 +6,7 @@ import Link from "next/link";
 import type { ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useId, useRef } from "react";
 import type { ReaderPreferences } from "@/lib/preferences";
+import { useSimpleMode } from "@/lib/simpleMode";
 import ReaderAppearanceControls, { ComparisonViewControl } from "./ReaderAppearanceControls";
 
 type Props = {
@@ -28,6 +29,8 @@ export default function ReaderSettings({
   anchorRef,
 }: Props) {
   const titleId = useId();
+  const simpleModeId = useId();
+  const [simpleMode, setSimpleMode] = useSimpleMode();
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   const closeAndRestoreFocus = useCallback(() => {
@@ -86,6 +89,23 @@ export default function ReaderSettings({
           </div>
 
           <ReaderAppearanceControls prefs={prefs} onChange={onChange} showComparisonView={false} />
+
+          <div className="reader-settings-simple-mode">
+            <span id={simpleModeId} className="text-xs font-medium tracking-wide text-foreground/80">Simple mode</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={simpleMode}
+              aria-labelledby={simpleModeId}
+              className="marker-switch"
+              onClick={() => {
+                onClose();
+                setSimpleMode(!simpleMode);
+              }}
+            >
+              <span className="marker-switch-knob" aria-hidden="true" />
+            </button>
+          </div>
 
           {translationControls ? (
             <section className="space-y-3 border-t border-[color:var(--surface-border)] pt-3">

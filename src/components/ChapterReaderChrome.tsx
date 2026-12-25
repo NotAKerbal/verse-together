@@ -1,6 +1,6 @@
 "use client";
 
-import { faChevronDown, faEye, faEyeSlash, faGear } from "@fortawesome/free-solid-svg-icons";
+import { faChevronDown, faGear } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Children, Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -18,7 +18,6 @@ import {
   type ReaderChapterRegistration,
 } from "@/features/insights/PageSourceContext";
 import type { ChapterChrome } from "@/lib/browseRoutes";
-import { useSimpleMode } from "@/lib/simpleMode";
 
 /** A control in the chapter header's pill (see `.reader-toolbar` in globals.css). */
 export const READER_HEADER_BUTTON_CLASS = "reader-toolbar-button";
@@ -67,12 +66,6 @@ function useRegisterReaderChapter(readerChapter: ReaderChapter) {
   }, [readerChapter, registerReaderChapter]);
 }
 
-/**
- * The chapter's header: search, where the chapter sits, Log, simple mode and reader settings, in a pill matching the
- * floating navigation's. On wide screens it is drawn in the app header, to the right of the navigation (see
- * ReaderHeaderSlot); narrower screens keep it at the top of the page. The loaded reader and the page shown while a
- * chapter opens (ChapterReaderShell) both draw it here, and only one of them holds the app header at a time.
- */
 export function ChapterHeader({
   volume,
   book,
@@ -85,7 +78,6 @@ export function ChapterHeader({
   atTop = true,
   children,
 }: ChapterHeaderProps) {
-  const [simpleMode, setSimpleMode] = useSimpleMode();
   const covered = usePageCoveredByChapterNavigation();
   const dock = useReaderHeaderDock(!covered);
   const crumbs = useMemo(() => headerCrumbs(breadcrumbs, volume, book), [breadcrumbs, volume, book]);
@@ -137,16 +129,6 @@ export function ChapterHeader({
           className={`${READER_HEADER_BUTTON_CLASS} reader-toolbar-log`}
           labelClassName="reader-toolbar-log-label"
         />
-        <button
-          type="button"
-          aria-label={simpleMode ? "Turn simple mode off" : "Turn simple mode on"}
-          title={simpleMode ? "Turn simple mode off" : "Turn simple mode on"}
-          aria-pressed={simpleMode}
-          onClick={() => setSimpleMode(!simpleMode)}
-          className={`${READER_HEADER_BUTTON_CLASS} reader-toolbar-simple-toggle`}
-        >
-          <FontAwesomeIcon icon={simpleMode ? faEyeSlash : faEye} aria-hidden="true" className="h-4 w-4" />
-        </button>
         {settings ?? (
           <button type="button" aria-label="Reader settings" title="Reader settings" disabled className={READER_HEADER_BUTTON_CLASS}>
             <FontAwesomeIcon icon={faGear} aria-hidden="true" className="h-4 w-4" />
@@ -257,10 +239,9 @@ export function ChapterTitle({ reference }: { reference: string }) {
   return <h1 className="reader-chapter-title">{reference}</h1>;
 }
 
-/** Previous/Next chapter links, shown in simple mode. */
-export function ChapterSimpleNav({ prevHref, nextHref }: { prevHref?: string; nextHref?: string }) {
+export function ChapterEndNav({ prevHref, nextHref }: { prevHref?: string; nextHref?: string }) {
   return (
-    <nav className="simple-only reader-simple-nav" aria-label="Chapter navigation">
+    <nav className="reader-end-nav" aria-label="Chapter navigation">
       {prevHref ? <ChapterLink href={prevHref}>&larr; Previous</ChapterLink> : <span />}
       {nextHref ? <ChapterLink href={nextHref}>Next &rarr;</ChapterLink> : <span />}
     </nav>
@@ -299,7 +280,7 @@ export function ChapterReaderShell({ chrome }: { chrome: ChapterChrome }) {
           />
           <ChapterTitle reference={chrome.reference} />
           <ChapterTextPending reference={chrome.reference} />
-          <ChapterSimpleNav prevHref={chrome.prevHref} nextHref={chrome.nextHref} />
+          <ChapterEndNav prevHref={chrome.prevHref} nextHref={chrome.nextHref} />
         </div>
       </section>
     </article>

@@ -160,7 +160,7 @@ describe("reader appearance", () => {
     expect(html).toContain("Comparison view");
   });
 
-  test("the reader menu drops simple mode, closes explicitly, and offers comparison view only while comparing", () => {
+  test("the reader menu keeps simple mode to its phone-only row, closes explicitly, and offers comparison view only while comparing", () => {
     const render = (showComparisonView: boolean) => renderToStaticMarkup(
       createElement(ReaderSettings, {
         open: true,
@@ -174,8 +174,8 @@ describe("reader appearance", () => {
     const html = render(false);
     expect(html).toMatch(/role="dialog" aria-labelledby="([^"]+)"[\s\S]*<h2 id="\1"[^>]*>Reading appearance</);
     expect(html).toContain('aria-label="Close reading appearance"');
-    expect(html).not.toContain("Simple mode");
-    expect(html).not.toContain('role="switch"');
+    expect(html).toMatch(/<div class="reader-settings-simple-mode"><span id="([^"]+)"[^>]*>Simple mode<\/span><button[^>]*role="switch"[^>]*aria-labelledby="\1"/);
+    expect(html.match(/role="switch"/g)).toHaveLength(1);
     expect(html).not.toContain("Translations");
     expect(html).not.toContain("Comparison view");
     expect(html).toContain("Your Bibles");

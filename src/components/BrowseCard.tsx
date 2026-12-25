@@ -56,7 +56,7 @@ export default function BrowseCard({ href, eyebrow, title, description, image, b
           <span className="browse-card-text text-[0.68rem] font-bold uppercase tracking-[0.1em] text-[color:var(--foreground-muted)]">
             {eyebrow}
           </span>
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-[color:var(--surface-border)] bg-[color:var(--surface-card)] text-[color:var(--foreground)] transition-transform duration-150 group-hover:translate-x-0.5">
+          <span className="browse-card-chevron inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-[color:var(--surface-border)] bg-[color:var(--surface-card)] text-[color:var(--foreground)] transition-transform duration-150 group-hover:translate-x-0.5">
             <BrowseChevronIcon />
           </span>
         </div>
