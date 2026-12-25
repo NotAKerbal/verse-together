@@ -24,9 +24,11 @@ function setTradition(value: FaithTradition): boolean {
   window.dispatchEvent(new Event(CHANGE_EVENT));
   return true;
 }
+const subscribeToHydration = () => () => {};
 export function useFaithTradition() {
   // Render the shared Bible experience until this device’s preference is known.
   // This prevents excluded material flashing on screen during hydration.
   const tradition = useSyncExternalStore(subscribe, snapshot, () => "other" as const);
-  return { tradition, showLdsContent: tradition === "latter-day-saint", setTradition };
+  const known = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  return { tradition, known, showLdsContent: tradition === "latter-day-saint", setTradition };
 }

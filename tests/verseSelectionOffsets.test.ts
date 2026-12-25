@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { scriptureSourceOffsets, selectedVersePassages } from "../src/lib/verseSelection";
+import { scriptureSourceOffsets, selectedVersePassages, wordAtTextPoint } from "../src/lib/verseSelection";
 
 test("CFM typographic dashes map to canonical scripture offsets in both directions", () => {
   const offsets = scriptureSourceOffsets("A--B--C", "A—B—C");
@@ -35,4 +35,20 @@ test("contiguous note quotations separate verses with a blank line, without cros
     { verseStart: 5, verseEnd: 5, text: "new" },
   ]);
   expect(selectedVersePassages([])).toEqual([]);
+});
+
+test("a word split by a mark is found whole from any of its pieces", () => {
+  const nodes = ["In the ", "beg", "inning", " was"].map((data) => ({ data, length: data.length }) as Text);
+  const word = { start: { node: nodes[1], offset: 0 }, end: { node: nodes[2], offset: 6 } };
+  expect(wordAtTextPoint(nodes, nodes[1], 1)).toEqual(word);
+  expect(wordAtTextPoint(nodes, nodes[2], 4)).toEqual(word);
+  expect(wordAtTextPoint(nodes, nodes[1], 3)).toEqual(word);
+});
+
+test("a point beside a word finds it, and one among spaces finds nothing", () => {
+  const nodes = ["God;  ", " and"].map((data) => ({ data, length: data.length }) as Text);
+  expect(wordAtTextPoint(nodes, nodes[0], 3)).toEqual({ start: { node: nodes[0], offset: 0 }, end: { node: nodes[0], offset: 3 } });
+  expect(wordAtTextPoint(nodes, nodes[1], 4)).toEqual({ start: { node: nodes[1], offset: 1 }, end: { node: nodes[1], offset: 4 } });
+  expect(wordAtTextPoint(nodes, nodes[0], 5)).toBeNull();
+  expect(wordAtTextPoint([], nodes[0], 0)).toBeNull();
 });

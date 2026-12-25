@@ -16,7 +16,7 @@ function HiddenPageTitle({ pathname }: { pathname: string }) {
 }
 
 export default function AppMain({ children }: PropsWithChildren) {
-  const { showLdsContent } = useFaithTradition();
+  const { showLdsContent, known } = useFaithTradition();
   const pathname = usePathname();
   // Notes starts higher, and on desktop fits its calendar and note to the window, so entries show sooner.
   const notesRoute = pathname === "/notes" || pathname.startsWith("/notes/");
@@ -29,7 +29,7 @@ export default function AppMain({ children }: PropsWithChildren) {
         resourceManagerRoute ? "sm:h-screen sm:overflow-hidden sm:pb-3" : ""
       }`}
     >
-      {!showLdsContent && isLdsContentPath(pathname) ? (
+      {!showLdsContent && isLdsContentPath(pathname) ? known ? (
         <section className="page-shell panel-card rounded-xl p-6">
           <HiddenPageTitle pathname={pathname} />
           <h1 className="text-xl font-semibold">Content hidden by your faith tradition</h1>
@@ -37,7 +37,7 @@ export default function AppMain({ children }: PropsWithChildren) {
           <div className="mt-4 flex gap-4"><Link href="/browse" className="underline">Browse the Bible</Link>
             <Link href="/account#reading" className="underline">Settings</Link></div>
         </section>
-      ) : children}
+      ) : <HiddenPageTitle pathname={pathname} /> : children}
     </main>
   );
 }

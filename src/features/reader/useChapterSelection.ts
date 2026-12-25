@@ -5,7 +5,14 @@ import type { PointerEvent as ReactPointerEvent, RefObject, TouchEvent as ReactT
 import type { VerseActionAnchorRect } from "@/components/VerseActionBar";
 import { suppressNativeSelectionMenu, watchSelectionGesture } from "@/lib/selectionGesture";
 import { selectionAnchorRect } from "@/lib/selectionPopover";
-import { restoreVerseRange, scriptureClientRects, selectedVerseRanges } from "@/lib/verseSelection";
+import {
+  restoreVerseRange,
+  scriptureClientRects,
+  scriptureTextNodes,
+  selectedVerseRanges,
+  textPointAt,
+  wordAtTextPoint,
+} from "@/lib/verseSelection";
 import type { VerseTextRange } from "../../../convex/annotationRules";
 
 export type SelectedVerse = { verse: number; text: string };
@@ -34,6 +41,9 @@ type HandleKind = "start" | "end";
 
 const MOBILE_SELECTION_EDGE_SCROLL_ZONE = 56;
 const MOBILE_SELECTION_EDGE_SCROLL_STEP = 18;
+const TAP_AFTER_SCROLL_DELAY = 150;
+const SELECTION_LINE_GAP = 8;
+const TAP_MOVE_TOLERANCE = 5;
 
 export function extractFirstWord(value: string): string {
   const match = value.match(/[A-Za-z][A-Za-z'\-]*/);
@@ -162,32 +172,9 @@ function getWordSelectionFromPoint(x: number, y: number, container: HTMLOListEle
   if (!point || point.node.nodeType !== Node.TEXT_NODE) return null;
 
   const textNode = point.node as Text;
-  const text = textNode.data;
-  if (!text.trim()) return null;
-
-  const isWordChar = (value: string) => /[A-Za-z0-9'\-]/.test(value);
-  let index = Math.max(0, Math.min(point.offset, text.length));
-  if (index >= text.length) index = text.length - 1;
-
-  if (!isWordChar(text.charAt(index))) {
-    if (index > 0 && isWordChar(text.charAt(index - 1))) {
-      index -= 1;
-    } else if (index + 1 < text.length && isWordChar(text.charAt(index + 1))) {
-      index += 1;
-    } else {
-      return null;
-    }
-  }
-
-  let start = index;
-  let end = index;
-  while (start > 0 && isWordChar(text.charAt(start - 1))) start -= 1;
-  while (end + 1 < text.length && isWordChar(text.charAt(end + 1))) end += 1;
-
-  return {
-    start: { node: textNode, offset: start },
-    end: { node: textNode, offset: end + 1 },
-  };
+  if (textNode.parentElement?.closest("[data-verse-ignore]")) return null;
+  const verseText = textNode.parentElement?.closest<HTMLElement>("[data-verse-text]");
+  return wordAtTextPoint(verseText ? scriptureTextNodes(verseText) : [textNode], textNode, point.offset);
 }
 
 function normalizeWordRange(anchor: WordSelection, current: WordSelection): WordRange {
@@ -203,9 +190,58 @@ function createRangeFromWordRange(wordRange: WordRange): Range {
   return range;
 }
 
+function wordRangeFromVerseRanges(container: HTMLElement, ranges: readonly VerseTextRange[]): WordRange | null {
+  const first = ranges[0];
+  const last = ranges[ranges.length - 1];
+  if (!first || !last) return null;
+  const firstText = first.text.slice(first.start, first.end);
+  const lastText = last.text.slice(last.start, last.end);
+  const firstEnd = first.start + (firstText.match(/^\S+/)?.[0].length ?? firstText.length);
+  const lastStart = last.end - (lastText.match(/\S+$/)?.[0].length ?? lastText.length);
+  const firstWord = restoreVerseRange(container, [{ ...first, end: firstEnd }]);
+  const lastWord = restoreVerseRange(container, [{ ...last, start: lastStart }]);
+  if (!firstWord || !lastWord) return null;
+  return {
+    startWord: {
+      start: { node: firstWord.startContainer, offset: firstWord.startOffset },
+      end: { node: firstWord.endContainer, offset: firstWord.endOffset },
+    },
+    endWord: {
+      start: { node: lastWord.startContainer, offset: lastWord.startOffset },
+      end: { node: lastWord.endContainer, offset: lastWord.endOffset },
+    },
+  };
+}
+
+function getVerseWordRange(verseText: HTMLElement): WordRange | null {
+  const nodes = scriptureTextNodes(verseText);
+  const text = nodes.map((node) => node.data).join("");
+  const words = Array.from(text.matchAll(/\S+/g), (match) => ({ start: match.index, end: match.index + match[0].length }));
+  const first = words[0];
+  const last = words[words.length - 1];
+  if (!first || !last) return null;
+
+  const wordAt = (word: { start: number; end: number }): WordSelection => ({
+    start: textPointAt(nodes, word.start, "start"),
+    end: textPointAt(nodes, word.end, "end"),
+  });
+  return { startWord: wordAt(first), endWord: wordAt(last) };
+}
+
+function coversWholeVerses(selectedVerses: readonly SelectedVerse[], selectedText: string): boolean {
+  if (!selectedVerses.length || !selectedText) return false;
+  return normalizeSelectionText(selectedVerses.map((verse) => verse.text).join(" ")) === normalizeSelectionText(selectedText);
+}
+
+function dialogIsOpen() {
+  return Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')).some(
+    (dialog) => !dialog.matches("[data-selection-popover='true']") && dialog.getClientRects().length > 0
+  );
+}
+
 function getHighlightRectsFromRange(range: Range, container: HTMLElement | null): HighlightRect[] {
-  const inColumns = container?.closest(".verse-columns");
-  return (inColumns ? scriptureClientRects(range, container!) : Array.from(range.getClientRects()))
+  if (!container) return [];
+  return scriptureClientRects(range, container)
     .filter((rect) => rect.width > 0 || rect.height > 0)
     .map((rect) => ({
       top: rect.top,
@@ -226,6 +262,7 @@ type UseChapterSelectionOptions = {
   overlayOpen: boolean;
   restoreKey: unknown;
   onLongPressStart: () => void;
+  tapSelectsVerse?: boolean;
 };
 
 export function useChapterSelection({
@@ -234,6 +271,7 @@ export function useChapterSelection({
   overlayOpen,
   restoreKey,
   onLongPressStart,
+  tapSelectsVerse = false,
 }: UseChapterSelectionOptions) {
   const [selectionState, setSelectionState] = useState<ChapterSelectionState | null>(null);
   const [isSelectionGestureActive, setIsSelectionGestureActive] = useState(false);
@@ -247,6 +285,9 @@ export function useChapterSelection({
   const longPressTouchIdRef = useRef<number | null>(null);
   const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
   const lastEdgeScrollAtRef = useRef(0);
+  const lastScrollAtRef = useRef(0);
+  const tappedVerseRef = useRef<HTMLElement | null>(null);
+  const pressDismissesDialogRef = useRef(false);
   const customSelectionAnchorRef = useRef<WordSelection | null>(null);
   const customSelectionActiveRef = useRef(false);
   const customWordRangeRef = useRef<WordRange | null>(null);
@@ -438,25 +479,9 @@ export function useChapterSelection({
     if (!ranges || !verseListRef.current) return;
     const range = restoreVerseRange(verseListRef.current, ranges);
     if (range && customMobileSelectionEnabled && customWordRangeRef.current) {
-      const first = ranges[0];
-      const last = ranges[ranges.length - 1];
-      const firstText = first.text.slice(first.start, first.end);
-      const lastText = last.text.slice(last.start, last.end);
-      const firstEnd = first.start + (firstText.match(/^\S+/)?.[0].length ?? firstText.length);
-      const lastStart = last.end - (lastText.match(/\S+$/)?.[0].length ?? lastText.length);
-      const firstWord = restoreVerseRange(verseListRef.current, [{ ...first, end: firstEnd }]);
-      const lastWord = restoreVerseRange(verseListRef.current, [{ ...last, start: lastStart }]);
-      if (firstWord && lastWord) {
-        customWordRangeRef.current = {
-          startWord: {
-            start: { node: firstWord.startContainer, offset: firstWord.startOffset },
-            end: { node: firstWord.endContainer, offset: firstWord.endOffset },
-          },
-          endWord: {
-            start: { node: lastWord.startContainer, offset: lastWord.startOffset },
-            end: { node: lastWord.endContainer, offset: lastWord.endOffset },
-          },
-        };
+      const wordRange = wordRangeFromVerseRanges(verseListRef.current, ranges);
+      if (wordRange) {
+        customWordRangeRef.current = wordRange;
         setCustomSelectionRects(getHighlightRectsFromRange(range, verseListRef.current));
       }
     } else if (range) {
@@ -512,6 +537,21 @@ export function useChapterSelection({
   useEffect(() => watchSelectionGesture(setIsSelectionGestureActive), []);
 
   useEffect(() => {
+    function recordScroll() {
+      lastScrollAtRef.current = Date.now();
+    }
+    function recordOpenDialog() {
+      pressDismissesDialogRef.current = dialogIsOpen();
+    }
+    window.addEventListener("scroll", recordScroll, { passive: true });
+    window.addEventListener("pointerdown", recordOpenDialog, true);
+    return () => {
+      window.removeEventListener("scroll", recordScroll);
+      window.removeEventListener("pointerdown", recordOpenDialog, true);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!overlayOpen || !customMobileSelectionEnabled) return;
     function remeasureWordRange() {
       if (customWordRangeRef.current) applyCustomWordRange(customWordRangeRef.current);
@@ -553,10 +593,10 @@ export function useChapterSelection({
   const canExploreWord = hasSelection && !!singleSelectedWord;
   const selectedBounds = selectionState?.selectedBounds ?? null;
   const selectionPopoverAnchor = selectionState?.anchorRect ?? null;
-  const selectionCoversWholeVerses = useMemo(() => {
-    if (!selectedVerses.length || !selectedText) return false;
-    return normalizeSelectionText(selectedVerses.map((verse) => verse.text).join(" ")) === normalizeSelectionText(selectedText);
-  }, [selectedText, selectedVerses]);
+  const selectionCoversWholeVerses = useMemo(
+    () => coversWholeVerses(selectedVerses, selectedText),
+    [selectedText, selectedVerses]
+  );
   const selectedVerseNumbers = useMemo(() => selectedVerses.map((verse) => verse.verse), [selectedVerses]);
 
   useEffect(() => {
@@ -572,7 +612,11 @@ export function useChapterSelection({
           : null;
       if (!range) return false;
       return Array.from(range.getClientRects()).some(
-        (rect) => clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom
+        (rect) =>
+          clientX >= rect.left &&
+          clientX <= rect.right &&
+          clientY >= rect.top - SELECTION_LINE_GAP &&
+          clientY <= rect.bottom + SELECTION_LINE_GAP
       );
     }
 
@@ -630,6 +674,7 @@ export function useChapterSelection({
 
   const onTouchStart = useCallback(
     (e: ReactTouchEvent, onLongPressActivated: () => void) => {
+      tappedVerseRef.current = null;
       if (e.touches.length !== 1) {
         if (longPressTimerRef.current !== null) {
           window.clearTimeout(longPressTimerRef.current);
@@ -648,6 +693,14 @@ export function useChapterSelection({
       if (target.closest("[data-selection-handle='true']")) return;
       if (target.closest("button, a, input, textarea, select, [role='button']")) return;
 
+      const settled = Date.now() - lastScrollAtRef.current > TAP_AFTER_SCROLL_DELAY;
+      if (tapSelectsVerse && settled && !overlayOpen && !pressDismissesDialogRef.current && !dialogIsOpen()) {
+        tappedVerseRef.current =
+          target.closest<HTMLElement>("[data-verse-text]") ??
+          target.closest("[data-verse-selectable='true']")?.querySelector<HTMLElement>("[data-verse-text]") ??
+          null;
+      }
+
       const t = e.changedTouches[0];
       if (longPressTimerRef.current !== null) {
         window.clearTimeout(longPressTimerRef.current);
@@ -656,6 +709,8 @@ export function useChapterSelection({
       longPressTouchIdRef.current = t.identifier;
       longPressOriginRef.current = { x: t.clientX, y: t.clientY };
       longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null;
+        tappedVerseRef.current = null;
         const wordSelection = getWordSelectionFromPoint(t.clientX, t.clientY, verseListRef.current);
         if (!wordSelection) return;
         const nextWordRange = normalizeWordRange(wordSelection, wordSelection);
@@ -671,7 +726,24 @@ export function useChapterSelection({
         onLongPressActivated();
       }, 360);
     },
-    [applyCustomWordRange, customMobileSelectionEnabled, verseListRef]
+    [applyCustomWordRange, customMobileSelectionEnabled, overlayOpen, tapSelectsVerse, verseListRef]
+  );
+
+  const selectTappedVerse = useCallback(
+    (verseText: HTMLElement, x: number, y: number) => {
+      const container = verseListRef.current;
+      if (!container?.contains(verseText)) return false;
+      const current = customWordRangeRef.current;
+      if (!current) {
+        const verseRange = getVerseWordRange(verseText);
+        return !!verseRange && applyCustomWordRange(verseRange, { haptic: true });
+      }
+      const word = selectionCoversWholeVerses ? getWordSelectionFromPoint(x, y, container) : null;
+      if (word) return applyCustomWordRange(normalizeWordRange(word, word), { haptic: true });
+      clearSelection();
+      return true;
+    },
+    [applyCustomWordRange, clearSelection, selectionCoversWholeVerses, verseListRef]
   );
 
   const onTouchMove = useCallback(
@@ -700,6 +772,7 @@ export function useChapterSelection({
         if (longPressOriginRef.current && trackedTouch) {
           const dx = trackedTouch.clientX - longPressOriginRef.current.x;
           const dy = trackedTouch.clientY - longPressOriginRef.current.y;
+          if (Math.hypot(dx, dy) > TAP_MOVE_TOLERANCE) tappedVerseRef.current = null;
           if (Math.hypot(dx, dy) > 10) {
             window.clearTimeout(longPressTimerRef.current);
             longPressTimerRef.current = null;
@@ -722,6 +795,14 @@ export function useChapterSelection({
       return Boolean(activeHandleRef.current || customSelectionActiveRef.current);
     }
 
+    const touch = e?.changedTouches[0];
+    const origin = longPressOriginRef.current;
+    const stayedPut =
+      !!touch && !!origin && Math.hypot(touch.clientX - origin.x, touch.clientY - origin.y) <= TAP_MOVE_TOLERANCE;
+    const tappedVerse =
+      longPressTimerRef.current !== null && stayedPut && e?.touches.length === 0 ? tappedVerseRef.current : null;
+    tappedVerseRef.current = null;
+
     if (longPressTimerRef.current !== null) {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
@@ -743,8 +824,12 @@ export function useChapterSelection({
     }
 
     longPressTouchIdRef.current = null;
+    if (e && touch && tappedVerse && selectTappedVerse(tappedVerse, touch.clientX, touch.clientY)) {
+      if (e.cancelable) e.preventDefault();
+      return true;
+    }
     return false;
-  }, []);
+  }, [selectTappedVerse]);
 
   const onTouchCancel = useCallback((e?: ReactTouchEvent) => {
     if (

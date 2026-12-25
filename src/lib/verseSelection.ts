@@ -32,6 +32,32 @@ export function scriptureTextNodes(element: HTMLElement): Text[] {
   return nodes;
 }
 
+export function textPointAt(nodes: readonly Text[], offset: number, edge: "start" | "end"): { node: Text; offset: number } {
+  let remaining = offset;
+  for (const node of nodes) {
+    if (edge === "end" ? remaining <= node.length : remaining < node.length) return { node, offset: remaining };
+    remaining -= node.length;
+  }
+  const last = nodes[nodes.length - 1];
+  return { node: last, offset: last.length };
+}
+
+export function wordAtTextPoint(nodes: readonly Text[], node: Text, offset: number) {
+  const position = nodes.indexOf(node);
+  if (position < 0) return null;
+  const text = nodes.map((item) => item.data).join("");
+  const before = nodes.slice(0, position).reduce((length, item) => length + item.length, 0);
+  const isWordChar = (index: number) => /[A-Za-z0-9'\-]/.test(text.charAt(index));
+  const at = Math.min(before + Math.max(0, Math.min(offset, node.length)), text.length - 1);
+  const inside = [at, at - 1, at + 1].find((index) => index >= 0 && index < text.length && isWordChar(index));
+  if (inside === undefined) return null;
+  let start = inside;
+  let end = inside + 1;
+  while (start > 0 && isWordChar(start - 1)) start -= 1;
+  while (end < text.length && isWordChar(end)) end += 1;
+  return { start: textPointAt(nodes, start, "start"), end: textPointAt(nodes, end, "end") };
+}
+
 export function scriptureClientRects(range: Range, container: HTMLElement): DOMRect[] {
   const rects: DOMRect[] = [];
   for (const element of container.querySelectorAll<HTMLElement>("[data-verse-text]")) {

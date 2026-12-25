@@ -110,23 +110,29 @@
   min-width: max-content;
 }
 
-/* The narrowest phones (320px): all five tabs fit when they sit closer and the open one shows only its name. */
-@media (max-width: 359px) {
+@media (max-width: 639.98px) {
   .tabList[data-placement="page"] {
-    gap: .125rem;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-radius: 1.5rem;
   }
 
-  .tabList[data-placement="page"] .tab {
-    min-width: 2.5rem;
-    padding-inline: .5rem;
+  .tabList[data-placement="page"] .tab,
+  .tabList[data-placement="page"] .tab[aria-selected="true"] {
+    flex-direction: column;
+    gap: .25rem;
+    min-width: 0;
+    min-height: 3.5rem;
+    padding-inline: .25rem;
+    border-radius: 1.2rem;
+    font-size: .75rem;
   }
 
-  .tabList[data-placement="page"] .tab[aria-selected="true"] .tabIcon {
-    display: none;
-  }
-
+  .tabList[data-placement="page"] .tab .tabLabel,
   .tabList[data-placement="page"] .tab[aria-selected="true"] .tabLabel {
+    max-width: 100%;
     margin-left: 0;
+    opacity: 1;
   }
 }
 

@@ -5,6 +5,7 @@ import { isLdsVolume } from "@/lib/faithTradition";
 
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import AccountControl from "@/components/AccountControl";
 import BrowseCard, { type BrowseCardImage } from "@/components/BrowseCard";
 import { BrowseNavigationContext } from "@/components/BrowseLink";
 import { useChapterNavigation } from "@/components/ChapterNavigation";
@@ -50,8 +51,9 @@ function LibraryView() {
         Browse scriptures
       </h1>
       {/* Phones keep the floating search pill at the top; wide screens use the app header. */}
-      <div className="simple-hide browse-search-fallback flex justify-end">
+      <div className="simple-hide browse-search-fallback flex items-center justify-end gap-2">
         <LibrarySearch variant="header" className="w-full sm:max-w-[22rem]" />
+        <AccountControl variant="page" />
       </div>
       {/* One grid: study cards first (hidden in simple mode), then the volumes. Continue Reading
           renders nothing without a saved position, so it never leaves a gap. */}
@@ -60,7 +62,7 @@ function LibraryView() {
         <ContinueReadingCard className="simple-hide" />
         <BrowseCard
           href="/notes"
-          className="simple-hide"
+          className="simple-hide max-sm:hidden"
           image={{ src: "/art/browse-notes.webp" }}
           eyebrow="Study journal"
           title="Journal"
@@ -69,6 +71,7 @@ function LibraryView() {
         {LIBRARY_VOLUMES.filter((volume) => showLdsContent || !isLdsVolume(volume.id)).map((volume) => (
           <BrowseCard
             key={volume.id}
+            className="browse-volume"
             href={volume.href}
             image={VOLUME_ART[volume.id]}
             eyebrow={`${volume.shortLabel}${volume.id !== "doctrineandcovenants" ? ` · ${volume.chapterCount} chapters` : ""}`}

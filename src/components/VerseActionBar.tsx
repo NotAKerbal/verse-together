@@ -51,6 +51,7 @@ type Props = {
   noteWaiting?: boolean;
   noteError?: string | null;
   noteSignIn?: { message: string; href: string; label: string } | null;
+  hint?: string | null;
   showExplore?: boolean;
   onExplore?: () => void;
   onResources?: () => void;
@@ -289,7 +290,7 @@ type CardBodyProps = Omit<Props, "visible" | "anchorRect" | "hasSelection" | "se
 
 function SelectionCardBody({
   selectedText, selectedWord, quickMarks, marksBlocked, markExtra, onNote, notePending = false, noteWaiting = false, noteError = null, noteSignIn = null,
-  showExplore = false, onExplore, onResources, showTranslations = false, onTranslations, shareHref, onClear,
+  hint = null, showExplore = false, onExplore, onResources, showTranslations = false, onTranslations, shareHref, onClear,
 }: CardBodyProps) {
   const [customOpen, setCustomOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -323,6 +324,7 @@ function SelectionCardBody({
         </p>
       ) : null}
 
+      {hint ? <p className="selection-hint">{hint}</p> : null}
       <div className="selection-actions" role="toolbar" aria-label="Selection actions" {...actionsRoving}>
         {onNote ? (
           <button

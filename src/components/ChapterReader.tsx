@@ -15,7 +15,7 @@ import VerseActionBar from "./VerseActionBar";
 import { useChapterNavigation, usePageCoveredByChapterNavigation } from "./ChapterNavigation";
 import {
   ChapterHeader,
-  ChapterSimpleNav,
+  ChapterEndNav,
   ChapterTitle,
   ChapterTextBoundary,
   ChapterTextPending,
@@ -70,6 +70,7 @@ import {
   verseMarkAttributes,
   type VerseAnnotation,
 } from "@/features/annotations/verseAnnotations";
+import { useSimpleMode } from "@/lib/simpleMode";
 import { selectedVersePassages } from "@/lib/verseSelection";
 import { useChapterSelection } from "@/features/reader/useChapterSelection";
 import { parseBrowseHref, useChapterSwipeNav } from "@/features/reader/useChapterSwipeNav";
@@ -236,6 +237,7 @@ export default function ChapterReader({
   const verseListRef = useRef<HTMLOListElement | null>(null);
   const [desktopScriptureOffset, setDesktopScriptureOffset] = useState(0);
 
+  const [simpleMode] = useSimpleMode();
   const selection = useChapterSelection({
     verseListRef,
     verses,
@@ -245,6 +247,7 @@ export default function ChapterReader({
       setOpenResources(false);
       setOpenExplorer(false);
     },
+    tapSelectsVerse: !simpleMode,
   });
 
   const swipe = useChapterSwipeNav({
@@ -565,7 +568,7 @@ export default function ChapterReader({
 
   function onTouchEnd(e: ReactTouchEvent) {
     if (selection.touch.onTouchEnd(e)) {
-      swipe.cancelTouch();
+      swipe.onTouchCancel(e);
       return;
     }
     swipe.onTouchEnd(e);
@@ -1049,17 +1052,17 @@ export default function ChapterReader({
                   swipe.animTargetX !== null
                 }
               />
-              <ChapterSimpleNav prevHref={prevHref} nextHref={nextHref} />
+              <ChapterEndNav prevHref={prevHref} nextHref={nextHref} />
             </div>
           </div>
         </div>
 
-        {customMobileSelectionEnabled && customSelectionRects.length > 0 && !selectionCoversWholeVerses ? (
-          <div className="pointer-events-none fixed inset-0 z-30">
+        {customMobileSelectionEnabled && customSelectionRects.length > 0 ? (
+          <div className="reader-selection-layer pointer-events-none fixed inset-0 z-[29]">
             {customSelectionRects.map((rect, index) => (
               <div
                 key={`custom-selection-rect-${index}`}
-                className="absolute rounded-sm bg-[color:var(--footnote-highlight)]"
+                className="reader-selection-rect absolute rounded-sm"
                 style={{
                   top: rect.top,
                   left: rect.left,
@@ -1070,7 +1073,7 @@ export default function ChapterReader({
             ))}
           </div>
         ) : null}
-        {customMobileSelectionEnabled && customSelectionRects.length > 0 && !selectionCoversWholeVerses ? (
+        {customMobileSelectionEnabled && customSelectionRects.length > 0 ? (
           <div className="pointer-events-none fixed inset-0 z-[41]">
             {startHandleRect ? (
               <button
@@ -1134,6 +1137,7 @@ export default function ChapterReader({
             quickMarks={quickMarks}
             {...passageNote}
             showExplore={canExploreWord}
+            hint={customMobileSelectionEnabled && !simpleMode && selectionCoversWholeVerses ? "Tap a word to look it up" : null}
             onClear={clearSelection}
             onResources={
               showLdsContent
